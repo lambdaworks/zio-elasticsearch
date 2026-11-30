@@ -32,6 +32,10 @@ object ElasticPrimitive {
     def toJson(value: BigDecimal): Json = Num(value)
   }
 
+  implicit object ElasticBigInt extends ElasticPrimitive[BigInt] {
+    def toJson(value: BigInt): Json = Num(BigDecimal(value))
+  }
+
   implicit object ElasticBool extends ElasticPrimitive[Boolean] {
     def toJson(value: Boolean): Json = Json.Bool(value)
   }
@@ -66,6 +70,10 @@ object ElasticPrimitive {
 
   implicit object ElasticOffsetDateTime extends ElasticPrimitive[OffsetDateTime] {
     def toJson(value: OffsetDateTime): Json = Str(DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(value))
+  }
+
+  implicit object ElasticShort extends ElasticPrimitive[Short] {
+    def toJson(value: Short): Json = Num(value.toInt)
   }
 
   implicit object ElasticString extends ElasticPrimitive[String] {

@@ -3,7 +3,7 @@ package zio.elasticsearch
 import zio.elasticsearch.ElasticPrimitive.ElasticPrimitiveOps
 import zio.elasticsearch.ElasticQuery._
 import zio.elasticsearch.query.Match
-import zio.json.ast.Json.Str
+import zio.json.ast.Json.{Num, Str}
 import zio.test.Assertion.equalTo
 import zio.test._
 
@@ -18,6 +18,13 @@ object ElasticPrimitiveSpec extends ZIOSpecDefault {
           equalTo(Match[Any, BigDecimal](FieldName, BigDecimal(1)))
         )
       },
+      test("BigInt") {
+        assert(matches(FieldName, BigInt("123456789012345678901234567890")))(
+          equalTo(Match[Any, BigInt](FieldName, BigInt("123456789012345678901234567890")))
+        ) && assert(BigInt("123456789012345678901234567890").toJson)(
+          equalTo(Num(BigDecimal("123456789012345678901234567890")))
+        )
+      },
       test("Boolean") {
         assert(matches(FieldName, true))(equalTo(Match[Any, Boolean](FieldName, true)))
       },
@@ -29,6 +36,10 @@ object ElasticPrimitiveSpec extends ZIOSpecDefault {
       },
       test("Long") {
         assert(matches(FieldName, 1L))(equalTo(Match[Any, Long](FieldName, 1L)))
+      },
+      test("Short") {
+        assert(matches(FieldName, 1.toShort))(equalTo(Match[Any, Short](FieldName, 1.toShort))) &&
+        assert(1.toShort.toJson)(equalTo(Num(1)))
       },
       test("String") {
         assert(matches(FieldName, "string"))(equalTo(Match[Any, String](FieldName, "string")))
