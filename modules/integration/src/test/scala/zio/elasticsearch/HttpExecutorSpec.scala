@@ -3059,6 +3059,54 @@ object HttpExecutorSpec extends IntegrationSpec {
             )
           ),
           Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("search + aggregate with nested query with inner hits") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Executor.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              query   = nested(path = TestDocument.subDocumentList, query = matchAll).innerHits
+              result <- Executor.execute(
+                          ElasticRequest.search(firstSearchIndex, query, maxAggregation("max", TestDocument.intField))
+                        )
+              items <- result.items
+            } yield assert(items.map(_.innerHitAs[TestSubDocument]("subDocumentList").map(_.toList)))(
+              equalTo(Chunk[Either[DecodingException, List[TestSubDocument]]](Right(document.subDocumentList)))
+            )
+          }
+        } @@ around(
+          Executor.execute(
+            ElasticRequest.createIndex(
+              firstSearchIndex,
+              """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
+            )
+          ),
+          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        )
+      ) @@ shrinks(0),
+      suite("search with versioning")(
+        test("return version, sequence number and primary term when requested") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Executor.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              withVersioning <-
+                Executor.execute(ElasticRequest.search(firstSearchIndex, matchAll).seqNoPrimaryTerm(true).version(true))
+              withItems    <- withVersioning.items
+              withoutItems <- Executor.execute(ElasticRequest.search(firstSearchIndex, matchAll)).flatMap(_.items)
+            } yield assert(withItems.map(item => (item.version, item.seqNo, item.primaryTerm)))(
+              forall(assertion("all present") { case (v, s, p) => v.isDefined && s.isDefined && p.isDefined })
+            ) && assert(withItems)(isNonEmpty) &&
+              assert(withoutItems.map(item => (item.version, item.seqNo, item.primaryTerm)))(
+                forall(equalTo((None, None, None)))
+              )
+          }
+        } @@ around(
+          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
       ) @@ shrinks(0),
       suite("search with highlights")(

@@ -986,7 +986,8 @@ object ElasticRequest {
       with HasSearchAfter[SearchRequest]
       with HasSize[SearchRequest]
       with HasSort[SearchRequest]
-      with HasSourceFiltering[SearchRequest] {
+      with HasSourceFiltering[SearchRequest]
+      with HasVersioning[SearchRequest] {
 
     /**
      * Adds an [[zio.elasticsearch.aggregation.ElasticAggregation]] to the
@@ -1011,7 +1012,9 @@ object ElasticRequest {
     highlights: Option[Highlights],
     routing: Option[Routing],
     searchAfter: Option[Json],
-    size: Option[Int]
+    size: Option[Int],
+    seqNoPrimaryTerm: Option[Boolean] = None,
+    version: Option[Boolean] = None
   ) extends SearchRequest { self =>
 
     def aggregate(aggregation: ElasticAggregation): SearchAndAggregateRequest =
@@ -1026,7 +1029,9 @@ object ElasticRequest {
         highlights = highlights,
         routing = routing,
         searchAfter = searchAfter,
-        size = size
+        size = size,
+        seqNoPrimaryTerm = seqNoPrimaryTerm,
+        version = version
       )
 
     def excludes[S](field: Field[S, _], fields: Field[S, _]*): SearchRequest =
@@ -1058,19 +1063,32 @@ object ElasticRequest {
     def searchAfter(value: Json): SearchRequest =
       self.copy(searchAfter = Some(value))
 
+    def seqNoPrimaryTerm(value: Boolean): SearchRequest =
+      self.copy(seqNoPrimaryTerm = Some(value))
+
     def size(value: Int): SearchRequest =
       self.copy(size = Some(value))
 
     def sort(sort: Sort, sorts: Sort*): SearchRequest =
       self.copy(sortBy = sortBy ++ (sort +: sorts))
 
+    def version(value: Boolean): SearchRequest =
+      self.copy(version = Some(value))
+
     private[elasticsearch] def toJson: Json = {
       val fromJson: Json        = from.fold(Obj())(f => Obj("from" -> f.toJson))
       val sizeJson: Json        = size.fold(Obj())(s => Obj("size" -> s.toJson))
       val highlightsJson: Json  = highlights.fold(Obj())(h => Obj("highlight" -> h.toJson(None)))
       val searchAfterJson: Json = searchAfter.fold(Obj())(sa => Obj("search_after" -> sa))
-      val sortJson: Json        = if (sortBy.nonEmpty) Obj("sort" -> Arr(sortBy.map(_.toJson))) else Obj()
-      val sourceJson: Json      =
+      val versioningJson: Json  =
+        Obj(
+          Chunk(
+            seqNoPrimaryTerm.map(value => "seq_no_primary_term" -> value.toJson),
+            version.map(value => "version" -> value.toJson)
+          ).flatten
+        )
+      val sortJson: Json   = if (sortBy.nonEmpty) Obj("sort" -> Arr(sortBy.map(_.toJson))) else Obj()
+      val sourceJson: Json =
         (included, excluded) match {
           case (Chunk(), Chunk()) =>
             Obj()
@@ -1088,6 +1106,7 @@ object ElasticRequest {
         highlightsJson merge
         sortJson merge
         searchAfterJson merge
+        versioningJson merge
         sourceJson
     }
   }
@@ -1101,6 +1120,7 @@ object ElasticRequest {
       with HasSize[SearchAndAggregateRequest]
       with HasSort[SearchAndAggregateRequest]
       with HasSourceFiltering[SearchAndAggregateRequest]
+      with HasVersioning[SearchAndAggregateRequest]
 
   private[elasticsearch] final case class SearchAndAggregate(
     aggregation: ElasticAggregation,
@@ -1113,7 +1133,9 @@ object ElasticRequest {
     highlights: Option[Highlights],
     routing: Option[Routing],
     searchAfter: Option[Json],
-    size: Option[Int]
+    size: Option[Int],
+    seqNoPrimaryTerm: Option[Boolean] = None,
+    version: Option[Boolean] = None
   ) extends SearchAndAggregateRequest { self =>
 
     def excludes[S](field: Field[S, _], fields: Field[S, _]*): SearchAndAggregateRequest =
@@ -1145,19 +1167,32 @@ object ElasticRequest {
     def searchAfter(value: Json): SearchAndAggregateRequest =
       self.copy(searchAfter = Some(value))
 
+    def seqNoPrimaryTerm(value: Boolean): SearchAndAggregateRequest =
+      self.copy(seqNoPrimaryTerm = Some(value))
+
     def size(value: Int): SearchAndAggregateRequest =
       self.copy(size = Some(value))
 
     def sort(sort: Sort, sorts: Sort*): SearchAndAggregateRequest =
       self.copy(sortBy = sortBy ++ (sort +: sorts))
 
+    def version(value: Boolean): SearchAndAggregateRequest =
+      self.copy(version = Some(value))
+
     private[elasticsearch] def toJson: Json = {
       val fromJson: Json        = from.fold(Obj())(f => Obj("from" -> f.toJson))
       val sizeJson: Json        = size.fold(Obj())(s => Obj("size" -> s.toJson))
       val highlightsJson: Json  = highlights.fold(Obj())(h => Obj("highlight" -> h.toJson(None)))
       val searchAfterJson: Json = searchAfter.fold(Obj())(sa => Obj("search_after" -> sa))
-      val sortJson: Json        = sortBy.nonEmptyOrElse(Obj())(sb => Obj("sort" -> Arr(sb.map(_.toJson))))
-      val sourceJson: Json      =
+      val versioningJson: Json  =
+        Obj(
+          Chunk(
+            seqNoPrimaryTerm.map(value => "seq_no_primary_term" -> value.toJson),
+            version.map(value => "version" -> value.toJson)
+          ).flatten
+        )
+      val sortJson: Json   = sortBy.nonEmptyOrElse(Obj())(sb => Obj("sort" -> Arr(sb.map(_.toJson))))
+      val sourceJson: Json =
         (included, excluded) match {
           case (Chunk(), Chunk()) =>
             Obj()
@@ -1176,6 +1211,7 @@ object ElasticRequest {
         highlightsJson merge
         sortJson merge
         searchAfterJson merge
+        versioningJson merge
         sourceJson
     }
   }

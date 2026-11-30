@@ -15,7 +15,7 @@ import zio.elasticsearch.request.UpdateConflicts.Abort
 import zio.elasticsearch.request.{Document, Executable}
 import zio.elasticsearch.script.Script
 import zio.elasticsearch.utils.RichString
-import zio.json.ast.Json.{Arr, Str}
+import zio.json.ast.Json.{Arr, Bool, Obj, Str}
 import zio.test.Assertion.equalTo
 import zio.test._
 
@@ -1877,6 +1877,18 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           assert(jsonRequestWithIncludes)(equalTo(expectedWithIncludes.toJson)) &&
           assert(jsonRequestWithInclSchema)(equalTo(expectedWithInclSchema.toJson)) &&
           assert(jsonRequestWithAllParams)(equalTo(expectedWithAllParams.toJson))
+        },
+        test("search and search + aggregate with version and seq_no_primary_term") {
+          val expectedVersioning = Obj("seq_no_primary_term" -> Bool(true), "version" -> Bool(false))
+
+          assert(search(Index, Query).seqNoPrimaryTerm(true).version(false).toJson)(
+            equalTo(Obj("query" -> Query.toJson(fieldPath = None)).merge(expectedVersioning))
+          ) &&
+          assert(search(Index, Query).seqNoPrimaryTerm(true).version(false).aggregate(MaxAggregation).toJson)(
+            equalTo(
+              Obj("query" -> Query.toJson(fieldPath = None), "aggs" -> MaxAggregation.toJson).merge(expectedVersioning)
+            )
+          )
         },
         test("search + aggregate") {
           val jsonRequest = search(selectors = Index, query = Query, aggregation = TermsAggregation) match {

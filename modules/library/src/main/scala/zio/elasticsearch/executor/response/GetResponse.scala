@@ -21,9 +21,9 @@ import zio.json.{DeriveJsonDecoder, JsonDecoder, jsonField}
 
 private[elasticsearch] final case class GetResponse(
   @jsonField("_index")
-  index: Option[String] = None,
+  index: String,
   @jsonField("_id")
-  id: Option[String] = None,
+  id: String,
   @jsonField("_source")
   source: Json,
   @jsonField("_version")

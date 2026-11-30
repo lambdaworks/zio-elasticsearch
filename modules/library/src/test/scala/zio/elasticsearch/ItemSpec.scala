@@ -1,3 +1,19 @@
+/*
+ * Copyright 2022 LambdaWorks
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 package zio.elasticsearch
 
 import zio.Chunk
@@ -25,12 +41,39 @@ object ItemSpec extends ZIOSpecDefault {
         assert(item.sort)(isSome(equalTo(Num(5))))
       },
       test("take the metadata of inner hits") {
-        val innerHit = hit.copy(id = "parent-id", score = Some(0.5), source = Obj("name" -> Str("child")))
-        val item     = Item.fromHit(hit, innerHits = Map("children" -> Chunk(innerHit)))
+        val innerHit =
+          Hit(
+            index = "child-index",
+            id = "child-id",
+            score = Some(0.5),
+            source = Obj("name" -> Str("child")),
+            innerHits = None,
+            sort = Some(Num(2)),
+            highlight = None,
+            version = Some(4L),
+            seqNo = Some(9L),
+            primaryTerm = Some(2L),
+            routing = Some("child-routing")
+          )
+        val item = Item.fromHit(hit, innerHits = Map("children" -> Chunk(innerHit)))
 
-        assert(item.innerHit("children").map(_.map(child => (child.raw, child.id, child.index, child.score))))(
+        assert(item.innerHit("children"))(
           isSome(
-            equalTo(Chunk((Obj("name" -> Str("child")), Some(DocumentId("parent-id")), Some("index"), Some(0.5))))
+            equalTo(
+              Chunk(
+                Item(
+                  raw = Obj("name" -> Str("child")),
+                  sort = Some(Num(2)),
+                  index = Some("child-index"),
+                  id = Some(DocumentId("child-id")),
+                  score = Some(0.5),
+                  version = Some(4L),
+                  seqNo = Some(9L),
+                  primaryTerm = Some(2L),
+                  routing = Some(Routing("child-routing"))
+                )
+              )
+            )
           )
         )
       }

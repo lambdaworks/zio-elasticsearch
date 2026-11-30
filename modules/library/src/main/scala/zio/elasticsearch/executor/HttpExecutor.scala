@@ -369,8 +369,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
                   Some(
                     Item(
                       raw = value.source,
-                      index = value.index,
-                      id = value.id.map(DocumentId(_)),
+                      index = Some(value.index),
+                      id = Some(DocumentId(value.id)),
                       version = value.version,
                       seqNo = value.seqNo,
                       primaryTerm = value.primaryTerm,
@@ -638,17 +638,18 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
           response.body.fold(
             e => ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
             value =>
-              ZIO
-                .fromEither(value.aggs)
-                .mapBoth(
-                  error => DecodingException(s"Could not parse aggregations: $error"),
-                  aggs =>
-                    new SearchAndAggregateResult(
-                      itemsFromHits(value.hits.hits),
-                      aggs.map { case (key, response) => (key, toResult(response)) },
-                      value
-                    )
-                )
+              for {
+                aggs <- ZIO
+                          .fromEither(value.aggs)
+                          .mapError(error => DecodingException(s"Could not parse aggregations: $error"))
+                innerHits <- ZIO
+                               .fromEither(value.innerHitsResults)
+                               .mapError(error => DecodingException(s"Could not parse inner hits: $error"))
+              } yield new SearchAndAggregateResult(
+                itemsFromHitsWithInnerHits(value.hits.hits, innerHits),
+                aggs.map { case (key, response) => (key, toResult(response)) },
+                value
+              )
           )
         case _ =>
           ZIO.fail(handleFailuresFromCustomResponse(response))
