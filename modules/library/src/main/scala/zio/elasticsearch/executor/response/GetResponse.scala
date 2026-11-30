@@ -20,8 +20,20 @@ import zio.json.ast.Json
 import zio.json.{DeriveJsonDecoder, JsonDecoder, jsonField}
 
 private[elasticsearch] final case class GetResponse(
+  @jsonField("_index")
+  index: Option[String] = None,
+  @jsonField("_id")
+  id: Option[String] = None,
   @jsonField("_source")
-  source: Json
+  source: Json,
+  @jsonField("_version")
+  version: Option[Long] = None,
+  @jsonField("_seq_no")
+  seqNo: Option[Long] = None,
+  @jsonField("_primary_term")
+  primaryTerm: Option[Long] = None,
+  @jsonField("_routing")
+  routing: Option[String] = None
 )
 
 private[elasticsearch] object GetResponse {

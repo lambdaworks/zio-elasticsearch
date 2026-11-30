@@ -32,7 +32,15 @@ private[elasticsearch] final case class Hit(
   @jsonField("inner_hits")
   innerHits: Option[Obj],
   sort: Option[Json],
-  highlight: Option[Json]
+  highlight: Option[Json],
+  @jsonField("_version")
+  version: Option[Long] = None,
+  @jsonField("_seq_no")
+  seqNo: Option[Long] = None,
+  @jsonField("_primary_term")
+  primaryTerm: Option[Long] = None,
+  @jsonField("_routing")
+  routing: Option[String] = None
 )
 
 private[elasticsearch] object Hit {

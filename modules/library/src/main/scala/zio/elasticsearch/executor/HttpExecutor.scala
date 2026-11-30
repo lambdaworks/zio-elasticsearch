@@ -48,7 +48,6 @@ import zio.elasticsearch.executor.response.{
   BulkResponse,
   CountResponse,
   CreateResponse,
-  DocumentWithHighlightsAndSort,
   GetResponse,
   Hit,
   MultiGetResponse,
@@ -364,7 +363,22 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         case HttpOk =>
           response.body.fold(
             e => ZIO.fail(DecodingException(s"Could not parse the document: ${e.getMessage}")),
-            value => ZIO.succeed(new GetResult(doc = Some(Item(value.source))))
+            value =>
+              ZIO.succeed(
+                new GetResult(doc =
+                  Some(
+                    Item(
+                      raw = value.source,
+                      index = value.index,
+                      id = value.id.map(DocumentId(_)),
+                      version = value.version,
+                      seqNo = value.seqNo,
+                      primaryTerm = value.primaryTerm,
+                      routing = Item.toRouting(value.routing)
+                    )
+                  )
+                )
+              )
           )
         case HttpNotFound => ZIO.succeed(new GetResult(doc = None))
         case _            => ZIO.fail(handleFailuresFromCustomResponse(response))
@@ -384,7 +398,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         case HttpOk =>
           response.body.fold(
             e => ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
-            value => ZIO.succeed((itemsFromDocumentsWithHighlights(value.resultsWithHighlightsAndSort), value.scrollId))
+            value => ZIO.succeed((itemsFromHits(value.hits.hits), value.scrollId))
           )
         case _ =>
           ZIO.fail(handleFailuresFromCustomResponse(response))
@@ -407,8 +421,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         case HttpOk =>
           response.body.fold(
             e => ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
-            value =>
-              ZIO.succeed(new KNNSearchResult(itemsFromDocumentsWithHighlights(value.resultsWithHighlightsAndSort)))
+            value => ZIO.succeed(new KNNSearchResult(itemsFromHits(value.hits.hits)))
           )
         case _ =>
           ZIO.fail(handleFailuresFromCustomResponse(response))
@@ -446,7 +459,21 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
                 (doc.error, doc.found) match {
                   case (Some(error), _) => MultiGetItem.Failed(index = doc.index, id = id, error = error)
                   case (_, Some(true))  =>
-                    MultiGetItem.Found(index = doc.index, id = id, item = doc.source.map(source => Item(raw = source)))
+                    MultiGetItem.Found(
+                      index = doc.index,
+                      id = id,
+                      item = doc.source.map(source =>
+                        Item(
+                          raw = source,
+                          index = Some(doc.index),
+                          id = Some(id),
+                          version = doc.version,
+                          seqNo = doc.seqNo,
+                          primaryTerm = doc.primaryTerm,
+                          routing = Item.toRouting(doc.routing)
+                        )
+                      )
+                    )
                   case _ => MultiGetItem.NotFound(index = doc.index, id = id)
                 }
               }))
@@ -520,8 +547,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
                 .fromEither(value.innerHitsResults)
                 .map { innerHitsResults =>
                   new SearchResult(
-                    itemsFromDocumentsWithHighlightsSortAndInnerHits(
-                      value.resultsWithHighlightsAndSort,
+                    itemsFromHitsWithInnerHits(
+                      value.hits.hits,
                       innerHitsResults
                     ),
                     value
@@ -571,7 +598,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
           response.body.fold(
             e => ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
             body => {
-              val items = itemsFromDocumentsWithHighlights(body.resultsWithHighlightsAndSort)
+              val items = itemsFromHits(body.hits.hits)
               val page  = SearchAfterPage(items = items, pitId = body.pitId.getOrElse(pitId), searchAfter = None)
 
               if (items.isEmpty) {
@@ -617,7 +644,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
                   error => DecodingException(s"Could not parse aggregations: $error"),
                   aggs =>
                     new SearchAndAggregateResult(
-                      itemsFromDocumentsWithHighlights(value.resultsWithHighlightsAndSort),
+                      itemsFromHits(value.hits.hits),
                       aggs.map { case (key, response) => (key, toResult(response)) },
                       value
                     )
@@ -653,7 +680,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
                 ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
             value =>
               ZIO.succeed(
-                (itemsFromDocumentsWithHighlights(value.resultsWithHighlightsAndSort), value.scrollId)
+                (itemsFromHits(value.hits.hits), value.scrollId)
               )
           )
         case _ =>
@@ -747,16 +774,11 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         )
     }
 
-  private def itemsFromDocumentsWithHighlights(results: Chunk[DocumentWithHighlightsAndSort]): Chunk[Item] =
-    results.map(r => Item(raw = r.source, highlight = r.highlight, sort = r.sort))
+  private def itemsFromHits(hits: Chunk[Hit]): Chunk[Item] =
+    hits.map(hit => Item.fromHit(hit, innerHits = Map.empty))
 
-  private def itemsFromDocumentsWithHighlightsSortAndInnerHits(
-    results: Chunk[DocumentWithHighlightsAndSort],
-    innerHits: Chunk[Map[String, Chunk[Hit]]]
-  ): Chunk[Item] =
-    results.zip(innerHits).map { case (r, innerHits) =>
-      Item(raw = r.source, highlight = r.highlight, innerHits = innerHits, sort = r.sort)
-    }
+  private def itemsFromHitsWithInnerHits(hits: Chunk[Hit], innerHits: Chunk[Map[String, Chunk[Hit]]]): Chunk[Item] =
+    hits.zip(innerHits).map { case (hit, innerHits) => Item.fromHit(hit, innerHits = innerHits) }
 
   private def multiSearchItem(json: Json): MultiSearchItem = {
     val status = json.get(MultiSearchStatus).flatMap(_.as[Int]).getOrElse(HttpOk.code)
@@ -772,7 +794,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         } yield MultiSearchItem.Succeeded(
           status = status,
           result = new SearchAndAggregateResult(
-            itemsFromDocumentsWithHighlightsSortAndInnerHits(response.resultsWithHighlightsAndSort, innerHits),
+            itemsFromHitsWithInnerHits(response.hits.hits, innerHits),
             aggs.map { case (key, response) => (key, toResult(response)) },
             response
           )

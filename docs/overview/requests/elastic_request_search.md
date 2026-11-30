@@ -116,4 +116,16 @@ If you want to create `Search` request with `MultiIndex`, do the following:
 val requestWithMultiIndex: SearchRequest = search(selectors = MultiIndex.names(IndexName("index1"), IndexName("index2")), query = matchAll)
 ```
 
+Besides decoding the documents with `documentAs`, you can get the found documents together with their metadata with `items`.
+Each `Item` contains the `index` and the `id` of the document, its `score` (if Elasticsearch computed one) and its custom `routing` value (if it was indexed with one).
+The `version`, `seqNo` and `primaryTerm` of the document are set when Elasticsearch returns them:
+```scala
+import zio.elasticsearch.result.Item
+
+val items: RIO[Elasticsearch, Chunk[Item]] = Elasticsearch.execute(search(selectors = IndexName("index"), query = matchAll)).flatMap(_.items)
+val ids: RIO[Elasticsearch, Chunk[DocumentId]] = items.map(_.flatMap(_.id))
+```
+
+Inner hits (`item.innerHit(name)`) contain the same metadata, so a nested inner hit has the `id` of its parent document.
+
 You can find more information about `Search` and `SearchAndAggregate` requests [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/search-search.html).

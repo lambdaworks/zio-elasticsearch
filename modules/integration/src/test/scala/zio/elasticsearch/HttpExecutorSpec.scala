@@ -1466,6 +1466,22 @@ object HttpExecutorSpec extends IntegrationSpec {
             } yield assert(res)(isSome(equalTo(document)))
           }
         },
+        test("return document metadata") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Executor.execute(
+                     ElasticRequest.upsert[TestDocument](index, documentId, document).routing(Routing("routing"))
+                   )
+              item <-
+                Executor.execute(ElasticRequest.getById(index, documentId).routing(Routing("routing"))).flatMap(_.item)
+            } yield assert(item.flatMap(_.index))(isSome(equalTo(IndexName.unwrap(index)))) &&
+              assert(item.flatMap(_.id))(isSome(equalTo(documentId))) &&
+              assert(item.flatMap(_.version))(isSome(isGreaterThanEqualTo(1L))) &&
+              assert(item.flatMap(_.seqNo))(isSome(isGreaterThanEqualTo(0L))) &&
+              assert(item.flatMap(_.primaryTerm))(isSome(isGreaterThanEqualTo(1L))) &&
+              assert(item.flatMap(_.routing))(isSome(equalTo(Routing("routing"))))
+          }
+        },
         test("return None for missing document") {
           checkOnce(genDocumentId) { documentId =>
             assertZIO(Executor.execute(ElasticRequest.getById(index, documentId)).documentAs[TestDocument])(isNone)
@@ -3026,7 +3042,14 @@ object HttpExecutorSpec extends IntegrationSpec {
                   items.map(_.innerHitAs[TestSubDocument]("subDocumentList")).collect { case Right(value) => value }
               } yield assert(res)(
                 hasSameElements(List(firstDocument.subDocumentList, secondDocument.subDocumentList))
-              )
+              ) && assert(items.flatMap(_.id))(hasSameElements(List(firstDocumentId, secondDocumentId))) &&
+                assert(items.flatMap(_.index))(forall(equalTo(IndexName.unwrap(firstSearchIndex)))) &&
+                assert(items.map(_.score))(forall(isSome(anything))) &&
+                assert(
+                  items.flatMap(item => item.innerHit("subDocumentList").toList.flatten.map(_.id -> item.id))
+                )(forall(assertion("inner hit has the ID of its parent document") { case (child, parent) =>
+                  child == parent
+                }))
           }
         } @@ around(
           Executor.execute(

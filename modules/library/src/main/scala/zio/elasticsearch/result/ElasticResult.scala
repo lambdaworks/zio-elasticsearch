@@ -103,6 +103,12 @@ final class GetResult private[elasticsearch] (private val doc: Option[Item]) ext
         case None =>
           Right(None)
       })
+
+  /**
+   * The retrieved document together with its metadata (`index`, `id`, `version`, `seqNo`, `primaryTerm` and `routing`),
+   * or `None` if the document was not found.
+   */
+  lazy val item: UIO[Option[Item]] = ZIO.succeed(doc)
 }
 
 final class KNNSearchResult private[elasticsearch] (private val hits: Chunk[Item]) extends DocumentResult[Chunk] {

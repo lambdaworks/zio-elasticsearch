@@ -280,6 +280,13 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
     response = ResponseStub.adjust(
       """
         |{
+        |  "_index": "repositories",
+        |  "_id": "V4x8q4UB3agN0z75fv5r",
+        |  "_version": 3,
+        |  "_seq_no": 7,
+        |  "_primary_term": 1,
+        |  "_routing": "routing",
+        |  "found": true,
         |  "_source": {
         |    "stringField": "StringField",
         |    "subDocumentList": [
