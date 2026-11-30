@@ -99,7 +99,7 @@ object ElasticRequest {
    * Constructs an instance of [[CountRequest]] for whole specified index.
    *
    * @param index
-   *   the name of the index or more indices to count documents from
+   *   the index, indices or index pattern to count documents from
    * @return
    *   an instance of [[CountRequest]] that represents the count operation to be performed.
    */
@@ -110,7 +110,7 @@ object ElasticRequest {
    * Constructs an instance of [[CountRequest]] for counting documents satisfy the query.
    *
    * @param index
-   *   the name of the index or more indices to count documents from
+   *   the index, indices or index pattern to count documents from
    * @param query
    *   the [[ElasticQuery]] object to query documents that will be counted
    * @return
@@ -237,10 +237,11 @@ object ElasticRequest {
 
   /**
    * Constructs an instance of [[DeleteByQueryRequest]] used for deleting documents from the specified index that
-   * satisfy specified query.
+   * satisfy specified query. Note that a pattern or `MultiIndex` targets every matching index, and that a pattern that
+   * matches no index succeeds without changing anything.
    *
    * @param index
-   *   the name of the index or more indices to delete documents from
+   *   the index, indices or index pattern to delete documents from
    * @param query
    *   the [[ElasticQuery]] object to query documents which will be deleted
    * @return
@@ -477,10 +478,12 @@ object ElasticRequest {
     )
 
   /**
-   * Constructs an instance of [[UpdateByQueryRequest]] used for updating all documents in the specified index.
+   * Constructs an instance of [[UpdateByQueryRequest]] used for updating all documents in the specified indices. Note
+   * that a pattern or `MultiIndex` targets every matching index, and that a pattern that matches no index succeeds
+   * without changing anything.
    *
    * @param index
-   *   the name of the index or more indices to update documents in
+   *   the index, indices or index pattern to update documents in
    * @param script
    *   a script containing the update logic to apply
    * @return
@@ -497,11 +500,12 @@ object ElasticRequest {
     )
 
   /**
-   * Constructs an instance of [[UpdateByQueryRequest]] used for satisfying documents matching specified query in the
-   * specified index.
+   * Constructs an instance of [[UpdateByQueryRequest]] used for updating documents matching specified query in the
+   * specified indices. Note that a pattern or `MultiIndex` targets every matching index, and that a pattern that
+   * matches no index succeeds without changing anything.
    *
    * @param index
-   *   the name of the index or more indices to update documents in
+   *   the index, indices or index pattern to update documents in
    * @param query
    *   an [[ElasticQuery]] object representing a search query used to find documents to update
    * @param script

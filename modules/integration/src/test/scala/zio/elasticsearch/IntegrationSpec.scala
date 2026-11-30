@@ -52,6 +52,10 @@ trait IntegrationSpec extends ZIOSpecDefault {
 
   val secondCountIndex: IndexName = IndexName("count-index-2")
 
+  val firstSelectorIndex: IndexName = IndexName("selector-index-1")
+
+  val secondSelectorIndex: IndexName = IndexName("selector-index-2")
+
   val updateByQueryIndex: IndexName = IndexName("update-by-query-index")
 
   val geoBoundingBoxIndex: IndexName = IndexName("geo-bounding-box-index")

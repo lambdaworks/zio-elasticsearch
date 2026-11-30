@@ -59,12 +59,16 @@ import zio.stream.{Sink, ZSink}
 import zio.test.Assertion._
 import zio.test.TestAspect._
 import zio.test._
-import zio.{Chunk, ZIO}
+import zio.{Chunk, URIO, ZIO}
 
 import java.time.LocalDate
 import scala.util.Random
 
 object HttpExecutorSpec extends IntegrationSpec {
+
+  private val deleteSelectorIndices: URIO[Executor, Unit] =
+    Executor.execute(ElasticRequest.deleteIndex(firstSelectorIndex)).ignore *>
+      Executor.execute(ElasticRequest.deleteIndex(secondSelectorIndex)).ignore
 
   def spec: Spec[TestEnvironment, Any] = {
     (suite("Executor")(
@@ -1360,15 +1364,18 @@ object HttpExecutorSpec extends IntegrationSpec {
         } @@ around(
           Executor.execute(ElasticRequest.createIndex(secondCountIndex)),
           Executor.execute(ElasticRequest.deleteIndex(secondCountIndex)).orDie
-        ),
+        )
+      ) @@ shrinks(0),
+      suite("index selectors in count, update by query and delete by query")(
         test("count, update by query and delete by query across multiple indices and index patterns") {
           checkOnce(genTestDocument, genTestDocument) { (firstDocument, secondDocument) =>
-            val indices = MultiIndex.names(firstCountIndex, secondCountIndex)
-            val pattern = IndexPattern("count-index-*")
+            val indices = MultiIndex.names(firstSelectorIndex, secondSelectorIndex)
+            val pattern = IndexPattern("selector-index-*")
 
             for {
-              _            <- Executor.execute(ElasticRequest.create[TestDocument](firstCountIndex, firstDocument).refreshTrue)
-              _            <- Executor.execute(ElasticRequest.create[TestDocument](secondCountIndex, secondDocument).refreshTrue)
+              _ <- Executor.execute(ElasticRequest.create[TestDocument](firstSelectorIndex, firstDocument).refreshTrue)
+              _ <-
+                Executor.execute(ElasticRequest.create[TestDocument](secondSelectorIndex, secondDocument).refreshTrue)
               countAll     <- Executor.execute(ElasticRequest.count(indices))
               countPattern <- Executor.execute(ElasticRequest.count(pattern, matchAll))
               _            <-
@@ -1385,13 +1392,30 @@ object HttpExecutorSpec extends IntegrationSpec {
               assert(countUpdated)(equalTo(2L)) &&
               assert(countDeleted)(equalTo(0L))
           }
-        } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstCountIndex)) *>
-            Executor.execute(ElasticRequest.createIndex(secondCountIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstCountIndex)).orDie *>
-            Executor.execute(ElasticRequest.deleteIndex(secondCountIndex)).orDie
-        )
-      ) @@ shrinks(0),
+        },
+        test("pattern that matches no index") {
+          val pattern = IndexPattern("selector-index-missing-*")
+
+          for {
+            count    <- Executor.execute(ElasticRequest.count(pattern))
+            deletion <- Executor.execute(ElasticRequest.deleteByQuery(pattern, matchAll))
+          } yield assert(count)(equalTo(0L)) && assert(deletion)(equalTo(DeletionOutcome.Deleted))
+        },
+        test("multiple indices with a missing index") {
+          val indices = MultiIndex.names(firstSelectorIndex, IndexName("selector-index-missing"))
+
+          for {
+            deletion <- Executor.execute(ElasticRequest.deleteByQuery(indices, matchAll))
+            count    <- Executor.execute(ElasticRequest.count(indices)).either
+          } yield assert(deletion)(equalTo(DeletionOutcome.NotFound)) &&
+            assert(count)(isLeft(assertException("index_not_found_exception")))
+        }
+      ) @@ around(
+        deleteSelectorIndices *>
+          Executor.execute(ElasticRequest.createIndex(firstSelectorIndex)) *>
+          Executor.execute(ElasticRequest.createIndex(secondSelectorIndex)),
+        deleteSelectorIndices
+      ) @@ sequential @@ shrinks(0),
       suite("creating document")(
         test("create document") {
           checkOnce(genTestDocument) { document =>
