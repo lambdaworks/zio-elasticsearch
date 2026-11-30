@@ -55,6 +55,7 @@ import zio.elasticsearch.result.{
 import zio.elasticsearch.script.{Painless, Script}
 import zio.json.ast.Json.{Arr, Obj, Str}
 import zio.schema.codec.JsonCodec
+import zio.schema.{DeriveSchema, Schema}
 import zio.stream.{Sink, ZSink}
 import zio.test.Assertion._
 import zio.test.TestAspect._
@@ -65,6 +66,16 @@ import java.time.LocalDate
 import scala.util.Random
 
 object HttpExecutorSpec extends IntegrationSpec {
+
+  private val primitivesIndex: IndexName = IndexName("primitives-index")
+
+  final case class NumericDocument(shortField: Short, bigField: BigInt)
+
+  object NumericDocument {
+    implicit val schema: Schema.CaseClass2[Short, BigInt, NumericDocument] = DeriveSchema.gen[NumericDocument]
+
+    val (shortField, bigField) = schema.makeAccessors(FieldAccessorBuilder)
+  }
 
   def spec: Spec[TestEnvironment, Any] = {
     (suite("Executor")(
@@ -1362,6 +1373,36 @@ object HttpExecutorSpec extends IntegrationSpec {
           Executor.execute(ElasticRequest.deleteIndex(secondCountIndex)).orDie
         )
       ) @@ shrinks(0),
+      suite("primitive types")(
+        test("range queries with Short and BigInt values on short and unsigned_long fields") {
+          val docs = Chunk(
+            NumericDocument(shortField = 1, bigField = BigInt(5)),
+            NumericDocument(shortField = 10, bigField = BigInt("18446744073709551615"))
+          )
+
+          for {
+            _ <- ZIO.foreachDiscard(docs.zipWithIndex) { case (doc, i) =>
+                   Executor.execute(ElasticRequest.upsert(primitivesIndex, DocumentId(s"doc-$i"), doc).refreshTrue)
+                 }
+            shortCount <-
+              Executor.execute(ElasticRequest.count(primitivesIndex, range(NumericDocument.shortField).gte(5.toShort)))
+            bigCount <- Executor.execute(
+                          ElasticRequest.count(
+                            primitivesIndex,
+                            range(NumericDocument.bigField).gt(BigInt("9223372036854775807"))
+                          )
+                        )
+          } yield assert(shortCount)(equalTo(1L)) && assert(bigCount)(equalTo(1L))
+        } @@ around(
+          Executor.execute(
+            ElasticRequest.createIndex(
+              primitivesIndex,
+              """{ "mappings": { "properties": { "shortField": { "type": "short" }, "bigField": { "type": "unsigned_long" } } } }"""
+            )
+          ),
+          Executor.execute(ElasticRequest.deleteIndex(primitivesIndex)).orDie
+        )
+      ),
       suite("creating document")(
         test("create document") {
           checkOnce(genTestDocument) { document =>
