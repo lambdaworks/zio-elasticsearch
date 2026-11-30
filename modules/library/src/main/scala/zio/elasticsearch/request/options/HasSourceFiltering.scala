@@ -85,7 +85,16 @@ private[elasticsearch] trait HasSourceFiltering[R <: HasSourceFiltering[R]] {
    */
   def includes[A](implicit schema: Schema.Record[A]): R
 
-  protected final def getFieldNames(schema: Schema.Record[_]): Chunk[String] = {
+  protected final def getFieldNames(schema: Schema.Record[_]): Chunk[String] =
+    HasSourceFiltering.getFieldNames(schema)
+}
+
+private[elasticsearch] object HasSourceFiltering {
+
+  /**
+   * Returns the names of the fields of a record, using the dot notation for the fields of nested records.
+   */
+  def getFieldNames(schema: Schema.Record[_]): Chunk[String] = {
     def extractInnerSchema(schema: Schema[_]): Schema[_] =
       Schema.force(schema) match {
         case schema: Schema.Sequence[_, _, _] => Schema.force(schema.elementSchema)
