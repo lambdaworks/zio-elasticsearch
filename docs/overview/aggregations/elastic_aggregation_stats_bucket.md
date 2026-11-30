@@ -33,7 +33,7 @@ import zio.elasticsearch.aggregation.GapPolicy
 val aggregationWithGapPolicy: StatsBucketAggregation = statsBucketAggregation(name = "statsBucketAggregation", bucketsPath = "salesPerMonth>sales").gapPolicy(GapPolicy.InsertZeros)
 ```
 
-If you want to format the result, you can use `format` method:
+If you want to format the result, you can use `format` method. The formatted values are then returned in `minAsString`, `maxAsString`, `avgAsString` and `sumAsString` of the result:
 ```scala
 val aggregationWithFormat: StatsBucketAggregation = statsBucketAggregation(name = "statsBucketAggregation", bucketsPath = "salesPerMonth>sales").format("0.00")
 ```

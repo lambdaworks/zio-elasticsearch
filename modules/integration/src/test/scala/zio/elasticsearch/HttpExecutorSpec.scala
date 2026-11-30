@@ -164,7 +164,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                     .withAgg(sumBucketAggregation("sumBucket", "aggregation>sum").format("0.00"))
                     .withAgg(minBucketAggregation("minBucket", "aggregation>sum"))
                     .withAgg(maxBucketAggregation("maxBucket", "aggregation>sum"))
-                    .withAgg(statsBucketAggregation("statsBucket", "aggregation>sum"))
+                    .withAgg(statsBucketAggregation("statsBucket", "aggregation>sum").format("0.00"))
                 result <-
                   Executor.execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
                 dateHistogram <- result.asDateHistogramAggregation("aggregation")
@@ -258,7 +258,11 @@ object HttpExecutorSpec extends IntegrationSpec {
                         min = Some(35.0),
                         max = Some(40.0),
                         avg = Some(37.5),
-                        sum = 75.0
+                        sum = 75.0,
+                        minAsString = Some("35.00"),
+                        maxAsString = Some("40.00"),
+                        avgAsString = Some("37.50"),
+                        sumAsString = Some("75.00")
                       )
                     )
                   )
@@ -465,7 +469,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                         "anonymous",
                         term(TestDocument.stringField.keyword, "a"),
                         range(TestDocument.intField).gte(30)
-                      ).otherBucket
+                      ).otherBucketKey("rest")
                     )
                 result <-
                   Executor.execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))

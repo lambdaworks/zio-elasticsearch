@@ -16,7 +16,7 @@ You can create a `CumulativeSum` aggregation using the `cumulativeSumAggregation
 val aggregation: CumulativeSumAggregation = cumulativeSumAggregation(name = "cumulativeSumAggregation", bucketsPath = "sumAggregation")
 ```
 
-Since it is a parent pipeline aggregation, it can only be used as a sub-aggregation of a multi-bucket aggregation:
+Since it works on consecutive buckets, it can only be used as a sub-aggregation of a `histogram` or `dateHistogram` aggregation (using it under any other aggregation is rejected at compile time):
 ```scala
 import zio.elasticsearch.aggregation.CalendarInterval
 

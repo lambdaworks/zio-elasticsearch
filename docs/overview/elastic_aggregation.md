@@ -101,7 +101,8 @@ dateHistogramAggregation(name = "salesPerMonth", field = "date", interval = Cale
 ```
 
 Parent pipeline aggregations work on the buckets of their parent aggregation, so they can only be added as sub-aggregations of a multi-bucket aggregation.
-Using them on the top level of a request, or as a sub-aggregation of a single-bucket aggregation, is rejected at compile time:
+`cumulativeSum` and `derivative` work on consecutive buckets, so they can only be added as sub-aggregations of a `histogram` or `dateHistogram` aggregation.
+Using them anywhere else, e.g. on the top level of a request or as a sub-aggregation of a single-bucket aggregation, is rejected at compile time:
 
 ```scala
 import zio.elasticsearch.ElasticAggregation._
@@ -114,6 +115,7 @@ termsAggregation(name = "termsAggregation", field = "name.first_name.keyword")
 // does not compile
 maxAggregation(name = "maxAge", field = "age").withAgg(bucketSortAggregation(name = "bucketSort"))
 missingAggregation(name = "missingAggregation", field = "age").withSubAgg(bucketSortAggregation(name = "bucketSort"))
+termsAggregation(name = "termsAggregation", field = "name.first_name.keyword").withSubAgg(cumulativeSumAggregation(name = "cumulativeSum", bucketsPath = "_count"))
 ```
 
 Every aggregation also supports the `meta` method, which adds custom metadata that Elasticsearch returns together with the aggregation result:

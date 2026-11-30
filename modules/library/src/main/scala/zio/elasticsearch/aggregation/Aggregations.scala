@@ -57,8 +57,9 @@ sealed trait ElasticAggregation { self =>
 }
 
 /**
- * A single named aggregation. Any single aggregation can be used as a sub-aggregation of a
- * [[zio.elasticsearch.aggregation.MultiBucketAggregation]], while only metric, bucket and sibling pipeline aggregations
+ * A single named aggregation. Any single aggregation can be used as a sub-aggregation of a `histogram` or a
+ * `date_histogram` aggregation, any [[zio.elasticsearch.aggregation.MultiBucketSubAggregation]] can be used as a
+ * sub-aggregation of the other multi-bucket aggregations, while only metric, bucket and sibling pipeline aggregations
  * can be used at the top level of a request or as a sub-aggregation of a
  * [[zio.elasticsearch.aggregation.SingleBucketAggregation]].
  *
@@ -89,9 +90,17 @@ sealed trait SingleElasticAggregation {
 }
 
 /**
+ * A single aggregation that can be used as a sub-aggregation of any
+ * [[zio.elasticsearch.aggregation.MultiBucketAggregation]]: every single aggregation except a
+ * [[zio.elasticsearch.aggregation.SequentialPipelineAggregation]], which requires a `histogram` or a `date_histogram`
+ * parent.
+ */
+sealed trait MultiBucketSubAggregation extends SingleElasticAggregation
+
+/**
  * An aggregation that computes metrics from the values of the aggregated documents.
  */
-sealed trait MetricAggregation extends SingleElasticAggregation with ElasticAggregation { self =>
+sealed trait MetricAggregation extends MultiBucketSubAggregation with ElasticAggregation { self =>
   private[elasticsearch] final def singleAggregations: Chunk[SingleElasticAggregation] = Chunk.single(self)
 
   private[elasticsearch] final def subAggregations: Chunk[SingleElasticAggregation] = Chunk.empty
@@ -100,13 +109,14 @@ sealed trait MetricAggregation extends SingleElasticAggregation with ElasticAggr
 /**
  * An aggregation that groups documents into buckets, and can have sub-aggregations that are computed for each bucket.
  */
-sealed trait BucketAggregation extends SingleElasticAggregation with ElasticAggregation { self =>
+sealed trait BucketAggregation extends MultiBucketSubAggregation with ElasticAggregation { self =>
   private[elasticsearch] final def singleAggregations: Chunk[SingleElasticAggregation] = Chunk.single(self)
 }
 
 /**
- * A bucket aggregation that creates multiple buckets (e.g. `terms` or `range`). Any single aggregation, including a
- * [[zio.elasticsearch.aggregation.ParentPipelineAggregation]], can be used as its sub-aggregation.
+ * A bucket aggregation that creates multiple buckets (e.g. `terms` or `range`). Parent pipeline aggregations can be
+ * used as its sub-aggregations, but a [[zio.elasticsearch.aggregation.SequentialPipelineAggregation]] only under a
+ * `histogram` or a `date_histogram` aggregation.
  */
 sealed trait MultiBucketAggregation extends BucketAggregation
 
@@ -131,10 +141,19 @@ sealed trait PipelineAggregation extends SingleElasticAggregation {
 sealed trait ParentPipelineAggregation extends PipelineAggregation
 
 /**
+ * A parent pipeline aggregation that works on consecutive buckets of its parent aggregation (e.g. `cumulative_sum` or
+ * `derivative`), so it can only be used as a sub-aggregation of a `histogram` or a `date_histogram` aggregation.
+ */
+sealed trait SequentialPipelineAggregation extends ParentPipelineAggregation
+
+/**
  * A pipeline aggregation that works on the output of a sibling aggregation, so it can be used on the same level as the
  * aggregation it refers to.
  */
-sealed trait SiblingPipelineAggregation extends PipelineAggregation with ElasticAggregation { self =>
+sealed trait SiblingPipelineAggregation
+    extends PipelineAggregation
+    with MultiBucketSubAggregation
+    with ElasticAggregation { self =>
   private[elasticsearch] final def singleAggregations: Chunk[SingleElasticAggregation] = Chunk.single(self)
 }
 
@@ -203,6 +222,7 @@ private[elasticsearch] final case class AvgBucket(
 
 sealed trait BucketScriptAggregation
     extends ParentPipelineAggregation
+    with MultiBucketSubAggregation
     with HasFormat[BucketScriptAggregation]
     with HasGapPolicy[BucketScriptAggregation]
     with HasMeta[BucketScriptAggregation]
@@ -235,6 +255,7 @@ private[elasticsearch] final case class BucketScript(
 
 sealed trait BucketSelectorAggregation
     extends ParentPipelineAggregation
+    with MultiBucketSubAggregation
     with HasGapPolicy[BucketSelectorAggregation]
     with HasMeta[BucketSelectorAggregation]
 
@@ -264,6 +285,7 @@ private[elasticsearch] final case class BucketSelector(
 
 sealed trait BucketSortAggregation
     extends ParentPipelineAggregation
+    with MultiBucketSubAggregation
     with HasGapPolicy[BucketSortAggregation]
     with HasMeta[BucketSortAggregation]
     with HasSize[BucketSortAggregation] {
@@ -356,7 +378,7 @@ private[elasticsearch] final case class Cardinality(
 }
 
 sealed trait CumulativeSumAggregation
-    extends ParentPipelineAggregation
+    extends SequentialPipelineAggregation
     with HasFormat[CumulativeSumAggregation]
     with HasMeta[CumulativeSumAggregation]
 
@@ -510,23 +532,84 @@ private[elasticsearch] final case class DateHistogram(
 
 /**
  * The bounds of a [[zio.elasticsearch.aggregation.DateHistogramAggregation]], used for its `extended_bounds` and
- * `hard_bounds`. Each bound is either a date or a number of milliseconds since the epoch, and either of them can be
- * omitted. Dates are sent as strings, so they have to match the `format` of the aggregation, if one is set.
+ * `hard_bounds`, created with `DateHistogramBounds()`. Each bound is either a date, a number of milliseconds since the
+ * epoch or a date math expression (e.g. `now-1M`), and either of them can be omitted. Dates are sent as strings, so
+ * they have to match the `format` of the aggregation, if one is set.
  */
-final case class DateHistogramBounds(min: Option[Json] = None, max: Option[Json] = None) { self =>
+final case class DateHistogramBounds private[elasticsearch] (min: Option[Json], max: Option[Json]) { self =>
 
+  /**
+   * Sets the upper bound to the given date or number of milliseconds since the epoch.
+   *
+   * @param value
+   *   the upper bound
+   * @tparam A
+   *   the type of the bound, a numeric or a date type
+   * @return
+   *   an instance of [[zio.elasticsearch.aggregation.DateHistogramBounds]] with the given upper bound.
+   */
   def max[A: ElasticPrimitive: NumericOrDate](value: A): DateHistogramBounds =
     self.copy(max = Some(value.toJson))
 
+  /**
+   * Sets the upper bound to the given date string or date math expression (e.g. `now-1M`). A date string has to match
+   * the `format` of the aggregation, if one is set.
+   *
+   * @param value
+   *   the upper bound
+   * @return
+   *   an instance of [[zio.elasticsearch.aggregation.DateHistogramBounds]] with the given upper bound.
+   */
+  def max(value: String): DateHistogramBounds =
+    self.copy(max = Some(value.toJson))
+
+  /**
+   * Sets the lower bound to the given date or number of milliseconds since the epoch.
+   *
+   * @param value
+   *   the lower bound
+   * @tparam A
+   *   the type of the bound, a numeric or a date type
+   * @return
+   *   an instance of [[zio.elasticsearch.aggregation.DateHistogramBounds]] with the given lower bound.
+   */
   def min[A: ElasticPrimitive: NumericOrDate](value: A): DateHistogramBounds =
     self.copy(min = Some(value.toJson))
+
+  /**
+   * Sets the lower bound to the given date string or date math expression (e.g. `now-1M`). A date string has to match
+   * the `format` of the aggregation, if one is set.
+   *
+   * @param value
+   *   the lower bound
+   * @return
+   *   an instance of [[zio.elasticsearch.aggregation.DateHistogramBounds]] with the given lower bound.
+   */
+  def min(value: String): DateHistogramBounds =
+    self.copy(min = Some(value.toJson))
+
+  private[elasticsearch] def copy(min: Option[Json] = self.min, max: Option[Json] = self.max): DateHistogramBounds =
+    new DateHistogramBounds(min, max)
 
   private[elasticsearch] def toJson: Json =
     Params(min.map("min" -> _), max.map("max" -> _))
 }
 
+object DateHistogramBounds {
+
+  /**
+   * Creates [[zio.elasticsearch.aggregation.DateHistogramBounds]] without bounds, which are then set with `min` and
+   * `max`.
+   */
+  def apply(): DateHistogramBounds =
+    new DateHistogramBounds(None, None)
+
+  private[elasticsearch] def apply(min: Option[Json], max: Option[Json]): DateHistogramBounds =
+    new DateHistogramBounds(min, max)
+}
+
 sealed trait DerivativeAggregation
-    extends ParentPipelineAggregation
+    extends SequentialPipelineAggregation
     with HasFormat[DerivativeAggregation]
     with HasGapPolicy[DerivativeAggregation]
     with HasMeta[DerivativeAggregation] {
@@ -655,7 +738,7 @@ private[elasticsearch] final case class Filter(
 sealed trait FiltersAggregation
     extends MultiBucketAggregation
     with HasMeta[FiltersAggregation]
-    with WithSubAgg[FiltersAggregation, SingleElasticAggregation] {
+    with WithSubAgg[FiltersAggregation, MultiBucketSubAggregation] {
 
   /**
    * Sets the `other_bucket` parameter to `true` for the [[zio.elasticsearch.aggregation.FiltersAggregation]]. An
@@ -671,7 +754,7 @@ sealed trait FiltersAggregation
   /**
    * Sets the `other_bucket_key` parameter for the [[zio.elasticsearch.aggregation.FiltersAggregation]], which is the
    * key of the bucket for the documents that do not match any of the named filters. Setting it also enables that
-   * bucket.
+   * bucket. Buckets of anonymous filters have no keys, so for them it only enables the bucket, which is returned last.
    *
    * @param value
    *   the key of the bucket for the documents that do not match any of the filters
@@ -700,7 +783,7 @@ private[elasticsearch] final case class Filters(
   def otherBucketKey(value: String): FiltersAggregation =
     self.copy(otherBucketKey = Some(value))
 
-  def withSubAgg(aggregation: SingleElasticAggregation): FiltersAggregation =
+  def withSubAgg(aggregation: MultiBucketSubAggregation): FiltersAggregation =
     self.copy(subAggregations = subAggregations :+ aggregation)
 
   private[elasticsearch] def aggregationType: String = "filters"
@@ -858,7 +941,7 @@ sealed trait IpRangeAggregation
     extends MultiBucketAggregation
     with HasKeyed[IpRangeAggregation]
     with HasMeta[IpRangeAggregation]
-    with WithSubAgg[IpRangeAggregation, SingleElasticAggregation]
+    with WithSubAgg[IpRangeAggregation, MultiBucketSubAggregation]
 
 private[elasticsearch] final case class IpRange(
   name: String,
@@ -875,7 +958,7 @@ private[elasticsearch] final case class IpRange(
   def meta[B: ElasticPrimitive](key: String, value: B): IpRangeAggregation =
     self.copy(meta = Params.addMeta(self.meta, key, value.toJson))
 
-  def withSubAgg(aggregation: SingleElasticAggregation): IpRangeAggregation =
+  def withSubAgg(aggregation: MultiBucketSubAggregation): IpRangeAggregation =
     self.copy(subAggregations = subAggregations :+ aggregation)
 
   private[elasticsearch] def aggregationType: String = "ip_range"
@@ -1173,7 +1256,7 @@ sealed trait RangeAggregation
     extends MultiBucketAggregation
     with HasKeyed[RangeAggregation]
     with HasMeta[RangeAggregation]
-    with WithSubAgg[RangeAggregation, SingleElasticAggregation]
+    with WithSubAgg[RangeAggregation, MultiBucketSubAggregation]
 
 private[elasticsearch] final case class Range(
   name: String,
@@ -1190,7 +1273,7 @@ private[elasticsearch] final case class Range(
   def meta[B: ElasticPrimitive](key: String, value: B): RangeAggregation =
     self.copy(meta = Params.addMeta(self.meta, key, value.toJson))
 
-  def withSubAgg(aggregation: SingleElasticAggregation): RangeAggregation =
+  def withSubAgg(aggregation: MultiBucketSubAggregation): RangeAggregation =
     self.copy(subAggregations = subAggregations :+ aggregation)
 
   private[elasticsearch] def aggregationType: String = "range"
@@ -1415,7 +1498,7 @@ sealed trait TermsAggregation
     with HasMinDocCount[TermsAggregation]
     with HasOrder[TermsAggregation]
     with HasSize[TermsAggregation]
-    with WithSubAgg[TermsAggregation, SingleElasticAggregation]
+    with WithSubAgg[TermsAggregation, MultiBucketSubAggregation]
 
 private[elasticsearch] final case class Terms(
   name: String,
@@ -1439,7 +1522,7 @@ private[elasticsearch] final case class Terms(
   def size(value: Int): TermsAggregation =
     self.copy(size = Some(value))
 
-  def withSubAgg(aggregation: SingleElasticAggregation): TermsAggregation =
+  def withSubAgg(aggregation: MultiBucketSubAggregation): TermsAggregation =
     self.copy(subAggregations = subAggregations :+ aggregation)
 
   private[elasticsearch] def aggregationType: String = "terms"

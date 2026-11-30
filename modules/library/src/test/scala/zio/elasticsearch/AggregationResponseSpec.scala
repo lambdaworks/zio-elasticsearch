@@ -917,7 +917,17 @@ object AggregationResponseSpec extends ZIOSpecDefault {
               |  "simple_value#sumBucketAggregation": { "value": 75.0, "value_as_string": "75.00" },
               |  "bucket_metric_value#minBucketAggregation": { "value": 35.0, "keys": ["2024-01-01T00:00:00.000Z"] },
               |  "bucket_metric_value#maxBucketAggregation": { "value": 40.0, "keys": ["a", "b"] },
-              |  "stats_bucket#statsBucketAggregation": { "count": 2, "min": 35.0, "max": 40.0, "avg": 37.5, "sum": 75.0 }
+              |  "stats_bucket#statsBucketAggregation": {
+              |    "count": 2,
+              |    "min": 35.0,
+              |    "max": 40.0,
+              |    "avg": 37.5,
+              |    "sum": 75.0,
+              |    "min_as_string": "35.00",
+              |    "max_as_string": "40.00",
+              |    "avg_as_string": "37.50",
+              |    "sum_as_string": "75.00"
+              |  }
               |}""".stripMargin
 
           assert(results(aggregations))(
@@ -944,7 +954,11 @@ object AggregationResponseSpec extends ZIOSpecDefault {
                     min = Some(35.0),
                     max = Some(40.0),
                     avg = Some(37.5),
-                    sum = 75.0
+                    sum = 75.0,
+                    minAsString = Some("35.00"),
+                    maxAsString = Some("40.00"),
+                    avgAsString = Some("37.50"),
+                    sumAsString = Some("75.00")
                   )
                 )
               )

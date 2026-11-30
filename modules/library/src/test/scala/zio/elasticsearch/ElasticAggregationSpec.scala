@@ -468,7 +468,7 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                 extendedBounds =
                   Some(DateHistogramBounds(min = Some(Str("2024-01-01")), max = Some(Str("2024-01-31")))),
                 format = Some("yyyy-MM-dd"),
-                hardBounds = Some(DateHistogramBounds(min = Some(Num(0)))),
+                hardBounds = Some(DateHistogramBounds(min = Some(Num(0)), max = None)),
                 isKeyed = true,
                 meta = Chunk("unit" -> Str("ms")),
                 minDocCount = Some(0),
@@ -4363,6 +4363,48 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
             )
           )(isRight)
         },
+        test("sequential pipeline aggregations are accepted only as sub-aggregations of histogram aggregations") {
+          assertZIO(
+            typeCheck(
+              """histogramAggregation("aggregation", "testField", 10).withSubAgg(derivativeAggregation("derivative", "_count"))"""
+            )
+          )(isRight) &&
+          assertZIO(
+            typeCheck(
+              """dateHistogramAggregation("aggregation", "testField", CalendarInterval.Month).withSubAgg(cumulativeSumAggregation("cumulativeSum", "_count"))"""
+            )
+          )(isRight) &&
+          assertZIO(
+            typeCheck(
+              """termsAggregation("aggregation", "testField").withSubAgg(derivativeAggregation("derivative", "_count"))"""
+            )
+          )(isLeft) &&
+          assertZIO(
+            typeCheck(
+              """termsAggregation("aggregation", "testField").withSubAgg(cumulativeSumAggregation("cumulativeSum", "_count"))"""
+            )
+          )(isLeft) &&
+          assertZIO(
+            typeCheck(
+              """rangeAggregation("aggregation", "testField", RangeBound().to(1)).withSubAgg(cumulativeSumAggregation("cumulativeSum", "_count"))"""
+            )
+          )(isLeft) &&
+          assertZIO(
+            typeCheck(
+              """ipRangeAggregation("aggregation", "testField", IpRangeBound().to("10.0.0.5")).withSubAgg(derivativeAggregation("derivative", "_count"))"""
+            )
+          )(isLeft) &&
+          assertZIO(
+            typeCheck(
+              """filtersAggregation("aggregation", term("testField", "a")).withSubAgg(derivativeAggregation("derivative", "_count"))"""
+            )
+          )(isLeft) &&
+          assertZIO(
+            typeCheck(
+              """filtersAggregation("aggregation", "a" -> term("testField", "a")).withSubAgg(cumulativeSumAggregation("cumulativeSum", "_count"))"""
+            )
+          )(isLeft)
+        },
         test("parent pipeline aggregations are rejected as sub-aggregations of single bucket aggregations") {
           assertZIO(
             typeCheck(
@@ -4493,7 +4535,11 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
           assertZIO(typeCheck("""dateHistogramAggregation("aggregation", "testField", "1d")"""))(isLeft) &&
           assertZIO(typeCheck("""derivativeAggregation("derivative", "_count").unit("1d")"""))(isLeft) &&
           assertZIO(typeCheck("""DateHistogramBounds().min(java.time.Instant.EPOCH).max(1L)"""))(isRight) &&
-          assertZIO(typeCheck("""DateHistogramBounds().min("2024-01-01")"""))(isLeft)
+          assertZIO(typeCheck("""DateHistogramBounds().min("2024-01-01").max("now-1M")"""))(isRight) &&
+          assertZIO(typeCheck("""DateHistogramBounds().min(true)"""))(isLeft) &&
+          assert(DateHistogramBounds().min("now-1M/M").max(LocalDate.of(2024, 1, 31)).toJson)(
+            equalTo(Obj("min" -> Str("now-1M/M"), "max" -> Str("2024-01-31")))
+          )
         },
         test("missing accepts values supported by the aggregation") {
           assertZIO(typeCheck("""cardinalityAggregation("aggregation", "testField").missing(true)"""))(isRight) &&

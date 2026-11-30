@@ -45,7 +45,7 @@ val aggregationWithMinDocCount: DateHistogramAggregation = dateHistogramAggregat
 ```
 
 If you want to return buckets for a whole range, even if they are empty, you can use `extendedBounds` method, and if you want to limit the buckets to a range, you can use `hardBounds` method.
-Bounds are dates or numbers of milliseconds since the epoch, and either of them can be omitted:
+Bounds are dates, numbers of milliseconds since the epoch, or strings with a date (matching the `format` of the aggregation, if one is set) or a date math expression (e.g. `now-1y`), and either of them can be omitted:
 ```scala
 import zio.elasticsearch.aggregation.DateHistogramBounds
 
@@ -56,6 +56,10 @@ val aggregationWithExtendedBounds: DateHistogramAggregation =
 val aggregationWithHardBounds: DateHistogramAggregation =
   dateHistogramAggregation(name = "dateHistogramAggregation", field = Document.dateField, interval = CalendarInterval.Month)
     .hardBounds(DateHistogramBounds().min(LocalDate.of(2024, 1, 1)))
+
+val aggregationWithDateMathBounds: DateHistogramAggregation =
+  dateHistogramAggregation(name = "dateHistogramAggregation", field = Document.dateField, interval = CalendarInterval.Month)
+    .extendedBounds(DateHistogramBounds().min("now-1y/M").max("now/M"))
 ```
 
 If you want to change the `order`, you can use `orderBy`, `orderByCountAsc`, `orderByCountDesc`, `orderByKeyAsc` or `orderByKeyDesc` method:

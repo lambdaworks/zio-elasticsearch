@@ -33,7 +33,7 @@ val aggregation: FiltersAggregation =
   )
 ```
 
-If you want an additional bucket for the documents that do not match any of the filters, you can use `otherBucket` method. For named filters, the key of that bucket is `_other_`, and you can change it with `otherBucketKey` method:
+If you want an additional bucket for the documents that do not match any of the filters, you can use `otherBucket` method. For named filters, the key of that bucket is `_other_`, and you can change it with `otherBucketKey` method. Anonymous filters have no keys, so for them `otherBucketKey` only enables the additional bucket, which is returned last:
 ```scala
 val aggregationWithOtherBucket: FiltersAggregation = filtersAggregation(name = "filtersAggregation", filter = "errors" -> term(field = Document.stringField.keyword, value = "error")).otherBucket
 val aggregationWithOtherBucketKey: FiltersAggregation = filtersAggregation(name = "filtersAggregation", filter = "errors" -> term(field = Document.stringField.keyword, value = "error")).otherBucketKey("other")

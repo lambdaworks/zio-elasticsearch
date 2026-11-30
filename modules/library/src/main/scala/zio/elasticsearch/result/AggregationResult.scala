@@ -287,7 +287,9 @@ object DateHistogramAggregationBucketResult {
  * The result of a `derivative` aggregation, in a bucket of its parent aggregation.
  *
  * @param value
- *   the derivative, or `None` if it cannot be calculated for the bucket (e.g. for the first bucket)
+ *   the derivative, or `None` if it cannot be calculated for the bucket (e.g. when a value is missing and the gap
+ *   policy is `skip`). Elasticsearch does not return the derivative for the first bucket at all, so there it is
+ *   retrieved as `None` with `subAggregationAs`.
  * @param valueAsString
  *   the formatted derivative, if a format was set
  * @param normalizedValue
@@ -710,7 +712,8 @@ object SimpleValueAggregationResult extends AggregationResultDecoder[SimpleValue
 }
 
 /**
- * The result of a `stats` or `stats_bucket` aggregation.
+ * The result of a `stats` or `stats_bucket` aggregation. The formatted values are only returned if a format was set,
+ * and only for the values that are not `None`.
  */
 final case class StatsAggregationResult private[elasticsearch] (
   count: Long,
@@ -718,6 +721,10 @@ final case class StatsAggregationResult private[elasticsearch] (
   max: Option[Double],
   avg: Option[Double],
   sum: Double,
+  minAsString: Option[String] = None,
+  maxAsString: Option[String] = None,
+  avgAsString: Option[String] = None,
+  sumAsString: Option[String] = None,
   meta: Map[String, Json] = Map.empty
 ) extends AggregationResult
 
@@ -725,13 +732,28 @@ object StatsAggregationResult extends AggregationResultDecoder[StatsAggregationR
   private[elasticsearch] implicit val decoder: JsonDecoder[StatsAggregationResult] =
     ResultFields.decoder(fields =>
       for {
-        count <- fields.required[Long]("count")
-        min   <- fields.optional[Double]("min")
-        max   <- fields.optional[Double]("max")
-        avg   <- fields.optional[Double]("avg")
-        sum   <- fields.required[Double]("sum")
-        meta  <- fields.meta
-      } yield StatsAggregationResult(count = count, min = min, max = max, avg = avg, sum = sum, meta = meta)
+        count       <- fields.required[Long]("count")
+        min         <- fields.optional[Double]("min")
+        max         <- fields.optional[Double]("max")
+        avg         <- fields.optional[Double]("avg")
+        sum         <- fields.required[Double]("sum")
+        minAsString <- fields.optional[String]("min_as_string")
+        maxAsString <- fields.optional[String]("max_as_string")
+        avgAsString <- fields.optional[String]("avg_as_string")
+        sumAsString <- fields.optional[String]("sum_as_string")
+        meta        <- fields.meta
+      } yield StatsAggregationResult(
+        count = count,
+        min = min,
+        max = max,
+        avg = avg,
+        sum = sum,
+        minAsString = minAsString,
+        maxAsString = maxAsString,
+        avgAsString = avgAsString,
+        sumAsString = sumAsString,
+        meta = meta
+      )
     )
 }
 
