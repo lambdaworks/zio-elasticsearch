@@ -16,9 +16,99 @@
 
 package zio.elasticsearch.result
 
+import zio.Chunk
+import zio.json.DecoderOps
+import zio.json.ast.Json
+
 class ElasticException(message: String) extends RuntimeException(message)
 
 final case class DecodingException(message: String) extends ElasticException(message)
+
+/**
+ * An error returned by Elasticsearch, as found in the `root_cause` and `caused_by` fields of an error response.
+ *
+ * @param type
+ *   the type of the error, for example `index_not_found_exception`
+ * @param reason
+ *   the human readable description of the error, if Elasticsearch provided one
+ * @param causedBy
+ *   the error that caused this error, if any
+ */
+final case class ErrorCause(`type`: String, reason: Option[String], causedBy: Option[ErrorCause])
+
+/**
+ * Raised when Elasticsearch responds with an unexpected HTTP status code.
+ *
+ * The `type`, `reason`, `rootCause` and `causedBy` fields are read from the error object of the response body. They are
+ * empty when the body does not contain one, for example when the request was answered by a proxy, in which case `body`
+ * holds the response body as it was returned.
+ *
+ * @param status
+ *   the HTTP status code of the response
+ * @param type
+ *   the type of the error, for example `index_not_found_exception`
+ * @param reason
+ *   the human readable description of the error
+ * @param rootCause
+ *   the errors that originally caused the request to fail
+ * @param causedBy
+ *   the error that caused this error, if any
+ * @param body
+ *   the response body
+ */
+final case class ElasticHttpException(
+  status: Int,
+  `type`: Option[String],
+  reason: Option[String],
+  rootCause: Chunk[ErrorCause],
+  causedBy: Option[ErrorCause],
+  body: String
+) extends ElasticException(ElasticHttpException.message(status, `type`, reason, body))
+
+object ElasticHttpException {
+
+  private[elasticsearch] def fromResponse(status: Int, body: String): ElasticHttpException =
+    body.fromJson[Json].toOption.flatMap(_.asObject).flatMap(_.get("error")) match {
+      case Some(error: Json.Obj) =>
+        ElasticHttpException(
+          status = status,
+          `type` = stringField(error, "type"),
+          reason = stringField(error, "reason"),
+          rootCause = error.get("root_cause").flatMap(_.asArray).fold(Chunk.empty[ErrorCause])(_.flatMap(errorCause)),
+          causedBy = error.get("caused_by").flatMap(errorCause),
+          body = body
+        )
+      case Some(Json.Str(reason)) =>
+        ElasticHttpException(status, `type` = None, Some(reason), Chunk.empty, causedBy = None, body)
+      case _ =>
+        ElasticHttpException(status, `type` = None, reason = None, Chunk.empty, causedBy = None, body)
+    }
+
+  private def errorCause(json: Json): Option[ErrorCause] =
+    json.asObject.flatMap { error =>
+      stringField(error, "type").map(errorType =>
+        ErrorCause(
+          `type` = errorType,
+          reason = stringField(error, "reason"),
+          causedBy = error.get("caused_by").flatMap(errorCause)
+        )
+      )
+    }
+
+  private def message(status: Int, errorType: Option[String], reason: Option[String], body: String): String = {
+    val details = (errorType, reason) match {
+      case (Some(errorType), Some(reason)) => s"$errorType: $reason"
+      case (Some(errorType), None)         => errorType
+      case (None, Some(reason))            => reason
+      case (None, None)                    => if (body.isEmpty) "the response body is empty" else s"response body: $body"
+    }
+
+    s"Elasticsearch responded with status $status, $details"
+  }
+
+  private def stringField(json: Json.Obj, name: String): Option[String] =
+    json.get(name).collect { case Json.Str(value) => value }
+}
 
 case object ForbiddenException extends ElasticException("Insufficient privileges to perform the request.")
 

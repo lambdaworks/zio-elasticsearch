@@ -31,4 +31,14 @@ import zio.elasticsearch._
 val requestWithRouting: DeleteByQueryRequest = deleteByQuery(index = IndexName("index"), query = contains(field = Document.name, value = "test")).routing(Routing("routing"))
 ```
 
+Executing a `DeleteByQuery` request returns a `DeleteByQueryResult` with the number of documents that matched the query (`total`), that were deleted (`deleted`) and that could not be deleted because of a version conflict (`versionConflicts`).
+If Elasticsearch reports version conflicts with a `409 Conflict` response, the request fails with a `VersionConflictException`, and if the index does not exist, it fails with an `ElasticHttpException` with the `index_not_found_exception` type:
+```scala
+import zio._
+import zio.elasticsearch.result.DeleteByQueryResult
+
+val deleted: RIO[Elasticsearch, Long] =
+  Elasticsearch.execute(deleteByQuery(index = IndexName("index"), query = contains(field = Document.name, value = "test"))).map(_.deleted)
+```
+
 You can find more information about `DeleteByQuery` request [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/docs-delete-by-query.html).

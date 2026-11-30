@@ -16,7 +16,6 @@
 
 package zio.elasticsearch
 
-import zio.elasticsearch.executor.Executor
 import zio.test.Assertion._
 import zio.test.{Spec, TestEnvironment, ZTestLogger, assert, assertTrue}
 
@@ -51,7 +50,7 @@ object ElasticCredentialsSpec extends SttpBackendStubSpec {
       suite("request logging")(
         test("not log credentials") {
           for {
-            _       <- Executor.execute(ElasticRequest.refresh(selectors = index))
+            _       <- Elasticsearch.execute(ElasticRequest.refresh(selectors = index))
             output  <- ZTestLogger.logOutput
             messages = output.map(_.message())
             requests = messages.filter(_.startsWith("[es-req]"))

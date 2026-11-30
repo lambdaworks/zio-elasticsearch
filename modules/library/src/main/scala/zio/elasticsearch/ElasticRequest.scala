@@ -28,6 +28,7 @@ import zio.elasticsearch.request._
 import zio.elasticsearch.request.options._
 import zio.elasticsearch.result.{
   AggregateResult,
+  DeleteByQueryResult,
   GetResult,
   KNNSearchResult,
   MultiGetResult,
@@ -779,7 +780,7 @@ object ElasticRequest {
   }
 
   sealed trait DeleteByQueryRequest
-      extends ElasticRequest[DeletionOutcome, Executable]
+      extends ElasticRequest[DeleteByQueryResult, Executable]
       with HasRefresh[DeleteByQueryRequest]
       with HasRouting[DeleteByQueryRequest]
 

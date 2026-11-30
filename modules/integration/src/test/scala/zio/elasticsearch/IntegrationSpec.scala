@@ -22,7 +22,6 @@ import zio._
 import zio.elasticsearch.ElasticQuery.matchAll
 import zio.elasticsearch.data.GeoPoint
 import zio.elasticsearch.domain._
-import zio.elasticsearch.executor.Executor
 import zio.elasticsearch.utils.unsafeWrap
 import zio.json.DecoderOps
 import zio.json.ast.Json.Num
@@ -36,7 +35,8 @@ import java.time.LocalDate
 
 trait IntegrationSpec extends ZIOSpecDefault {
 
-  val elasticsearchLayer: TaskLayer[Executor] = HttpClientZioBackend.layer() >>> ElasticExecutor.local
+  val elasticsearchLayer: TaskLayer[Elasticsearch] =
+    HttpClientZioBackend.layer() >>> ElasticExecutor.local >>> Elasticsearch.layer
 
   val index: IndexName = IndexName("users")
 
@@ -67,8 +67,8 @@ trait IntegrationSpec extends ZIOSpecDefault {
   val geoPolygonIndex: IndexName = IndexName("geo-polygon-index")
 
   val prepareElasticsearchIndexForTests: TestAspect[Nothing, Any, Throwable, Any] = beforeAll((for {
-    _ <- Executor.execute(ElasticRequest.createIndex(index))
-    _ <- Executor.execute(ElasticRequest.deleteByQuery(index, matchAll).refreshTrue)
+    _ <- Elasticsearch.execute(ElasticRequest.createIndex(index))
+    _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(index, matchAll).refreshTrue)
   } yield ()).provide(elasticsearchLayer))
 
   def genIndexName: Gen[Any, IndexName] =

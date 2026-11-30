@@ -18,16 +18,7 @@ package zio.elasticsearch.executor
 
 import sttp.client4.httpclient.zio.SttpClient
 import sttp.client4.ziojson._
-import sttp.client4.{
-  ConditionalResponseAs,
-  Request,
-  Response,
-  ResponseException,
-  UriContext,
-  basicRequest => request,
-  fromMetadata
-}
-import sttp.model.MediaType
+import sttp.client4.{Request, UriContext, asStringAlways, basicRequest => request}
 import sttp.model.MediaType.ApplicationJson
 import sttp.model.StatusCode.{
   BadRequest => HttpBadRequest,
@@ -38,7 +29,7 @@ import sttp.model.StatusCode.{
   Ok => HttpOk,
   Unauthorized => HttpUnauthorized
 }
-import sttp.model.Uri.QuerySegment
+import sttp.model.{MediaType, StatusCode, Uri}
 import zio.ZIO.logDebug
 import zio.elasticsearch.ElasticPrimitive.ElasticPrimitiveOps
 import zio.elasticsearch.ElasticRequest._
@@ -48,6 +39,7 @@ import zio.elasticsearch.executor.response.{
   BulkResponse,
   CountResponse,
   CreateResponse,
+  DeleteByQueryResponse,
   DocumentWithHighlightsAndSort,
   GetResponse,
   Hit,
@@ -64,18 +56,17 @@ import zio.json.ast.{Json, JsonCursor}
 import zio.json.{DecoderOps, DeriveJsonDecoder, JsonDecoder}
 import zio.schema.Schema
 import zio.stream.{Stream, ZStream}
-import zio.{Chunk, Duration, Ref, Task, UIO, ZIO, durationInt}
+import zio.{Chunk, Duration, IO, Ref, Task, UIO, ZIO, durationInt}
 
-import scala.collection.immutable.{Map => ScalaMap}
-
-private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig, client: SttpClient) extends Executor {
+private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig, client: SttpClient)
+    extends Elasticsearch {
 
   import HttpExecutor._
 
-  private val baseRequest = esConfig.credentials match {
+  private val baseRequest = (esConfig.credentials match {
     case Some(credentials) => request.auth.basic(credentials.username, credentials.password)
     case _                 => request
-  }
+  }).response(asStringAlways)
 
   def execute[A](request: ElasticRequest[A, Executable]): Task[A] =
     request match {
@@ -117,422 +108,230 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     stream(r, config).map(_.documentAs[A]).collectWhileRight
 
   private def executeAggregate(r: Aggregate): Task[AggregateResult] =
-    sendRequestWithCustomResponse(
-      baseRequest
-        .post(uri"${esConfig.uri}/${r.selectors}/$Search?typed_keys")
-        .response(asJson[SearchWithAggregationsResponse])
-        .contentType(ApplicationJson)
-        .body(asJson(r.toJson))
-    ).flatMap { response =>
-      response.code match {
-        case HttpOk =>
-          response.body.fold(
-            e => ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
-            value =>
-              ZIO
-                .fromEither(value.aggs)
-                .mapBoth(
-                  error => DecodingException(s"Could not parse aggregations: $error"),
-                  aggs => new AggregateResult(aggs.map { case (key, response) => (key, toResult(response)) })
-                )
-          )
-        case _ =>
-          ZIO.fail(handleFailuresFromCustomResponse(response))
-      }
+    send(jsonRequest(post(searchUri(r.selectors), TypedKeysParam -> Some(true)), r.toJson)) { case (HttpOk, body) =>
+      decode[SearchWithAggregationsResponse](body).flatMap(aggregations).map(new AggregateResult(_))
     }
 
   private def executeBulk(r: Bulk): Task[BulkResponse] = {
-    val uri = (r.index match {
-      case Some(index) => uri"${esConfig.uri}/$index/$Bulk"
-      case None        => uri"${esConfig.uri}/$Bulk"
-    }).withParams(getQueryParams(Chunk(("refresh", r.refresh), ("routing", r.routing))))
+    val uri = r.index.fold(uri"${esConfig.uri}/$Bulk")(index => uri"${esConfig.uri}/$index/$Bulk")
 
-    sendRequestWithCustomResponse(
-      baseRequest
-        .post(uri)
-        .contentType(ApplicationJson)
-        .body(r.body)
-        .response(asJson[BulkResponse])
-    ).flatMap { response =>
-      response.code match {
-        case HttpOk =>
-          response.body.fold(
-            e => ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
-            value => ZIO.succeed(value)
-          )
-        case _ => ZIO.fail(handleFailuresFromCustomResponse(response))
-      }
+    send(post(uri, RefreshParam -> r.refresh, RoutingParam -> r.routing).contentType(ApplicationJson).body(r.body)) {
+      case (HttpOk, body) => decode[BulkResponse](body)
     }
   }
 
   private def executeCount(r: Count): Task[Long] = {
     val req = baseRequest
-      .get(uri"${esConfig.uri}/${r.index}/$Count".withParams(getQueryParams(Chunk(("routing", r.routing)))))
+      .get(withQueryParams(uri"${esConfig.uri}/${r.index}/$Count", RoutingParam -> r.routing))
       .contentType(ApplicationJson)
-      .response(asJson[CountResponse])
 
-    sendRequestWithCustomResponse(r.query.fold(req)(_ => req.body(asJson(r.toJson)))).flatMap { response =>
-      response.code match {
-        case HttpOk =>
-          response.body
-            .map(_.count)
-            .fold(
-              e => ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
-              value => ZIO.succeed(value)
-            )
-        case _ =>
-          ZIO.fail(handleFailuresFromCustomResponse(response))
-      }
+    send(r.query.fold(req)(_ => req.body(asJson(r.toJson)))) { case (HttpOk, body) =>
+      decode[CountResponse](body).map(_.count)
     }
   }
 
-  private def executeCreate(r: Create[Executable]): Task[DocumentId] = {
-    val uri = uri"${esConfig.uri}/${r.index}/$Doc"
-      .withParams(getQueryParams(Chunk(("refresh", r.refresh), ("routing", r.routing))))
-
-    sendRequestWithCustomResponse[CreateResponse](
-      baseRequest
-        .post(uri)
+  private def executeCreate(r: Create[Executable]): Task[DocumentId] =
+    send(
+      post(uri"${esConfig.uri}/${r.index}/$Doc", RefreshParam -> r.refresh, RoutingParam -> r.routing)
         .contentType(ApplicationJson)
         .body(r.document.raw)
-        .response(asJson[CreateResponse])
-    ).flatMap { response =>
-      response.code match {
-        case HttpCreated =>
-          response.body
-            .map(res => DocumentId(res.id))
-            .fold(
-              e => ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
-              value => ZIO.succeed(value)
-            )
-        case _ =>
-          ZIO.fail(handleFailuresFromCustomResponse(response))
-      }
+    ) { case (HttpCreated, body) =>
+      decode[CreateResponse](body).map(response => DocumentId(response.id))
     }
 
-  }
-
-  private def executeCreateWithId(r: CreateWithId[Executable]): Task[CreationOutcome] = {
-    val uri = uri"${esConfig.uri}/${r.index}/$Create/${r.id}"
-      .withParams(getQueryParams(Chunk(("refresh", r.refresh), ("routing", r.routing))))
-
-    sendRequest(
-      baseRequest
-        .post(uri)
+  private def executeCreateWithId(r: CreateWithId[Executable]): Task[CreationOutcome] =
+    send(
+      post(uri"${esConfig.uri}/${r.index}/$Create/${r.id}", RefreshParam -> r.refresh, RoutingParam -> r.routing)
         .contentType(ApplicationJson)
         .body(r.document.raw)
-    ).flatMap { response =>
-      response.code match {
-        case HttpCreated  => ZIO.succeed(CreationOutcome.Created)
-        case HttpConflict => ZIO.succeed(CreationOutcome.AlreadyExists)
-        case _            => ZIO.fail(handleFailures(response))
-      }
+    ) {
+      case (HttpCreated, _)  => ZIO.succeed(CreationOutcome.Created)
+      case (HttpConflict, _) => ZIO.succeed(CreationOutcome.AlreadyExists)
     }
-  }
 
   private def executeCreateIndex(r: CreateIndex): Task[CreationOutcome] =
-    sendRequest(
+    send(baseRequest.put(uri"${esConfig.uri}/${r.index}").contentType(ApplicationJson).body(r.toJson)) {
+      case (HttpOk, _)                                     => ZIO.succeed(CreationOutcome.Created)
+      case (HttpBadRequest, body) if isAlreadyExists(body) => ZIO.succeed(CreationOutcome.AlreadyExists)
+    }
+
+  private def executeCreateOrUpdate(r: CreateOrUpdate[Executable]): Task[Unit] =
+    send(
       baseRequest
-        .put(uri"${esConfig.uri}/${r.index}")
+        .put(
+          withQueryParams(
+            uri"${esConfig.uri}/${r.index}/$Doc/${r.id}",
+            RefreshParam -> r.refresh,
+            RoutingParam -> r.routing
+          )
+        )
         .contentType(ApplicationJson)
-        .body(r.toJson)
-    ).flatMap { response =>
-      response.code match {
-        case HttpOk                                      => ZIO.succeed(CreationOutcome.Created)
-        case HttpBadRequest if isAlreadyExists(response) => ZIO.succeed(CreationOutcome.AlreadyExists)
-        case _                                           => ZIO.fail(handleFailures(response))
-      }
+        .body(r.document.raw)
+    ) { case (HttpOk | HttpCreated, _) =>
+      ZIO.unit
     }
-
-  private def executeCreateOrUpdate(r: CreateOrUpdate[Executable]): Task[Unit] = {
-    val uri = uri"${esConfig.uri}/${r.index}/$Doc/${r.id}"
-      .withParams(getQueryParams(Chunk(("refresh", r.refresh), ("routing", r.routing))))
-
-    sendRequest(baseRequest.put(uri).contentType(ApplicationJson).body(r.document.raw)).flatMap { response =>
-      response.code match {
-        case HttpOk | HttpCreated => ZIO.unit
-        case _                    => ZIO.fail(handleFailures(response))
-      }
-    }
-  }
 
   private def executeClearScroll(scrollId: String): UIO[Unit] =
     executeReleaseSearchContext(
-      baseRequest
-        .delete(uri"${esConfig.uri}/$Search/$Scroll")
-        .contentType(ApplicationJson)
-        .body(asJson(Obj(ScrollId -> scrollId.toJson))),
+      jsonRequest(baseRequest.delete(uri"${esConfig.uri}/$Search/$Scroll"), Obj(ScrollId -> scrollId.toJson)),
       failureMessage = "Could not clear the scroll context."
     )
 
   private def executeClosePointInTime(pitId: String): UIO[Unit] =
     executeReleaseSearchContext(
-      baseRequest
-        .delete(uri"${esConfig.uri}/$PointInTime")
-        .contentType(ApplicationJson)
-        .body(asJson(Obj("id" -> pitId.toJson))),
+      jsonRequest(baseRequest.delete(uri"${esConfig.uri}/$PointInTime"), Obj("id" -> pitId.toJson)),
       failureMessage = "Could not close the point in time."
     )
 
   private def executeOpenPointInTime(r: Search, config: StreamConfig): Task[String] =
-    sendRequestWithCustomResponse(
-      baseRequest
-        .post(
-          uri"${esConfig.uri}/${r.selectors}/$PointInTime".withParams(
-            getQueryParams(Chunk((KeepAlive, Some(config.keepAlive)), ("routing", r.routing)))
-          )
+    send(
+      post(
+        uri"${esConfig.uri}/${r.selectors}/$PointInTime",
+        KeepAlive    -> Some(config.keepAlive),
+        RoutingParam -> r.routing
+      ).contentType(ApplicationJson)
+    ) { case (HttpOk, body) =>
+      decode[PointInTimeResponse](body).map(_.id)
+    }
+
+  private def executeDeleteById(r: DeleteById[Executable]): Task[DeletionOutcome] =
+    send(
+      baseRequest.delete(
+        withQueryParams(
+          uri"${esConfig.uri}/${r.index}/$Doc/${r.id}",
+          RefreshParam -> r.refresh,
+          RoutingParam -> r.routing
         )
-        .response(asJson[PointInTimeResponse])
-        .contentType(ApplicationJson)
-    ).flatMap { response =>
-      response.code match {
-        case HttpOk =>
-          response.body.fold(
-            e => ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
-            pit => ZIO.succeed(pit.id)
-          )
-        case _ =>
-          ZIO.fail(handleFailuresFromCustomResponse(response))
-      }
-    }
-
-  private def executeDeleteById(r: DeleteById[Executable]): Task[DeletionOutcome] = {
-    val uri = uri"${esConfig.uri}/${r.index}/$Doc/${r.id}"
-      .withParams(getQueryParams(Chunk(("refresh", r.refresh), ("routing", r.routing))))
-
-    sendRequest(baseRequest.delete(uri)).flatMap { response =>
-      response.code match {
-        case HttpOk       => ZIO.succeed(DeletionOutcome.Deleted)
-        case HttpNotFound => ZIO.succeed(DeletionOutcome.NotFound)
-        case _            => ZIO.fail(handleFailures(response))
-      }
-    }
-  }
-
-  private def executeDeleteByQuery(r: DeleteByQuery): Task[DeletionOutcome] = {
-    val uri =
-      uri"${esConfig.uri}/${r.index}/$DeleteByQuery".withParams(
-        getQueryParams(Chunk(("refresh", r.refresh), ("routing", r.routing)))
       )
-
-    sendRequest(
-      baseRequest
-        .post(uri)
-        .contentType(ApplicationJson)
-        .body(asJson(r.toJson))
-    ).flatMap { response =>
-      response.code match {
-        case HttpOk       => ZIO.succeed(DeletionOutcome.Deleted)
-        case HttpNotFound => ZIO.succeed(DeletionOutcome.NotFound)
-        case _            => ZIO.fail(handleFailures(response))
-      }
+    ) {
+      case (HttpOk, _)       => ZIO.succeed(DeletionOutcome.Deleted)
+      case (HttpNotFound, _) => ZIO.succeed(DeletionOutcome.NotFound)
     }
-  }
+
+  private def executeDeleteByQuery(r: DeleteByQuery): Task[DeleteByQueryResult] =
+    send(
+      jsonRequest(
+        post(uri"${esConfig.uri}/${r.index}/$DeleteByQuery", RefreshParam -> r.refresh, RoutingParam -> r.routing),
+        r.toJson
+      )
+    ) {
+      case (HttpOk, body) =>
+        decode[DeleteByQueryResponse](body).map(DeleteByQueryResult.from)
+      case (HttpConflict, body) =>
+        versionConflict[DeleteByQueryResponse](body)(response =>
+          VersionConflictException(succeeded = response.deleted, failed = response.versionConflicts)
+        )
+    }
 
   private def executeDeleteIndex(r: DeleteIndex): Task[DeletionOutcome] =
-    sendRequest(baseRequest.delete(uri"${esConfig.uri}/${r.index}")).flatMap { response =>
-      response.code match {
-        case HttpOk       => ZIO.succeed(DeletionOutcome.Deleted)
-        case HttpNotFound => ZIO.succeed(DeletionOutcome.NotFound)
-        case _            => ZIO.fail(handleFailures(response))
-      }
+    send(baseRequest.delete(uri"${esConfig.uri}/${r.index}")) {
+      case (HttpOk, _)       => ZIO.succeed(DeletionOutcome.Deleted)
+      case (HttpNotFound, _) => ZIO.succeed(DeletionOutcome.NotFound)
     }
 
-  private def executeExists(r: Exists): Task[Boolean] = {
-    val uri = uri"${esConfig.uri}/${r.index}/$Doc/${r.id}".withParams(getQueryParams(Chunk(("routing", r.routing))))
-
-    sendRequest(baseRequest.head(uri)).flatMap { response =>
-      response.code match {
-        case HttpOk       => ZIO.succeed(true)
-        case HttpNotFound => ZIO.succeed(false)
-        case _            => ZIO.fail(handleFailures(response))
-      }
-    }
-  }
-
-  private def executeGetById(r: GetById): Task[GetResult] = {
-    val uri = uri"${esConfig.uri}/${r.index}/$Doc/${r.id}".withParams(
-      getQueryParams(Chunk(("refresh", r.refresh), ("routing", r.routing)))
-    )
-
-    sendRequestWithCustomResponse[GetResponse](
-      baseRequest
-        .get(uri)
-        .response(asJson[GetResponse])
-    ).flatMap { response =>
-      response.code match {
-        case HttpOk =>
-          response.body.fold(
-            e => ZIO.fail(DecodingException(s"Could not parse the document: ${e.getMessage}")),
-            value => ZIO.succeed(new GetResult(doc = Some(Item(value.source))))
-          )
-        case HttpNotFound => ZIO.succeed(new GetResult(doc = None))
-        case _            => ZIO.fail(handleFailuresFromCustomResponse(response))
-      }
-    }
-  }
-
-  private def executeGetByScroll(scrollId: String, config: StreamConfig): Task[(Chunk[Item], Option[String])] =
-    sendRequestWithCustomResponse(
-      baseRequest
-        .post(uri"${esConfig.uri}/$Search/$Scroll".withParams((Scroll, config.keepAlive)))
-        .response(asJson[SearchWithAggregationsResponse])
-        .contentType(ApplicationJson)
-        .body(asJson(Obj(ScrollId -> scrollId.toJson)))
-    ).flatMap { response =>
-      response.code match {
-        case HttpOk =>
-          response.body.fold(
-            e => ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
-            value => ZIO.succeed((itemsFromDocumentsWithHighlights(value.resultsWithHighlightsAndSort), value.scrollId))
-          )
-        case _ =>
-          ZIO.fail(handleFailuresFromCustomResponse(response))
-      }
+  private def executeExists(r: Exists): Task[Boolean] =
+    send(baseRequest.head(withQueryParams(uri"${esConfig.uri}/${r.index}/$Doc/${r.id}", RoutingParam -> r.routing))) {
+      case (HttpOk, _)       => ZIO.succeed(true)
+      case (HttpNotFound, _) => ZIO.succeed(false)
     }
 
-  private def executeKnn(r: KNN): Task[KNNSearchResult] = {
-    val uri = uri"${esConfig.uri}/${r.selectors}/$Search".withParams(
-      getQueryParams(Chunk(("routing", r.routing)))
-    )
-
-    sendRequestWithCustomResponse[SearchWithAggregationsResponse](
-      baseRequest
-        .post(uri)
-        .response(asJson[SearchWithAggregationsResponse])
-        .contentType(ApplicationJson)
-        .body(asJson(r.toJson))
-    ).flatMap { response =>
-      response.code match {
-        case HttpOk =>
-          response.body.fold(
-            e => ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
-            value =>
-              ZIO.succeed(new KNNSearchResult(itemsFromDocumentsWithHighlights(value.resultsWithHighlightsAndSort)))
-          )
-        case _ =>
-          ZIO.fail(handleFailuresFromCustomResponse(response))
-      }
-    }
-  }
-
-  private def executeMultiGet(r: MultiGet): Task[MultiGetResult] = {
-    val uri = uri"${esConfig.uri}/${r.index}/$Mget".withParams(
-      getQueryParams(
-        Chunk(
-          ("_source_excludes", Some(r.excluded.mkString(",")).filter(_.nonEmpty)),
-          ("_source_includes", Some(r.included.mkString(",")).filter(_.nonEmpty)),
-          ("realtime", r.realtime),
-          ("refresh", r.refresh),
-          ("routing", r.routing)
+  private def executeGetById(r: GetById): Task[GetResult] =
+    send(
+      baseRequest.get(
+        withQueryParams(
+          uri"${esConfig.uri}/${r.index}/$Doc/${r.id}",
+          RefreshParam -> r.refresh,
+          RoutingParam -> r.routing
         )
       )
-    )
+    ) {
+      case (HttpOk, body) =>
+        decode[GetResponse](body, subject = "the document").map(value => new GetResult(doc = Some(Item(value.source))))
+      case (HttpNotFound, _) =>
+        ZIO.succeed(new GetResult(doc = None))
+    }
 
-    sendRequestWithCustomResponse(
-      baseRequest
-        .post(uri)
-        .response(asJson[MultiGetResponse])
-        .contentType(ApplicationJson)
-        .body(asJson(r.toJson))
-    ).flatMap { response =>
-      response.code match {
-        case HttpOk =>
-          response.body.fold(
-            e => ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
-            value =>
-              ZIO.succeed(new MultiGetResult(value.docs.map { doc =>
-                val id = DocumentId(doc.id)
-                (doc.error, doc.found) match {
-                  case (Some(error), _) => MultiGetItem.Failed(index = doc.index, id = id, error = error)
-                  case (_, Some(true))  =>
-                    MultiGetItem.Found(index = doc.index, id = id, item = doc.source.map(source => Item(raw = source)))
-                  case _ => MultiGetItem.NotFound(index = doc.index, id = id)
-                }
-              }))
-          )
-        case _ =>
-          ZIO.fail(handleFailuresFromCustomResponse(response))
+  private def executeGetByScroll(scrollId: String, config: StreamConfig): Task[(Chunk[Item], Option[String])] =
+    send(
+      jsonRequest(
+        post(uri"${esConfig.uri}/$Search/$Scroll", Scroll -> Some(config.keepAlive)),
+        Obj(ScrollId                                      -> scrollId.toJson)
+      )
+    ) { case (HttpOk, body) =>
+      decode[SearchWithAggregationsResponse](body).map(response =>
+        (itemsFromDocumentsWithHighlights(response.resultsWithHighlightsAndSort), response.scrollId)
+      )
+    }
+
+  private def executeKnn(r: KNN): Task[KNNSearchResult] =
+    send(jsonRequest(post(searchUri(r.selectors), RoutingParam -> r.routing), r.toJson)) { case (HttpOk, body) =>
+      decode[SearchWithAggregationsResponse](body).map(response =>
+        new KNNSearchResult(itemsFromDocumentsWithHighlights(response.resultsWithHighlightsAndSort))
+      )
+    }
+
+  private def executeMultiGet(r: MultiGet): Task[MultiGetResult] =
+    send(
+      jsonRequest(
+        post(
+          uri"${esConfig.uri}/${r.index}/$Mget",
+          "_source_excludes" -> Some(r.excluded.mkString(",")).filter(_.nonEmpty),
+          "_source_includes" -> Some(r.included.mkString(",")).filter(_.nonEmpty),
+          "realtime"         -> r.realtime,
+          RefreshParam       -> r.refresh,
+          RoutingParam       -> r.routing
+        ),
+        r.toJson
+      )
+    ) { case (HttpOk, body) =>
+      decode[MultiGetResponse](body).map { response =>
+        new MultiGetResult(response.docs.map { doc =>
+          val id = DocumentId(doc.id)
+          (doc.error, doc.found) match {
+            case (Some(error), _) => MultiGetItem.Failed(index = doc.index, id = id, error = error)
+            case (_, Some(true))  =>
+              MultiGetItem.Found(index = doc.index, id = id, item = doc.source.map(source => Item(raw = source)))
+            case _ => MultiGetItem.NotFound(index = doc.index, id = id)
+          }
+        })
       }
     }
-  }
 
   private def executeMultiSearch(r: MultiSearch): Task[MultiSearchResult] =
-    sendRequestWithCustomResponse(
-      baseRequest
-        .post(
-          uri"${esConfig.uri}/$Msearch"
-            .withParams(getQueryParams(Chunk(("max_concurrent_searches", r.maxConcurrentSearches))))
-            .addQuerySegment(QuerySegment.Value("typed_keys"))
-        )
-        .response(asJson[MultiSearchResponse])
-        .contentType(ApplicationNdJson)
-        .body(r.body)
-    ).flatMap { response =>
-      response.code match {
-        case HttpOk =>
-          response.body.fold(
-            e => ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
-            value => ZIO.succeed(new MultiSearchResult(value.responses.map(multiSearchItem)))
-          )
-        case _ =>
-          ZIO.fail(handleFailuresFromCustomResponse(response))
-      }
+    send(
+      post(
+        uri"${esConfig.uri}/$Msearch",
+        "max_concurrent_searches" -> r.maxConcurrentSearches,
+        TypedKeysParam            -> Some(true)
+      ).contentType(ApplicationNdJson).body(r.body)
+    ) { case (HttpOk, body) =>
+      decode[MultiSearchResponse](body).map(response => new MultiSearchResult(response.responses.map(multiSearchItem)))
     }
 
   private def executeRefresh(r: Refresh): Task[Boolean] =
-    sendRequest(baseRequest.get(uri"${esConfig.uri}/${r.selectors}/$Refresh")).flatMap { response =>
-      response.code match {
-        case HttpOk       => ZIO.succeed(true)
-        case HttpNotFound => ZIO.succeed(false)
-        case _            => ZIO.fail(handleFailures(response))
-      }
+    send(baseRequest.get(uri"${esConfig.uri}/${r.selectors}/$Refresh")) {
+      case (HttpOk, _)       => ZIO.succeed(true)
+      case (HttpNotFound, _) => ZIO.succeed(false)
     }
 
   /**
    * Runs in the finalizer of a stream, which is uninterruptible, so the request is made interruptible and bounded by
    * `ReleaseTimeout` to keep an unresponsive cluster from blocking the interruption of the stream.
    */
-  private def executeReleaseSearchContext(req: Request[Either[String, String]], failureMessage: String): UIO[Unit] =
-    sendRequest(req).flatMap { response =>
-      response.code match {
-        case HttpOk | HttpNotFound => ZIO.unit
-        case _                     => ZIO.fail(handleFailures(response))
-      }
-    }.interruptible
+  private def executeReleaseSearchContext(req: Request[String], failureMessage: String): UIO[Unit] =
+    send(req) { case (HttpOk | HttpNotFound, _) => ZIO.unit }.interruptible
       .timeoutFail(new ElasticException(s"Request timed out after $ReleaseTimeout."))(ReleaseTimeout)
       .catchAllCause(cause => ZIO.logWarningCause(failureMessage, cause))
 
   private def executeSearch(r: Search): Task[SearchResult] =
-    sendRequestWithCustomResponse(
-      baseRequest
-        .post(uri"${esConfig.uri}/${r.selectors}/$Search".withParams(getQueryParams(Chunk(("routing", r.routing)))))
-        .response(asJson[SearchWithAggregationsResponse])
-        .contentType(ApplicationJson)
-        .body(asJson(r.toJson))
-    ).flatMap { response =>
-      response.code match {
-        case HttpOk =>
-          response.body.fold(
-            e => ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
-            value => {
-              ZIO
-                .fromEither(value.innerHitsResults)
-                .map { innerHitsResults =>
-                  new SearchResult(
-                    itemsFromDocumentsWithHighlightsSortAndInnerHits(
-                      value.resultsWithHighlightsAndSort,
-                      innerHitsResults
-                    ),
-                    value
-                  )
-                }
-                .mapError(error => DecodingException(s"Could not parse inner_hits: $error"))
-            }
-          )
-        case _ =>
-          ZIO.fail(handleFailuresFromCustomResponse(response))
-      }
+    send(jsonRequest(post(searchUri(r.selectors), RoutingParam -> r.routing), r.toJson)) { case (HttpOk, body) =>
+      for {
+        response  <- decode[SearchWithAggregationsResponse](body)
+        innerHits <- innerHits(response)
+      } yield new SearchResult(
+        itemsFromDocumentsWithHighlightsSortAndInnerHits(response.resultsWithHighlightsAndSort, innerHits),
+        response
+      )
     }
 
   private def executeSearchAfterRequest(
@@ -552,200 +351,117 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     val defaultSortJson =
       if (r.sortBy.isEmpty) Obj("sort" -> Arr(ShardDoc.toJson), "track_total_hits" -> false.toJson) else Obj()
 
-    sendRequestWithCustomResponse(
-      baseRequest
-        .post(uri"${esConfig.uri}/$Search")
-        .response(asJson[SearchWithAggregationsResponse])
-        .contentType(ApplicationJson)
-        .body(
-          asJson(
-            streamRequestBody(r, config) merge
-              pointInTimeJson merge
-              defaultSortJson merge
-              searchAfter.fold(Obj())(sa => Obj("search_after" -> sa))
-          )
-        )
-    ).flatMap { response =>
-      response.code match {
-        case HttpOk =>
-          response.body.fold(
-            e => ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
-            body => {
-              val items = itemsFromDocumentsWithHighlights(body.resultsWithHighlightsAndSort)
-              val page  = SearchAfterPage(items = items, pitId = body.pitId.getOrElse(pitId), searchAfter = None)
+    send(
+      jsonRequest(
+        post(uri"${esConfig.uri}/$Search"),
+        streamRequestBody(r, config) merge
+          pointInTimeJson merge
+          defaultSortJson merge
+          searchAfter.fold(Obj())(sa => Obj("search_after" -> sa))
+      )
+    ) { case (HttpOk, body) =>
+      decode[SearchWithAggregationsResponse](body).flatMap { response =>
+        val items = itemsFromDocumentsWithHighlights(response.resultsWithHighlightsAndSort)
+        val page  = SearchAfterPage(items = items, pitId = response.pitId.getOrElse(pitId), searchAfter = None)
 
-              if (items.isEmpty) {
-                ZIO.succeed(page)
-              } else {
-                body.lastSortField match {
-                  case Some(newSearchAfter) =>
-                    ZIO.succeed(page.copy(searchAfter = Some(newSearchAfter)))
-                  case None =>
-                    ZIO.fail(
-                      new ElasticException("Unexpected response from Elasticsearch, search_after field is missing.")
-                    )
-                }
-              }
-            }
-          )
-        case _ =>
-          ZIO.fail(handleFailuresFromCustomResponse(response))
+        if (items.isEmpty) {
+          ZIO.succeed(page)
+        } else {
+          response.lastSortField match {
+            case Some(newSearchAfter) =>
+              ZIO.succeed(page.copy(searchAfter = Some(newSearchAfter)))
+            case None =>
+              ZIO.fail(new ElasticException("Unexpected response from Elasticsearch, search_after field is missing."))
+          }
+        }
       }
     }
   }
 
   private def executeSearchAndAggregate(r: SearchAndAggregate): Task[SearchAndAggregateResult] =
-    sendRequestWithCustomResponse(
-      baseRequest
-        .post(
-          uri"${esConfig.uri}/${r.selectors}/$Search?typed_keys"
-            .withParams(getQueryParams(Chunk(("routing", r.routing))))
-            .addQuerySegment(QuerySegment.Value("typed_keys"))
+    send(jsonRequest(post(searchUri(r.selectors), RoutingParam -> r.routing, TypedKeysParam -> Some(true)), r.toJson)) {
+      case (HttpOk, body) =>
+        for {
+          response <- decode[SearchWithAggregationsResponse](body)
+          aggs     <- aggregations(response)
+        } yield new SearchAndAggregateResult(
+          itemsFromDocumentsWithHighlights(response.resultsWithHighlightsAndSort),
+          aggs,
+          response
         )
-        .response(asJson[SearchWithAggregationsResponse])
-        .contentType(ApplicationJson)
-        .body(asJson(r.toJson))
-    ).flatMap { response =>
-      response.code match {
-        case HttpOk =>
-          response.body.fold(
-            e => ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
-            value =>
-              ZIO
-                .fromEither(value.aggs)
-                .mapBoth(
-                  error => DecodingException(s"Could not parse aggregations: $error"),
-                  aggs =>
-                    new SearchAndAggregateResult(
-                      itemsFromDocumentsWithHighlights(value.resultsWithHighlightsAndSort),
-                      aggs.map { case (key, response) => (key, toResult(response)) },
-                      value
-                    )
-                )
-          )
-        case _ =>
-          ZIO.fail(handleFailuresFromCustomResponse(response))
-      }
     }
 
   private def executeSearchWithScroll(r: Search, config: StreamConfig): Task[(Chunk[Item], Option[String])] =
-    sendRequestWithCustomResponse(
-      baseRequest
-        .post(
-          uri"${esConfig.uri}/${r.selectors}/$Search".withParams(
-            getQueryParams(Chunk((Scroll, Some(config.keepAlive)), ("routing", r.routing)))
-          )
-        )
-        .response(asJson[SearchWithAggregationsResponse])
-        .contentType(ApplicationJson)
-        .body(
-          asJson(
-            streamRequestBody(r, config) merge
-              (if (r.sortBy.isEmpty) Obj("sort" -> Arr(Doc.toJson)) else Obj())
-          )
-        )
-    ).flatMap { response =>
-      response.code match {
-        case HttpOk =>
-          response.body.fold(
-            e =>
-              ZIO.foreachDiscard(scrollIdOf(e))(executeClearScroll) *>
-                ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
-            value =>
-              ZIO.succeed(
-                (itemsFromDocumentsWithHighlights(value.resultsWithHighlightsAndSort), value.scrollId)
-              )
-          )
-        case _ =>
-          ZIO.fail(handleFailuresFromCustomResponse(response))
-      }
+    send(
+      jsonRequest(
+        post(searchUri(r.selectors), Scroll -> Some(config.keepAlive), RoutingParam -> r.routing),
+        streamRequestBody(r, config) merge (if (r.sortBy.isEmpty) Obj("sort" -> Arr(Doc.toJson)) else Obj())
+      )
+    ) { case (HttpOk, body) =>
+      decode[SearchWithAggregationsResponse](body)
+        .tapError(_ => ZIO.foreachDiscard(scrollIdOf(body))(executeClearScroll))
+        .map(response => (itemsFromDocumentsWithHighlights(response.resultsWithHighlightsAndSort), response.scrollId))
     }
 
   private def executeUpdate(r: Update[Executable]): Task[UpdateOutcome] =
-    sendRequest(
-      baseRequest
-        .post(
-          uri"${esConfig.uri}/${r.index}/$Update/${r.id}".withParams(
-            getQueryParams(Chunk(("refresh", r.refresh), ("routing", r.routing)))
-          )
-        )
+    send(
+      post(uri"${esConfig.uri}/${r.index}/$Update/${r.id}", RefreshParam -> r.refresh, RoutingParam -> r.routing)
         .contentType(ApplicationJson)
         .body(r.body)
-    ).flatMap { response =>
-      response.code match {
-        case HttpOk      => ZIO.succeed(UpdateOutcome.Updated)
-        case HttpCreated => ZIO.succeed(UpdateOutcome.Created)
-        case _           => ZIO.fail(handleFailures(response))
-      }
+    ) {
+      case (HttpOk, _)      => ZIO.succeed(UpdateOutcome.Updated)
+      case (HttpCreated, _) => ZIO.succeed(UpdateOutcome.Created)
     }
 
   private def executeUpdateByQuery(r: UpdateByQuery): Task[UpdateByQueryResult] =
-    sendRequestWithCustomResponse(
-      baseRequest
-        .post(
-          uri"${esConfig.uri}/${r.index}/$UpdateByQuery".withParams(
-            getQueryParams(Chunk(("conflicts", r.conflicts), ("refresh", r.refresh), ("routing", r.routing)))
-          )
-        )
-        .response(
-          fromMetadata(
-            asJson[UpdateByQueryResponse],
-            ConditionalResponseAs(_.code == HttpConflict, asJsonAlways[UpdateByQueryResponse])
-          )
-        )
-        .contentType(ApplicationJson)
-        .body(asJson(r.toJson))
-    ).flatMap { response =>
-      response.code match {
-        case HttpOk =>
-          response.body.fold(
-            e => ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
-            value => ZIO.succeed(UpdateByQueryResult.from(response = value))
-          )
-        case HttpConflict =>
-          response.body.fold(
-            e => ZIO.fail(new ElasticException(s"Exception occurred: ${e.getMessage}")),
-            value => ZIO.fail(VersionConflictException(value.updated + value.deleted, value.versionConflicts))
-          )
-        case _ =>
-          ZIO.fail(handleFailuresFromCustomResponse(response))
-      }
-    }
-
-  private def isAlreadyExists(response: Response[Either[String, String]]): Boolean =
-    response.body.swap.toOption
-      .flatMap(_.fromJson[Json].toOption)
-      .flatMap(_.get(ErrorType).toOption)
-      .exists(_.value == AlreadyExistsError)
-
-  private def getQueryParams(parameters: Chunk[(String, Any)]): ScalaMap[String, String] =
-    parameters.collect { case (name, Some(value)) => (name, value.toString) }.toMap
-
-  private def handleFailures(response: Response[Either[String, String]]): ElasticException =
-    response.code match {
-      case HttpUnauthorized =>
-        UnauthorizedException
-      case HttpForbidden =>
-        ForbiddenException
-      case _ =>
-        new ElasticException(
-          s"Unexpected response from Elasticsearch. Response body: ${response.body.fold(body => body, _ => "")}"
+    send(
+      jsonRequest(
+        post(
+          uri"${esConfig.uri}/${r.index}/$UpdateByQuery",
+          "conflicts"  -> r.conflicts,
+          RefreshParam -> r.refresh,
+          RoutingParam -> r.routing
+        ),
+        r.toJson
+      )
+    ) {
+      case (HttpOk, body) =>
+        decode[UpdateByQueryResponse](body).map(UpdateByQueryResult.from)
+      case (HttpConflict, body) =>
+        versionConflict[UpdateByQueryResponse](body)(response =>
+          VersionConflictException(succeeded = response.updated + response.deleted, failed = response.versionConflicts)
         )
     }
 
-  private def handleFailuresFromCustomResponse[A](
-    response: Response[Either[ResponseException[String], A]]
-  ): ElasticException =
-    response.code match {
-      case HttpUnauthorized =>
-        UnauthorizedException
-      case HttpForbidden =>
-        ForbiddenException
-      case _ =>
-        new ElasticException(
-          s"Unexpected response from Elasticsearch. Response body: ${response.body.fold(body => body, _ => "")}"
-        )
+  private def aggregations(
+    response: SearchWithAggregationsResponse
+  ): IO[DecodingException, Map[String, AggregationResult]] =
+    ZIO
+      .fromEither(response.aggs)
+      .mapBoth(
+        error => DecodingException(s"Could not parse aggregations: $error"),
+        _.map { case (key, response) => (key, toResult(response)) }
+      )
+
+  private def decode[A: JsonDecoder](body: String, subject: String = "the response"): IO[DecodingException, A] =
+    ZIO.fromEither(body.fromJson[A]).mapError(error => DecodingException(s"Could not parse $subject: $error"))
+
+  private def failure(status: StatusCode, body: String): ElasticException =
+    status match {
+      case HttpUnauthorized => UnauthorizedException
+      case HttpForbidden    => ForbiddenException
+      case _                => ElasticHttpException.fromResponse(status = status.code, body = body)
     }
+
+  private def innerHits(
+    response: SearchWithAggregationsResponse
+  ): IO[DecodingException, Chunk[Map[String, Chunk[Hit]]]] =
+    ZIO
+      .fromEither(response.innerHitsResults)
+      .mapError(error => DecodingException(s"Could not parse inner_hits: $error"))
+
+  private def isAlreadyExists(body: String): Boolean =
+    ElasticHttpException.fromResponse(status = HttpBadRequest.code, body = body).`type`.contains(AlreadyExistsError)
 
   private def itemsFromDocumentsWithHighlights(results: Chunk[DocumentWithHighlightsAndSort]): Chunk[Item] =
     results.map(r => Item(raw = r.source, highlight = r.highlight, sort = r.sort))
@@ -757,6 +473,9 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     results.zip(innerHits).map { case (r, innerHits) =>
       Item(raw = r.source, highlight = r.highlight, innerHits = innerHits, sort = r.sort)
     }
+
+  private def jsonRequest(req: Request[String], body: Json): Request[String] =
+    req.contentType(ApplicationJson).body(asJson(body))
 
   private def multiSearchItem(json: Json): MultiSearchItem = {
     val status = json.get(MultiSearchStatus).flatMap(_.as[Int]).getOrElse(HttpOk.code)
@@ -782,33 +501,34 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     item.fold(error => MultiSearchItem.Undecodable(status = status, response = json, message = error), identity)
   }
 
+  private def post(uri: Uri, params: (String, Option[Any])*): Request[String] =
+    baseRequest.post(withQueryParams(uri, params: _*))
+
   /**
    * Reads the scroll ID from a response that could not be decoded, so that the scroll context created by Elasticsearch
    * can still be cleared.
    */
-  private def scrollIdOf(e: ResponseException[String]): Option[String] =
-    e match {
-      case e: ResponseException.DeserializationException =>
-        e.body.fromJson[Json].flatMap(_.get(ResponseScrollId)).toOption.collect { case Str(scrollId) => scrollId }
-      case _ =>
-        None
-    }
+  private def scrollIdOf(body: String): Option[String] =
+    body.fromJson[Json].flatMap(_.get(ResponseScrollId)).toOption.collect { case Str(scrollId) => scrollId }
 
-  private def sendRequest(req: Request[Either[String, String]]): Task[Response[Either[String, String]]] =
-    for {
-      _    <- logDebug(s"[es-req]: ${req.show(includeBody = true, includeHeaders = true)}")
-      resp <- req.send(client)
-      _    <- logDebug(s"[es-res]: ${resp.show(includeBody = true, includeHeaders = true)}")
-    } yield resp
+  private def searchUri(selectors: String): Uri =
+    uri"${esConfig.uri}/$selectors/$Search"
 
-  private def sendRequestWithCustomResponse[A](
-    req: Request[Either[ResponseException[String], A]]
-  ): Task[Response[Either[ResponseException[String], A]]] =
+  /**
+   * Sends the request and passes the status code and the body of the response to `handle`. Responses that `handle` is
+   * not defined for fail with [[zio.elasticsearch.result.UnauthorizedException]],
+   * [[zio.elasticsearch.result.ForbiddenException]] or [[zio.elasticsearch.result.ElasticHttpException]].
+   */
+  private def send[A](req: Request[String])(handle: PartialFunction[(StatusCode, String), Task[A]]): Task[A] =
     for {
-      _    <- logDebug(s"[es-req]: ${req.show(includeBody = true, includeHeaders = true)}")
-      resp <- req.send(client)
-      _    <- logDebug(s"[es-res]: ${resp.show(includeBody = true, includeHeaders = true)}")
-    } yield resp
+      _        <- logDebug(s"[es-req]: ${req.show(includeBody = true, includeHeaders = true)}")
+      response <- req.send(client)
+      _        <- logDebug(s"[es-res]: ${response.show(includeBody = true, includeHeaders = true)}")
+      result   <- handle.applyOrElse[(StatusCode, String), Task[A]](
+                  (response.code, response.body),
+                  { case (status, body) => ZIO.fail(failure(status, body)) }
+                )
+    } yield result
 
   private def streamRequestBody(r: Search, config: StreamConfig): Json =
     r.copy(from = None, searchAfter = None, size = config.pageSize).toJson
@@ -863,6 +583,22 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
           }
         }
     }
+
+  /**
+   * Fails with [[zio.elasticsearch.result.VersionConflictException]] built from the body of a `409 Conflict` response,
+   * or with [[zio.elasticsearch.result.ElasticHttpException]] when the body does not contain the expected counts.
+   */
+  private def versionConflict[A: JsonDecoder](body: String)(toException: A => VersionConflictException): Task[Nothing] =
+    body.fromJson[A] match {
+      case Right(response) => ZIO.fail(toException(response))
+      case Left(_)         => ZIO.fail(failure(HttpConflict, body))
+    }
+
+  private def withQueryParams(uri: Uri, params: (String, Option[Any])*): Uri =
+    params.foldLeft(uri) {
+      case (uri, (name, Some(value))) => uri.addParam(name, value.toString)
+      case (uri, _)                   => uri
+    }
 }
 
 private[elasticsearch] object HttpExecutor {
@@ -886,10 +622,12 @@ private[elasticsearch] object HttpExecutor {
 
   private final val AlreadyExistsError = "resource_already_exists_exception"
   private final val ApplicationNdJson  = MediaType("application", "x-ndjson")
-  private final val ErrorType          = JsonCursor.field("error").isObject.field("type").isString
   private final val MultiSearchError   = JsonCursor.field("error")
   private final val MultiSearchStatus  = JsonCursor.field("status")
   private final val ResponseScrollId   = JsonCursor.field("_scroll_id")
+  private final val RefreshParam       = "refresh"
+  private final val RoutingParam       = "routing"
+  private final val TypedKeysParam     = "typed_keys"
 
   private[elasticsearch] final val ReleaseTimeout: Duration = 10.seconds
 

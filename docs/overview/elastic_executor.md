@@ -49,3 +49,27 @@ result.provide(
   HttpClientZioBackend.layer()
 )
 ```
+
+## Handling errors
+
+Requests that Elasticsearch rejects fail with an `ElasticException`:
+- `UnauthorizedException` for a `401 Unauthorized` response and `ForbiddenException` for a `403 Forbidden` response,
+- `VersionConflictException` when an update or a delete by query request fails because of version conflicts,
+- `DecodingException` when the response cannot be decoded,
+- `ElasticHttpException` for any other unexpected response.
+
+`ElasticHttpException` holds the HTTP status code and the error that Elasticsearch returned in the response body, so you can react to specific errors without parsing the exception message:
+
+```scala
+import zio._
+import zio.elasticsearch._
+import zio.elasticsearch.ElasticQuery.matchAll
+import zio.elasticsearch.result.{ElasticHttpException, SearchResult}
+
+val search: RIO[Elasticsearch, Option[SearchResult]] =
+  Elasticsearch.execute(ElasticRequest.search(IndexName("index"), matchAll)).asSome.catchSome {
+    case e: ElasticHttpException if e.`type`.contains("index_not_found_exception") => ZIO.none
+  }
+```
+
+Besides the `status`, the error `type` and its `reason`, `ElasticHttpException` contains the `rootCause` and `causedBy` errors reported by Elasticsearch, and the response `body` for responses that do not contain an Elasticsearch error, for example when the request was answered by a proxy.

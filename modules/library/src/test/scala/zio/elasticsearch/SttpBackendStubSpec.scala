@@ -6,7 +6,7 @@ import sttp.client4.{GenericRequest, Response, StringBody}
 import sttp.model.{Method, StatusCode}
 import zio.elasticsearch.data.GeoPoint
 import zio.elasticsearch.domain._
-import zio.elasticsearch.executor.{ElasticCredentials, Executor}
+import zio.elasticsearch.executor.ElasticCredentials
 import zio.test.ZIOSpecDefault
 import zio.{Task, TaskLayer, ULayer, ZLayer}
 
@@ -261,7 +261,37 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
   private val deleteByQueryRequestStub: StubMapping = StubMapping(
     request = r =>
       r.method == Method.POST && r.uri.toString == s"$url/repositories/_delete_by_query?refresh=true&routing=routing",
-    response = ResponseStub.exact("Ok")
+    response = ResponseStub.adjust(
+      """
+        |{
+        |  "took" : 2,
+        |  "timed_out" : false,
+        |  "total" : 3,
+        |  "deleted" : 3,
+        |  "batches" : 1,
+        |  "version_conflicts" : 0,
+        |  "noops" : 0,
+        |  "failures" : []
+        |}
+        |""".stripMargin
+    )
+  )
+
+  private val deleteByQueryVersionConflictRequestStub: StubMapping = StubMapping(
+    request = r => r.method == Method.POST && r.uri.toString == s"$url/repositories/_delete_by_query",
+    response = ResponseStub.adjust(
+      """
+        |{
+        |  "took" : 2,
+        |  "timed_out" : false,
+        |  "total" : 3,
+        |  "deleted" : 1,
+        |  "version_conflicts" : 2,
+        |  "failures" : []
+        |}
+        |""".stripMargin,
+      StatusCode.Conflict
+    )
   )
 
   private val deleteIndexRequestStub: StubMapping = StubMapping(
@@ -414,7 +444,7 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
 
   private val multiSearchRequestStub: StubMapping = StubMapping(
     request = r =>
-      r.method == Method.POST && r.uri.toString == s"$url/_msearch?max_concurrent_searches=2&typed_keys" &&
+      r.method == Method.POST && r.uri.toString == s"$url/_msearch?max_concurrent_searches=2&typed_keys=true" &&
         r.header("Content-Type").contains("application/x-ndjson"),
     response = ResponseStub.adjust(
       """
@@ -592,7 +622,11 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
   )
 
   private val searchWithAggregationRequestStub: StubMapping = StubMapping(
-    request = r => r.method == Method.POST && r.uri.toString == s"$url/repositories/_search?typed_keys",
+    request = r =>
+      r.method == Method.POST && Set(
+        s"$url/repositories/_search?typed_keys=true",
+        s"$url/repositories/_search?routing=routing&typed_keys=true"
+      ).contains(r.uri.toString),
     response = ResponseStub.adjust(
       """
         |{
@@ -728,6 +762,7 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
     createRequestWithGivenIdStub,
     deleteByIdRequestStub,
     deleteByQueryRequestStub,
+    deleteByQueryVersionConflictRequestStub,
     deleteIndexRequestStub,
     existsRequestStub,
     getByIdRequestStub,
@@ -747,13 +782,13 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
   private val sttpBackendStubLayer: ULayer[SttpClient] =
     ZLayer.succeed(stubs.foldLeft(HttpClientZioBackend.stub)(_.addStubMapping(_)))
 
-  val elasticsearchSttpLayer: TaskLayer[Executor] =
-    (sttpBackendStubLayer ++ ZLayer.succeed(ElasticConfig.Default)) >>> ElasticExecutor.live
+  val elasticsearchSttpLayer: TaskLayer[Elasticsearch] =
+    (sttpBackendStubLayer ++ ZLayer.succeed(ElasticConfig.Default)) >>> ElasticExecutor.live >>> Elasticsearch.layer
 
   val credentials: ElasticCredentials = ElasticCredentials(username = "elastic", password = "secret-password")
 
-  val elasticsearchSttpLayerWithCredentials: TaskLayer[Executor] =
+  val elasticsearchSttpLayerWithCredentials: TaskLayer[Elasticsearch] =
     (sttpBackendStubLayer ++ ZLayer.succeed(ElasticConfig.Default.copy(credentials = Some(credentials)))) >>>
-      ElasticExecutor.live
+      ElasticExecutor.live >>> Elasticsearch.layer
 
 }

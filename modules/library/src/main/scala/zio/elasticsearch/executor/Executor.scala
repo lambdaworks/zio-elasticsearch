@@ -16,45 +16,15 @@
 
 package zio.elasticsearch.executor
 
-import zio.elasticsearch.ElasticRequest.SearchRequest
-import zio.elasticsearch.request.Executable
-import zio.elasticsearch.result.Item
-import zio.elasticsearch.{ElasticRequest, StreamConfig}
-import zio.schema.Schema
-import zio.stream.{Stream, ZStream}
-import zio.{RIO, Task, ZIO}
+import zio.elasticsearch.Elasticsearch
 
-private[elasticsearch] trait Executor {
-  def execute[A](request: ElasticRequest[A, Executable]): Task[A]
-
-  def stream(request: SearchRequest): Stream[Throwable, Item]
-
-  def stream(request: SearchRequest, config: StreamConfig): Stream[Throwable, Item]
-
-  def streamAs[A: Schema](request: SearchRequest): Stream[Throwable, A]
-
-  def streamAs[A: Schema](request: SearchRequest, config: StreamConfig): Stream[Throwable, A]
-}
-
-private[elasticsearch] object Executor {
-  private[elasticsearch] def execute[A](request: ElasticRequest[A, Executable]): RIO[Executor, A] =
-    ZIO.serviceWithZIO[Executor](_.execute(request))
-
-  private[elasticsearch] def stream(request: SearchRequest): ZStream[Executor, Throwable, Item] =
-    ZStream.serviceWithStream[Executor](_.stream(request))
-
-  private[elasticsearch] def stream(
-    request: SearchRequest,
-    config: StreamConfig
-  ): ZStream[Executor, Throwable, Item] =
-    ZStream.serviceWithStream[Executor](_.stream(request, config))
-
-  private[elasticsearch] def streamAs[A: Schema](request: SearchRequest): ZStream[Executor, Throwable, A] =
-    ZStream.serviceWithStream[Executor](_.streamAs[A](request))
-
-  private[elasticsearch] def streamAs[A: Schema](
-    request: SearchRequest,
-    config: StreamConfig
-  ): ZStream[Executor, Throwable, A] =
-    ZStream.serviceWithStream[Executor](_.streamAs[A](request, config))
-}
+/**
+ * The service provided by the [[zio.elasticsearch.ElasticExecutor]] layers, which
+ * [[zio.elasticsearch.Elasticsearch.layer]] exposes as [[zio.elasticsearch.Elasticsearch]].
+ *
+ * It is not a subtype of [[zio.elasticsearch.Elasticsearch]], so that both layers can be passed to `ZLayer.make`
+ * without providing [[zio.elasticsearch.Elasticsearch]] twice.
+ */
+private[elasticsearch] final class Executor private[elasticsearch] (
+  private[elasticsearch] val elasticsearch: Elasticsearch
+)
