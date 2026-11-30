@@ -27,7 +27,6 @@ import sttp.client4.{
   basicRequest => request,
   fromMetadata
 }
-import sttp.model.MediaType
 import sttp.model.MediaType.ApplicationJson
 import sttp.model.StatusCode.{
   BadRequest => HttpBadRequest,
@@ -39,6 +38,7 @@ import sttp.model.StatusCode.{
   Unauthorized => HttpUnauthorized
 }
 import sttp.model.Uri.QuerySegment
+import sttp.model.{HeaderNames, MediaType}
 import zio.ZIO.logDebug
 import zio.elasticsearch.ElasticPrimitive.ElasticPrimitiveOps
 import zio.elasticsearch.ElasticRequest._
@@ -67,14 +67,23 @@ import zio.stream.{Stream, ZStream}
 import zio.{Chunk, Duration, Ref, Task, UIO, ZIO, durationInt}
 
 import scala.collection.immutable.{Map => ScalaMap}
+import scala.concurrent.duration.{Duration => ScalaDuration}
 
 private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig, client: SttpClient) extends Executor {
 
   import HttpExecutor._
 
-  private val baseRequest = esConfig.credentials match {
-    case Some(credentials) => request.auth.basic(credentials.username, credentials.password)
-    case _                 => request
+  private val baseRequest = {
+    val authenticated = esConfig.credentials match {
+      case Some(ElasticCredentials.Basic(username, password)) => request.auth.basic(username, password)
+      case Some(ElasticCredentials.ApiKey(encoded))           => request.header(HeaderNames.Authorization, s"ApiKey $encoded")
+      case Some(ElasticCredentials.BearerToken(token))        => request.auth.bearer(token)
+      case None                                               => request
+    }
+
+    esConfig.requestTimeout.fold(authenticated)(timeout =>
+      authenticated.readTimeout(ScalaDuration.fromNanos(timeout.toNanos))
+    )
   }
 
   def execute[A](request: ElasticRequest[A, Executable]): Task[A] =
