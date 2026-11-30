@@ -36,7 +36,7 @@ object ElasticCredentials {
    * Credentials for HTTP basic authentication with a username and a password.
    */
   final case class Basic(username: String, password: String) extends ElasticCredentials {
-    override def toString: String = s"ElasticCredentials(username = $username, password = ***)"
+    override def toString: String = s"ElasticCredentials.Basic(username = $username, password = ***)"
   }
 
   /**

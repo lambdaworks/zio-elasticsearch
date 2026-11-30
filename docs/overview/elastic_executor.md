@@ -52,8 +52,8 @@ result.provide(
 
 `ElasticConfig` also configures how the executor connects to Elasticsearch:
  - `credentials` authenticates requests with a username and a password (`ElasticCredentials("username", "password")`), an API key (`ElasticCredentials.ApiKey(encoded)`, or `ElasticCredentials.ApiKey(id, apiKey)`), or a bearer token (`ElasticCredentials.BearerToken(token)`),
- - `pathPrefix` sends requests under a path, e.g. when Elasticsearch runs behind a reverse proxy at `https://host/es`,
- - `requestTimeout` fails a request if its response does not arrive in time.
+ - `pathPrefix` sends requests under a path, e.g. when Elasticsearch runs behind a reverse proxy at `https://host/es` (give the path unencoded, it is percent-encoded for you),
+ - `requestTimeout` fails a request if its response does not arrive in time. It must be positive. Without it, the sttp backend's default read timeout of one minute applies, so set a longer timeout for long-running requests such as large delete or update by query requests.
 
 ```scala
 import zio._

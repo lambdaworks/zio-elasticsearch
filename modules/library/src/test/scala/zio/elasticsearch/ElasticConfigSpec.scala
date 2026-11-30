@@ -23,7 +23,7 @@ import sttp.model.{HeaderNames, StatusCode}
 import zio.elasticsearch.executor.{ElasticCredentials, Executor}
 import zio.test.Assertion._
 import zio.test.{Spec, TestEnvironment, ZIOSpecDefault, assert, assertZIO}
-import zio.{Task, TaskLayer, ZLayer, durationInt}
+import zio.{Duration, Task, TaskLayer, ZLayer, durationInt}
 
 import java.nio.charset.StandardCharsets
 import java.util.Base64
@@ -40,10 +40,22 @@ object ElasticConfigSpec extends ZIOSpecDefault {
           assert(ElasticConfig("host", 443, useSSL = true).pathPrefix("/es/v1/").uri.toString)(
             equalTo("https://host:443/es/v1")
           )
+        },
+        test("with a path prefix that needs encoding") {
+          assert(ElasticConfig.Default.pathPrefix("my es").uri.toString)(equalTo("http://localhost:9200/my%20es"))
+        }
+      ),
+      suite("request timeout")(
+        test("reject a zero or negative timeout") {
+          assert(ElasticConfig.Default.requestTimeout(Duration.Zero))(throwsA[IllegalArgumentException]) &&
+          assert(ElasticConfig.Default.requestTimeout((-1).second))(throwsA[IllegalArgumentException])
         }
       ),
       suite("credentials")(
-        test("mask the API key and the bearer token") {
+        test("mask the password, the API key and the bearer token") {
+          assert(ElasticCredentials("user", "secret-password").toString)(
+            equalTo("ElasticCredentials.Basic(username = user, password = ***)")
+          ) &&
           assert(ElasticCredentials.ApiKey("secret-key").toString)(not(containsString("secret-key"))) &&
           assert(ElasticCredentials.BearerToken("secret-token").toString)(not(containsString("secret-token")))
         },

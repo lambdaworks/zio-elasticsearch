@@ -33,9 +33,10 @@ import zio.elasticsearch.executor.ElasticCredentials
  *   whether to use HTTPS
  * @param pathPrefix
  *   the path under which Elasticsearch is available, e.g. `"es"` when it runs behind a reverse proxy at
- *   `https://host/es`
+ *   `https://host/es`. Its segments are given unencoded, and are percent-encoded when the request is sent.
  * @param requestTimeout
- *   the maximum time to wait for the response to a request, if any. When it elapses, the request fails.
+ *   the maximum time to wait for the response to a request. When it elapses, the request fails. It must be positive. If
+ *   it is not set, the default read timeout of the sttp backend (one minute) applies.
  */
 final case class ElasticConfig(
   host: String,
@@ -45,6 +46,10 @@ final case class ElasticConfig(
   pathPrefix: Option[String],
   requestTimeout: Option[Duration]
 ) { self =>
+
+  requestTimeout.foreach(timeout =>
+    require(!timeout.isNegative && !timeout.isZero, s"The request timeout must be positive, but was $timeout.")
+  )
 
   lazy val uri: Uri = {
     val base = Uri(if (useSSL) "https" else "http", host, port)
@@ -62,13 +67,16 @@ final case class ElasticConfig(
     self.copy(credentials = Some(value))
 
   /**
-   * Sets the path under which Elasticsearch is available (e.g. `"es"` for `https://host/es`).
+   * Sets the path under which Elasticsearch is available (e.g. `"es"` for `https://host/es`). The segments are given
+   * unencoded, e.g. `"my es"` rather than `"my%20es"`.
    */
   def pathPrefix(value: String): ElasticConfig =
     self.copy(pathPrefix = Some(value))
 
   /**
-   * Sets the maximum time to wait for the response to a request.
+   * Sets the maximum time to wait for the response to a request. It must be positive, otherwise an
+   * `IllegalArgumentException` is thrown. If it is not set, the default read timeout of the sttp backend (one minute)
+   * applies.
    */
   def requestTimeout(value: Duration): ElasticConfig =
     self.copy(requestTimeout = Some(value))
