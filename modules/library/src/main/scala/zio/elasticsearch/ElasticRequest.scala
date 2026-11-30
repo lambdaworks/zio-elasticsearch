@@ -96,7 +96,7 @@ object ElasticRequest {
     Bulk(requests = Chunk.fromIterable(requests), index = Some(index), refresh = None, routing = None)
 
   /**
-   * Constructs an instance of [[CountRequest]] for whole specified index.
+   * Constructs an instance of [[CountRequest]] for counting all documents in the specified indices.
    *
    * @param index
    *   the index, indices or index pattern to count documents from
@@ -107,7 +107,7 @@ object ElasticRequest {
     Count(selectors = index.toSelector, query = None, routing = None)
 
   /**
-   * Constructs an instance of [[CountRequest]] for counting documents satisfy the query.
+   * Constructs an instance of [[CountRequest]] for counting documents in the specified indices that satisfy the query.
    *
    * @param index
    *   the index, indices or index pattern to count documents from
@@ -236,9 +236,10 @@ object ElasticRequest {
     DeleteById(index = None, id = id, refresh = None, routing = None)
 
   /**
-   * Constructs an instance of [[DeleteByQueryRequest]] used for deleting documents from the specified index that
+   * Constructs an instance of [[DeleteByQueryRequest]] used for deleting documents from the specified indices that
    * satisfy specified query. Note that a pattern or `MultiIndex` targets every matching index, and that a pattern that
-   * matches no index succeeds without changing anything.
+   * matches no index succeeds without changing anything. If an index named in a `MultiIndex` does not exist, nothing is
+   * deleted from any of the indices and the request returns [[zio.elasticsearch.request.DeletionOutcome.NotFound]].
    *
    * @param index
    *   the index, indices or index pattern to delete documents from

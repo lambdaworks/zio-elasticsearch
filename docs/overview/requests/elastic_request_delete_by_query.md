@@ -42,6 +42,6 @@ val requestWithMultiIndex: DeleteByQueryRequest = deleteByQuery(index = MultiInd
 ```
 
 A `MultiIndex` or an `IndexPattern` deletes the matching documents in every index it targets, so be careful with broad patterns such as `IndexPattern("*")`: Elasticsearch's `action.destructive_requires_name` setting does not apply to delete by query.
-The result also depends on the target: a missing `IndexName`, or a `MultiIndex` that names a missing index, returns `DeletionOutcome.NotFound`, while a pattern that matches no index returns `DeletionOutcome.Deleted` without deleting anything.
+The result also depends on the target: a missing `IndexName`, or a `MultiIndex` that names a missing index, returns `DeletionOutcome.NotFound` (and with a `MultiIndex`, nothing is deleted from the indices that do exist), while a pattern that matches no index returns `DeletionOutcome.Deleted` without deleting anything.
 
 You can find more information about `DeleteByQuery` request [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/docs-delete-by-query.html).
