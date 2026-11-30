@@ -167,7 +167,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
 
   private def executeCount(r: Count): Task[Long] = {
     val req = baseRequest
-      .get(uri"${esConfig.uri}/${r.index}/$Count".withParams(getQueryParams(Chunk(("routing", r.routing)))))
+      .get(uri"${esConfig.uri}/${r.selectors}/$Count".withParams(getQueryParams(Chunk(("routing", r.routing)))))
       .contentType(ApplicationJson)
       .response(asJson[CountResponse])
 
@@ -311,7 +311,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
 
   private def executeDeleteByQuery(r: DeleteByQuery): Task[DeletionOutcome] = {
     val uri =
-      uri"${esConfig.uri}/${r.index}/$DeleteByQuery".withParams(
+      uri"${esConfig.uri}/${r.selectors}/$DeleteByQuery".withParams(
         getQueryParams(Chunk(("refresh", r.refresh), ("routing", r.routing)))
       )
 
@@ -683,7 +683,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     sendRequestWithCustomResponse(
       baseRequest
         .post(
-          uri"${esConfig.uri}/${r.index}/$UpdateByQuery".withParams(
+          uri"${esConfig.uri}/${r.selectors}/$UpdateByQuery".withParams(
             getQueryParams(Chunk(("conflicts", r.conflicts), ("refresh", r.refresh), ("routing", r.routing)))
           )
         )

@@ -13,7 +13,7 @@ import zio.elasticsearch.ElasticRequest._
 
 You can create a `UpdateByQuery` request using the `updateAllByQuery` method in the following manner:
 ```scala
-// this import is required for using `IndexName`
+// this import is required for using `IndexName`, `IndexPattern` and `MultiIndex`
 import zio.elasticsearch._
 import zio.elasticsearch.script.Script
 
@@ -49,6 +49,16 @@ If you want to change the `routing`, you can use the `routing` method on any of 
 import zio.elasticsearch._
 
 val requestWithRouting: UpdateByQueryRequest = updateAllByQuery(index = IndexName("index"), script = Script("ctx._source.intField += params['factor']").params("factor" -> 2)).routing(Routing("routing"))
+```
+
+If you want to create `UpdateByQuery` request with `IndexPattern`, do the following:
+```scala
+val requestWithIndexPattern: UpdateByQueryRequest = updateAllByQuery(index = IndexPattern("index*"), script = Script("ctx._source.intField += params['factor']").params("factor" -> 2))
+```
+
+If you want to create `UpdateByQuery` request with `MultiIndex`, do the following:
+```scala
+val requestWithMultiIndex: UpdateByQueryRequest = updateByQuery(index = MultiIndex.names(IndexName("index1"), IndexName("index2")), query = contains(field = Document.name, value = "test"), script = Script("ctx._source.intField += params['factor']").params("factor" -> 2))
 ```
 
 You can find more information about `UpdateByQuery` request [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/docs-update-by-query.html).

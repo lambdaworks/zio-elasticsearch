@@ -13,7 +13,7 @@ import zio.elasticsearch.ElasticRequest.count
 
 You can create a `Count` request using the `count` method without specifying query this way:
 ```scala
-// this import is required for using `IndexName`
+// this import is required for using `IndexName`, `IndexPattern` and `MultiIndex`
 import zio.elasticsearch._
 
 val request: CountRequest = count(index = IndexName("index"))
@@ -32,6 +32,16 @@ If you want to change the `routing`, you can use the `routing` method:
 import zio.elasticsearch._
 
 val requestWithRouting: CountRequest = count(index = IndexName("index")).routing(Routing("routing"))
+```
+
+If you want to create `Count` request with `IndexPattern`, do the following:
+```scala
+val requestWithIndexPattern: CountRequest = count(index = IndexPattern("index*"))
+```
+
+If you want to create `Count` request with `MultiIndex`, do the following:
+```scala
+val requestWithMultiIndex: CountRequest = count(index = MultiIndex.names(IndexName("index1"), IndexName("index2")))
 ```
 
 You can find more information about `Count` request [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/search-count.html).

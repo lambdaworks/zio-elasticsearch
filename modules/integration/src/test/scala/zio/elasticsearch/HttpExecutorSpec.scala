@@ -1360,6 +1360,36 @@ object HttpExecutorSpec extends IntegrationSpec {
         } @@ around(
           Executor.execute(ElasticRequest.createIndex(secondCountIndex)),
           Executor.execute(ElasticRequest.deleteIndex(secondCountIndex)).orDie
+        ),
+        test("count, update by query and delete by query across multiple indices and index patterns") {
+          checkOnce(genTestDocument, genTestDocument) { (firstDocument, secondDocument) =>
+            val indices = MultiIndex.names(firstCountIndex, secondCountIndex)
+            val pattern = IndexPattern("count-index-*")
+
+            for {
+              _            <- Executor.execute(ElasticRequest.create[TestDocument](firstCountIndex, firstDocument).refreshTrue)
+              _            <- Executor.execute(ElasticRequest.create[TestDocument](secondCountIndex, secondDocument).refreshTrue)
+              countAll     <- Executor.execute(ElasticRequest.count(indices))
+              countPattern <- Executor.execute(ElasticRequest.count(pattern, matchAll))
+              _            <-
+                Executor.execute(
+                  ElasticRequest
+                    .updateAllByQuery(pattern, Script("ctx._source['intField'] = params['value']").params("value" -> 7))
+                    .refreshTrue
+                )
+              countUpdated <- Executor.execute(ElasticRequest.count(indices, term(TestDocument.intField, 7)))
+              _            <- Executor.execute(ElasticRequest.deleteByQuery(indices, matchAll).refreshTrue)
+              countDeleted <- Executor.execute(ElasticRequest.count(pattern))
+            } yield assert(countAll)(equalTo(2L)) &&
+              assert(countPattern)(equalTo(2L)) &&
+              assert(countUpdated)(equalTo(2L)) &&
+              assert(countDeleted)(equalTo(0L))
+          }
+        } @@ around(
+          Executor.execute(ElasticRequest.createIndex(firstCountIndex)) *>
+            Executor.execute(ElasticRequest.createIndex(secondCountIndex)),
+          Executor.execute(ElasticRequest.deleteIndex(firstCountIndex)).orDie *>
+            Executor.execute(ElasticRequest.deleteIndex(secondCountIndex)).orDie
         )
       ) @@ shrinks(0),
       suite("creating document")(

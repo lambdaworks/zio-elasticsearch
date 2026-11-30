@@ -299,11 +299,48 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           val countRequestWithRouting   = count(Index).routing(RoutingValue)
           val countRequestWithAllParams = count(Index, Query).routing(RoutingValue)
 
-          assert(countRequest)(equalTo(Count(index = Index, query = None, routing = None))) &&
-          assert(countRequestWithQuery)(equalTo(Count(index = Index, query = Some(Query), routing = None))) &&
-          assert(countRequestWithRouting)(equalTo(Count(index = Index, query = None, routing = Some(RoutingValue)))) &&
+          assert(countRequest)(equalTo(Count(selectors = Index.toSelector, query = None, routing = None))) &&
+          assert(countRequestWithQuery)(
+            equalTo(Count(selectors = Index.toSelector, query = Some(Query), routing = None))
+          ) &&
+          assert(countRequestWithRouting)(
+            equalTo(Count(selectors = Index.toSelector, query = None, routing = Some(RoutingValue)))
+          ) &&
           assert(countRequestWithAllParams)(
-            equalTo(Count(index = Index, query = Some(Query), routing = Some(RoutingValue)))
+            equalTo(Count(selectors = Index.toSelector, query = Some(Query), routing = Some(RoutingValue)))
+          )
+        },
+        test("count, delete by query and update by query accept multiple indices and index patterns") {
+          val pattern = IndexPattern("index*")
+
+          assert(count(Indices))(equalTo(Count(selectors = "index,index2", query = None, routing = None))) &&
+          assert(count(pattern, Query))(equalTo(Count(selectors = "index*", query = Some(Query), routing = None))) &&
+          assert(deleteByQuery(index = Indices, query = Query))(
+            equalTo(DeleteByQuery(selectors = "index,index2", query = Query, refresh = None, routing = None))
+          ) &&
+          assert(updateAllByQuery(index = pattern, script = Script1))(
+            equalTo(
+              UpdateByQuery(
+                selectors = "index*",
+                script = Script1,
+                conflicts = None,
+                query = None,
+                refresh = None,
+                routing = None
+              )
+            )
+          ) &&
+          assert(updateByQuery(index = Indices, query = Query, script = Script1))(
+            equalTo(
+              UpdateByQuery(
+                selectors = "index,index2",
+                script = Script1,
+                conflicts = None,
+                query = Some(Query),
+                refresh = None,
+                routing = None
+              )
+            )
           )
         },
         test("create") {
@@ -434,13 +471,22 @@ object ElasticRequestSpec extends ZIOSpecDefault {
             deleteByQuery(index = Index, query = Query).refreshTrue.routing(RoutingValue)
 
           assert(deleteByQueryRequest)(
-            equalTo(DeleteByQuery(index = Index, query = Query, refresh = None, routing = None))
+            equalTo(DeleteByQuery(selectors = Index.toSelector, query = Query, refresh = None, routing = None))
           ) && assert(deleteByQueryRequestWithRefresh)(
-            equalTo(DeleteByQuery(index = Index, query = Query, refresh = Some(true), routing = None))
+            equalTo(DeleteByQuery(selectors = Index.toSelector, query = Query, refresh = Some(true), routing = None))
           ) && assert(deleteByQueryRequestWithRouting)(
-            equalTo(DeleteByQuery(index = Index, query = Query, refresh = None, routing = Some(RoutingValue)))
+            equalTo(
+              DeleteByQuery(selectors = Index.toSelector, query = Query, refresh = None, routing = Some(RoutingValue))
+            )
           ) && assert(deleteByQueryRequestWithAllParams)(
-            equalTo(DeleteByQuery(index = Index, query = Query, refresh = Some(true), routing = Some(RoutingValue)))
+            equalTo(
+              DeleteByQuery(
+                selectors = Index.toSelector,
+                query = Query,
+                refresh = Some(true),
+                routing = Some(RoutingValue)
+              )
+            )
           )
         },
         test("deleteIndex") {
@@ -1081,7 +1127,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           assert(updateByQueryRequest)(
             equalTo(
               UpdateByQuery(
-                index = Index,
+                selectors = Index.toSelector,
                 script = Script1,
                 conflicts = None,
                 query = None,
@@ -1092,7 +1138,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           ) && assert(updateByQueryRequestWithConflicts)(
             equalTo(
               UpdateByQuery(
-                index = Index,
+                selectors = Index.toSelector,
                 script = Script1,
                 conflicts = Some(Abort),
                 query = None,
@@ -1103,7 +1149,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           ) && assert(updateByQueryRequestWithRefresh)(
             equalTo(
               UpdateByQuery(
-                index = Index,
+                selectors = Index.toSelector,
                 script = Script1,
                 conflicts = None,
                 query = None,
@@ -1114,7 +1160,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           ) && assert(updateByQueryRequestWithRouting)(
             equalTo(
               UpdateByQuery(
-                index = Index,
+                selectors = Index.toSelector,
                 script = Script1,
                 conflicts = None,
                 query = None,
@@ -1125,7 +1171,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           ) && assert(updateByQueryRequestWithAllParams)(
             equalTo(
               UpdateByQuery(
-                index = Index,
+                selectors = Index.toSelector,
                 script = Script1,
                 conflicts = Some(Abort),
                 query = None,
@@ -1152,7 +1198,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           assert(updateByQueryRequest)(
             equalTo(
               UpdateByQuery(
-                index = Index,
+                selectors = Index.toSelector,
                 script = Script1,
                 conflicts = None,
                 query = Some(Query),
@@ -1163,7 +1209,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           ) && assert(updateByQueryRequestWithConflicts)(
             equalTo(
               UpdateByQuery(
-                index = Index,
+                selectors = Index.toSelector,
                 script = Script1,
                 conflicts = Some(Abort),
                 query = Some(Query),
@@ -1174,7 +1220,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           ) && assert(updateByQueryRequestWithRefresh)(
             equalTo(
               UpdateByQuery(
-                index = Index,
+                selectors = Index.toSelector,
                 script = Script1,
                 conflicts = None,
                 query = Some(Query),
@@ -1185,7 +1231,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           ) && assert(updateByQueryRequestWithRouting)(
             equalTo(
               UpdateByQuery(
-                index = Index,
+                selectors = Index.toSelector,
                 script = Script1,
                 conflicts = None,
                 query = Some(Query),
@@ -1196,7 +1242,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           ) && assert(updateByQueryRequestWithAllParams)(
             equalTo(
               UpdateByQuery(
-                index = Index,
+                selectors = Index.toSelector,
                 script = Script1,
                 conflicts = Some(Abort),
                 query = Some(Query),

@@ -9,7 +9,7 @@ To create a `DeleteById` request do the following:
 ```scala
 import zio.elasticsearch.ElasticRequest.DeleteByQueryRequest
 import zio.elasticsearch.ElasticRequest.deleteByQuery
-// this import is required for using `IndexName`
+// this import is required for using `IndexName`, `IndexPattern` and `MultiIndex`
 import zio.elasticsearch._
 import zio.elasticsearch.ElasticQuery._
 
@@ -29,6 +29,16 @@ If you want to change the `routing`, you can use the `routing` method:
 import zio.elasticsearch._
 
 val requestWithRouting: DeleteByQueryRequest = deleteByQuery(index = IndexName("index"), query = contains(field = Document.name, value = "test")).routing(Routing("routing"))
+```
+
+If you want to create `DeleteByQuery` request with `IndexPattern`, do the following:
+```scala
+val requestWithIndexPattern: DeleteByQueryRequest = deleteByQuery(index = IndexPattern("index*"), query = contains(field = Document.name, value = "test"))
+```
+
+If you want to create `DeleteByQuery` request with `MultiIndex`, do the following:
+```scala
+val requestWithMultiIndex: DeleteByQueryRequest = deleteByQuery(index = MultiIndex.names(IndexName("index1"), IndexName("index2")), query = contains(field = Document.name, value = "test"))
 ```
 
 You can find more information about `DeleteByQuery` request [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/docs-delete-by-query.html).
