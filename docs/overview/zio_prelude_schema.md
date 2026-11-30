@@ -21,7 +21,8 @@ val documentId: DocumentId = DocumentId("documentId")
 To provide type-safety in your requests ZIO Elasticsearch uses ZIO Schema.
 
 Query DSL methods that require a field solely accept field types that are defined as Elasticsearch primitives:
-`BigDecimal`, `BigInt`, `Boolean`, `Double`, `Float`, `Int`, `Long`, `Short`, `String`, `UUID`, `Instant`, `LocalDate`, `LocalDateTime`, `OffsetDateTime` and `ZonedDateTime`.
+`BigDecimal`, `BigInt`, `Boolean`, `Byte`, `Double`, `Float`, `Int`, `Long`, `Short`, `String`, `UUID`, `Instant`, `LocalDate`, `LocalDateTime`, `OffsetDateTime` and `ZonedDateTime`.
+`BigInt` values must fit in a `long` (or an `unsigned_long` field), since Elasticsearch rejects larger numbers.
 You can pass field names simply as strings, or you can use the type-safe query methods that make use of ZIO Schema's accessors.
 
 Here is an example of creating a schema for the custom type `User` and using implicit schema to create accessors which results in type-safe query methods.
