@@ -22,14 +22,14 @@ import scala.reflect.ClassTag
 
 /**
  * Typed accessors for aggregation results, shared by results that contain aggregations and by effects that produce
- * them.
+ * them. It can only be extended inside the library.
  *
  * @tparam R
  *   the environment of the returned effects
  * @tparam E
  *   the error type of the returned effects
  */
-private[elasticsearch] trait AggregationAccessors[R, E] {
+abstract class AggregationAccessors[R, E] private[elasticsearch] () {
 
   /**
    * Retrieves the aggregation with the given name as an instance of `A`.

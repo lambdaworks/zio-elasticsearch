@@ -150,7 +150,7 @@ Results of multi-bucket aggregations (`terms`, `range`, `ip_range`) contain `buc
 ```scala
 val maxAges: RIO[Elasticsearch, Chunk[Option[MaxAggregationResult]]] =
   terms.flatMap { result =>
-    ZIO.foreach(Chunk.fromIterable(result).flatMap(_.buckets)) { bucket =>
+    ZIO.foreach(Chunk.fromIterable(result.toList.flatMap(_.buckets))) { bucket =>
       ZIO.fromEither(bucket.subAggregationAs[MaxAggregationResult]("maxAge"))
     }
   }

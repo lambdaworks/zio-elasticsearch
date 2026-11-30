@@ -238,8 +238,8 @@ final class SearchAndAggregateResult private[elasticsearch] (
   private[elasticsearch] val hits: Chunk[Item],
   private val aggs: Map[String, AggregationResult],
   private val fullResponse: SearchWithAggregationsResponse
-) extends DocumentResult[Chunk]
-    with ResultWithAggregation {
+) extends ResultWithAggregation
+    with DocumentResult[Chunk] {
 
   def aggregation(name: String): Task[Option[AggregationResult]] =
     ZIO.succeed(aggs.get(name))
