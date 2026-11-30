@@ -127,26 +127,17 @@ trait IntegrationSpec extends ZIOSpecDefault {
    * Returns the number of search contexts (scroll contexts and point in times) currently open in the cluster.
    */
   def openSearchContexts: Task[Long] =
-    ZIO.scoped {
-      HttpClientZioBackend.scoped().flatMap { backend =>
-        basicRequest
-          .get(uri"http://localhost:9200/_nodes/stats/indices/search")
-          .response(asStringAlways)
-          .send(backend)
-          .flatMap { response =>
-            val openContexts = for {
-              json  <- response.body.fromJson[Json]
-              nodes <- json.get(JsonCursor.field("nodes").isObject)
-            } yield nodes.fields.map { case (_, node) =>
-              node.get(OpenContexts) match {
-                case Right(Num(value)) => value.longValue
-                case _                 => 0L
-              }
-            }.sum
-
-            ZIO.fromEither(openContexts).mapError(error => new RuntimeException(s"Could not read node stats: $error"))
+    getJson("_nodes/stats/indices/search").flatMap { json =>
+      val openContexts = json
+        .get(JsonCursor.field("nodes").isObject)
+        .map(_.fields.map { case (_, node) =>
+          node.get(OpenContexts) match {
+            case Right(Num(value)) => value.longValue
+            case _                 => 0L
           }
-      }
+        }.sum)
+
+      ZIO.fromEither(openContexts).mapError(error => new RuntimeException(s"Could not read node stats: $error"))
     }
 
   def assertException(substring: String): Assertion[Throwable] = hasMessage(containsString(substring))
@@ -166,30 +157,47 @@ trait IntegrationSpec extends ZIOSpecDefault {
     }
 
   /**
-   * Returns the major and minor version of the Elasticsearch server.
+   * The major and minor version of the Elasticsearch server, read once and shared by every test that needs it.
    */
-  private def elasticsearchVersion: Task[(Int, Int)] =
+  private lazy val elasticsearchVersion: Task[(Int, Int)] =
+    Unsafe.unsafe { implicit unsafe =>
+      Runtime.default.unsafe.run {
+        getJson("").flatMap { json =>
+          json.get(VersionNumber).map(_.value.split('.').toList) match {
+            case Right(major :: minor :: _) if major.forall(_.isDigit) && minor.forall(_.isDigit) =>
+              ZIO.succeed((major.toInt, minor.toInt))
+            case other =>
+              ZIO.fail(new RuntimeException(s"Could not read the Elasticsearch version: $other"))
+          }
+        }.memoize
+      }.getOrThrowFiberFailure()
+    }
+
+  /**
+   * Sends a GET request to the local Elasticsearch server and parses the response body as JSON, failing if the response
+   * is not successful.
+   */
+  private def getJson(path: String): Task[Json] =
     ZIO.scoped {
       HttpClientZioBackend.scoped().flatMap { backend =>
         basicRequest
-          .get(uri"http://localhost:9200")
+          .get(ElasticsearchUri.addPath(path.split('/').filter(_.nonEmpty).toSeq))
           .response(asStringAlways)
           .send(backend)
           .flatMap { response =>
-            val version = for {
-              json   <- response.body.fromJson[Json]
-              number <- json.get(VersionNumber)
-            } yield number.value.split('.').toList
-
-            version match {
-              case Right(major :: minor :: _) if major.forall(_.isDigit) && minor.forall(_.isDigit) =>
-                ZIO.succeed((major.toInt, minor.toInt))
-              case other =>
-                ZIO.fail(new RuntimeException(s"Could not read the Elasticsearch version: $other"))
-            }
+            if (response.code.isSuccess)
+              ZIO
+                .fromEither(response.body.fromJson[Json])
+                .mapError(error => new RuntimeException(s"Could not parse the response of GET /$path: $error"))
+            else
+              ZIO.fail(
+                new RuntimeException(s"GET /$path failed with status ${response.code.code}: ${response.body}")
+              )
           }
       }
     }
+
+  private val ElasticsearchUri = uri"http://localhost:9200"
 
   private val OpenContexts =
     JsonCursor.field("indices").isObject.field("search").isObject.field("open_contexts")

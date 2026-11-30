@@ -67,9 +67,10 @@ jobs:
       - name: Cache Scala dependencies
         uses: coursier/cache-action@v9
       - name: Compile benchmarks
-        if: ${{ startsWith(matrix.scala, '2.13') }}
+        if: ${{ startsWith(matrix.scala, '2.13') && matrix.elasticsearch == '8.x' }}
         run: ./sbt ++${{ matrix.scala }}! benchmarks/Jmh/compile
       - name: Run tests
+        if: ${{ matrix.elasticsearch == '8.x' }}
         run: ./sbt ++${{ matrix.scala }}! library/test
       - name: Run test container
         run: docker compose -f docker/elasticsearch-${{ matrix.elasticsearch }}.yml up -d
