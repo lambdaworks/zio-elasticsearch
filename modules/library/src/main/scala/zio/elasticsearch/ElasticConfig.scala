@@ -36,7 +36,8 @@ import zio.elasticsearch.executor.ElasticCredentials
  *   `https://host/es`. Its segments are given unencoded, and are percent-encoded when the request is sent.
  * @param requestTimeout
  *   the maximum time to wait for the response to a request. When it elapses, the request fails. It must be positive. If
- *   it is not set, the default read timeout of the sttp backend (one minute) applies.
+ *   it is not set, the default read timeout of the sttp backend (one minute) applies. `Duration.Infinity` disables the
+ *   timeout.
  */
 final case class ElasticConfig(
   host: String,
@@ -76,7 +77,7 @@ final case class ElasticConfig(
   /**
    * Sets the maximum time to wait for the response to a request. It must be positive, otherwise an
    * `IllegalArgumentException` is thrown. If it is not set, the default read timeout of the sttp backend (one minute)
-   * applies.
+   * applies. Use `Duration.Infinity` to disable the timeout.
    */
   def requestTimeout(value: Duration): ElasticConfig =
     self.copy(requestTimeout = Some(value))

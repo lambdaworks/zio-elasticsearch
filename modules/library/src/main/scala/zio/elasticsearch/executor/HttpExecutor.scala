@@ -64,7 +64,7 @@ import zio.json.ast.{Json, JsonCursor}
 import zio.json.{DecoderOps, DeriveJsonDecoder, JsonDecoder}
 import zio.schema.Schema
 import zio.stream.{Stream, ZStream}
-import zio.{Chunk, Duration, Ref, Task, UIO, ZIO, durationInt}
+import zio.{Chunk, Duration, Ref, Task, UIO, ZIO, duration2DurationOps, durationInt}
 
 import scala.collection.immutable.{Map => ScalaMap}
 import scala.concurrent.duration.{Duration => ScalaDuration}
@@ -81,9 +81,10 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       case None                                               => request
     }
 
-    esConfig.requestTimeout.fold(authenticated)(timeout =>
-      authenticated.readTimeout(ScalaDuration.fromNanos(timeout.toNanos))
-    )
+    esConfig.requestTimeout.fold(authenticated) {
+      case Duration.Infinity => authenticated.readTimeout(ScalaDuration.Inf)
+      case timeout           => authenticated.readTimeout(timeout.asScala)
+    }
   }
 
   def execute[A](request: ElasticRequest[A, Executable]): Task[A] =

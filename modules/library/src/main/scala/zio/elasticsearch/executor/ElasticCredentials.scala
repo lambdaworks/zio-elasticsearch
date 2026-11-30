@@ -29,7 +29,7 @@ object ElasticCredentials {
   /**
    * Creates [[ElasticCredentials.Basic]] credentials for HTTP basic authentication.
    */
-  def apply(username: String, password: String): ElasticCredentials =
+  def apply(username: String, password: String): Basic =
     Basic(username = username, password = password)
 
   /**

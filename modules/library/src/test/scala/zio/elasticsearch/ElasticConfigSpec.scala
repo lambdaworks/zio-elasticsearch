@@ -53,6 +53,7 @@ object ElasticConfigSpec extends ZIOSpecDefault {
       ),
       suite("credentials")(
         test("mask the password, the API key and the bearer token") {
+          assert(ElasticCredentials("user", "secret-password").username)(equalTo("user")) &&
           assert(ElasticCredentials("user", "secret-password").toString)(
             equalTo("ElasticCredentials.Basic(username = user, password = ***)")
           ) &&
@@ -96,6 +97,11 @@ object ElasticConfigSpec extends ZIOSpecDefault {
         test("set the request timeout") {
           assertZIO(refresh(ElasticConfig.Default.requestTimeout(5.seconds)) {
             _.options.readTimeout == scala.concurrent.duration.Duration(5, "seconds")
+          })(isTrue)
+        },
+        test("disable the request timeout") {
+          assertZIO(refresh(ElasticConfig.Default.requestTimeout(Duration.Infinity)) {
+            _.options.readTimeout == scala.concurrent.duration.Duration.Inf
           })(isTrue)
         }
       )
