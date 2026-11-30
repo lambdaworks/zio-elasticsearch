@@ -30,7 +30,7 @@ import zio.json.ast.{Json, JsonCursor}
 import zio.test.Assertion.{containsString, hasMessage}
 import zio.test.CheckVariants.CheckN
 import zio.test.TestAspect.beforeAll
-import zio.test.{Assertion, Gen, TestAspect, ZIOSpecDefault, checkN}
+import zio.test.{Annotations, Assertion, Gen, Spec, TestAspect, TestAspectAtLeastR, ZIOSpecDefault, checkN}
 
 import java.time.LocalDate
 
@@ -151,6 +151,49 @@ trait IntegrationSpec extends ZIOSpecDefault {
 
   def assertException(substring: String): Assertion[Throwable] = hasMessage(containsString(substring))
 
+  /**
+   * Ignores the tests it is applied to if the Elasticsearch server is older than the given version.
+   */
+  def requiresElasticsearch(major: Int, minor: Int): TestAspectAtLeastR[Annotations] =
+    new TestAspectAtLeastR[Annotations] {
+      def some[R <: Annotations, E](spec: Spec[R, E])(implicit trace: Trace): Spec[R, E] =
+        Spec.scoped[R](
+          elasticsearchVersion.orDie.map { case (serverMajor, serverMinor) =>
+            if (serverMajor > major || (serverMajor == major && serverMinor >= minor)) spec
+            else spec @@ TestAspect.ignore
+          }
+        )
+    }
+
+  /**
+   * Returns the major and minor version of the Elasticsearch server.
+   */
+  private def elasticsearchVersion: Task[(Int, Int)] =
+    ZIO.scoped {
+      HttpClientZioBackend.scoped().flatMap { backend =>
+        basicRequest
+          .get(uri"http://localhost:9200")
+          .response(asStringAlways)
+          .send(backend)
+          .flatMap { response =>
+            val version = for {
+              json   <- response.body.fromJson[Json]
+              number <- json.get(VersionNumber)
+            } yield number.value.split('.').toList
+
+            version match {
+              case Right(major :: minor :: _) if major.forall(_.isDigit) && minor.forall(_.isDigit) =>
+                ZIO.succeed((major.toInt, minor.toInt))
+              case other =>
+                ZIO.fail(new RuntimeException(s"Could not read the Elasticsearch version: $other"))
+            }
+          }
+      }
+    }
+
   private val OpenContexts =
     JsonCursor.field("indices").isObject.field("search").isObject.field("open_contexts")
+
+  private val VersionNumber =
+    JsonCursor.field("version").isObject.field("number").isString
 }

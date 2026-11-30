@@ -1788,7 +1788,7 @@ object HttpExecutorSpec extends IntegrationSpec {
             )
           ),
           Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
-        ),
+        ) @@ requiresElasticsearch(8, 4),
         test("top two results with filters") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
@@ -1816,7 +1816,7 @@ object HttpExecutorSpec extends IntegrationSpec {
             )
           ),
           Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
-        ),
+        ) @@ requiresElasticsearch(8, 4),
         test("results within similarity") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
@@ -1841,7 +1841,7 @@ object HttpExecutorSpec extends IntegrationSpec {
             )
           ),
           Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
-        )
+        ) @@ requiresElasticsearch(8, 8)
       ) @@ shrinks(0),
       suite("search")(
         test("boosting query") {
@@ -4255,7 +4255,7 @@ object HttpExecutorSpec extends IntegrationSpec {
       )
     ) @@ nondeterministic @@ sequential @@ prepareElasticsearchIndexForTests @@ afterAll(
       Executor.execute(ElasticRequest.deleteIndex(index)).orDie
-    )).provideShared(
+    )).provideSomeShared[Annotations](
       elasticsearchLayer
     )
   }
