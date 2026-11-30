@@ -811,7 +811,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     } yield resp
 
   private def streamRequestBody(r: Search, config: StreamConfig): Json =
-    r.params.copy(from = None, searchAfter = None, size = config.pageSize).toJson(aggregation = None)
+    r.params.copy(from = None, searchAfter = None, size = config.pageSize).toJson
 
   private def streamWithScroll(r: Search, config: StreamConfig): Stream[Throwable, Item] =
     ZStream

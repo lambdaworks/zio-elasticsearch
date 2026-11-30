@@ -34,7 +34,8 @@ private[elasticsearch] trait HasSourceFiltering[R <: HasSourceFiltering[R]] {
    * @return
    *   an instance of the [[zio.elasticsearch.ElasticRequest]] with specified fields to be excluded.
    */
-  def excludes[S](field: Field[S, _], fields: Field[S, _]*): R
+  final def excludes[S](field: Field[S, _], fields: Field[S, _]*): R =
+    withExcluded(field.toString +: Chunk.fromIterable(fields.map(_.toString)))
 
   /**
    * Specifies one or more fields to be excluded in the response of the [[zio.elasticsearch.ElasticRequest]].
@@ -46,7 +47,8 @@ private[elasticsearch] trait HasSourceFiltering[R <: HasSourceFiltering[R]] {
    * @return
    *   an instance of the [[zio.elasticsearch.ElasticRequest]] with specified fields to be excluded.
    */
-  def excludes(field: String, fields: String*): R
+  final def excludes(field: String, fields: String*): R =
+    withExcluded(field +: Chunk.fromIterable(fields))
 
   /**
    * Specifies one or more type-safe fields to be included in the response of the [[zio.elasticsearch.ElasticRequest]].
@@ -58,7 +60,8 @@ private[elasticsearch] trait HasSourceFiltering[R <: HasSourceFiltering[R]] {
    * @return
    *   an instance of the [[zio.elasticsearch.ElasticRequest]] with specified fields to be included.
    */
-  def includes[S](field: Field[S, _], fields: Field[S, _]*): R
+  final def includes[S](field: Field[S, _], fields: Field[S, _]*): R =
+    withIncluded(field.toString +: Chunk.fromIterable(fields.map(_.toString)))
 
   /**
    * Specifies one or more fields to be included in the response of the [[zio.elasticsearch.ElasticRequest]].
@@ -70,7 +73,8 @@ private[elasticsearch] trait HasSourceFiltering[R <: HasSourceFiltering[R]] {
    * @return
    *   an instance of the [[zio.elasticsearch.ElasticRequest]] with specified fields to be included.
    */
-  def includes(field: String, fields: String*): R
+  final def includes(field: String, fields: String*): R =
+    withIncluded(field +: Chunk.fromIterable(fields))
 
   /**
    * Specifies fields to be included in the response of the [[zio.elasticsearch.ElasticRequest]] based on the schema of
@@ -83,10 +87,18 @@ private[elasticsearch] trait HasSourceFiltering[R <: HasSourceFiltering[R]] {
    * @return
    *   an instance of the [[zio.elasticsearch.ElasticRequest]] with specified fields to be included.
    */
-  def includes[A](implicit schema: Schema.Record[A]): R
+  final def includes[A](implicit schema: Schema.Record[A]): R =
+    withIncluded(HasSourceFiltering.getFieldNames(schema))
 
-  protected final def getFieldNames(schema: Schema.Record[_]): Chunk[String] =
-    HasSourceFiltering.getFieldNames(schema)
+  /**
+   * Adds the given fields to the fields excluded from the response.
+   */
+  private[elasticsearch] def withExcluded(fields: Chunk[String]): R
+
+  /**
+   * Adds the given fields to the fields included in the response.
+   */
+  private[elasticsearch] def withIncluded(fields: Chunk[String]): R
 }
 
 private[elasticsearch] object HasSourceFiltering {

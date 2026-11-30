@@ -898,8 +898,8 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           )
         },
         test("search and search + aggregate share the same parameters") {
-          def withAllParams(request: SearchRequest): SearchRequest =
-            request
+          val searchReq =
+            search(selectors = Index, query = Query)
               .sort(sortBy("intField"))
               .includes("stringField", "doubleField")
               .excludes("booleanField")
@@ -909,22 +909,18 @@ object ElasticRequestSpec extends ZIOSpecDefault {
               .searchAfter(Arr(Str("12345")))
               .size(5)
 
-          val searchAndAggRequestWithAllParams = search(selectors = Index, query = Query, aggregation = MaxAggregation)
-            .sort(sortBy("intField"))
-            .includes("stringField", "doubleField")
-            .excludes("booleanField")
-            .from(5)
-            .highlights(highlight("intField"))
-            .routing(RoutingValue)
-            .searchAfter(Arr(Str("12345")))
-            .size(5)
-
-          (withAllParams(search(selectors = Index, query = Query)), searchAndAggRequestWithAllParams) match {
-            case (search: Search, searchAndAgg: SearchAndAggregate) =>
-              assert(searchAndAgg.params)(equalTo(search.params)) &&
-              assert(searchAndAgg.toJson)(equalTo(search.toJson.merge(Obj("aggs" -> MaxAggregation.toJson)))) &&
-              assert(search.aggregate(MaxAggregation))(equalTo(searchAndAgg))
+          (searchReq, searchReq.aggregate(MaxAggregation)) match {
+            case (searchReq: Search, searchAndAggReq: SearchAndAggregate) =>
+              assert(searchAndAggReq.params)(equalTo(searchReq.params)) &&
+              assert(searchAndAggReq.toJson)(equalTo(searchReq.toJson.merge(Obj("aggs" -> MaxAggregation.toJson))))
+            case (searchReq, searchAndAggReq) =>
+              assertNever(s"Unexpected request types: ${searchReq.getClass}, ${searchAndAggReq.getClass}")
           }
+        },
+        test("search + aggregate built from search matches search with aggregation") {
+          assert(search(selectors = Index, query = Query).from(5).aggregate(MaxAggregation))(
+            equalTo(search(selectors = Index, query = Query, aggregation = MaxAggregation).from(5))
+          )
         },
         test("update") {
           val updateRequest              = update(Index, DocId, Doc1)

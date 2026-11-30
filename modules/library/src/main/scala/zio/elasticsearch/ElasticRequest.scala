@@ -884,21 +884,6 @@ object ElasticRequest {
     routing: Option[Routing]
   ) extends MultiGetRequest { self =>
 
-    def excludes[S](field: Field[S, _], fields: Field[S, _]*): MultiGetRequest =
-      self.copy(excluded = excluded ++ (field.toString +: fields.map(_.toString)))
-
-    def excludes(field: String, fields: String*): MultiGetRequest =
-      self.copy(excluded = excluded ++ (field +: fields))
-
-    def includes[S](field: Field[S, _], fields: Field[S, _]*): MultiGetRequest =
-      self.copy(included = included ++ (field.toString +: fields.map(_.toString)))
-
-    def includes(field: String, fields: String*): MultiGetRequest =
-      self.copy(included = included ++ (field +: fields))
-
-    def includes[A](implicit schema: Schema.Record[A]): MultiGetRequest =
-      self.copy(included = included ++ getFieldNames(schema))
-
     def realtime(value: Boolean): MultiGetRequest =
       self.copy(realtime = Some(value))
 
@@ -907,6 +892,12 @@ object ElasticRequest {
 
     def routing(value: Routing): MultiGetRequest =
       self.copy(routing = Some(value))
+
+    private[elasticsearch] def withExcluded(fields: Chunk[String]): MultiGetRequest =
+      self.copy(excluded = excluded ++ fields)
+
+    private[elasticsearch] def withIncluded(fields: Chunk[String]): MultiGetRequest =
+      self.copy(included = included ++ fields)
 
     private[elasticsearch] lazy val index: Option[IndexName] =
       target match {
@@ -989,7 +980,7 @@ object ElasticRequest {
       SearchAndAggregate(aggregation = aggregation, params = params)
 
     private[elasticsearch] def toJson: Json =
-      params.toJson(aggregation = None)
+      params.toJson
 
     private[elasticsearch] def withParams(f: SearchParams => SearchParams): SearchRequest =
       self.copy(params = f(params))
@@ -1010,7 +1001,7 @@ object ElasticRequest {
       with SearchBuilder[SearchAndAggregateRequest] { self =>
 
     private[elasticsearch] def toJson: Json =
-      params.toJson(aggregation = Some(aggregation))
+      params.toJson.merge(Obj("aggs" -> aggregation.toJson))
 
     private[elasticsearch] def withParams(f: SearchParams => SearchParams): SearchAndAggregateRequest =
       self.copy(params = f(params))
@@ -1033,7 +1024,7 @@ object ElasticRequest {
     size: Option[Int] = None
   ) {
 
-    private[elasticsearch] def toJson(aggregation: Option[ElasticAggregation]): Json = {
+    private[elasticsearch] def toJson: Json = {
       val sourceJson: Option[(String, Json)] =
         (included, excluded) match {
           case (Chunk(), Chunk()) =>
@@ -1049,7 +1040,6 @@ object ElasticRequest {
       Obj(
         Chunk(
           Some("query" -> query.toJson(fieldPath = None)),
-          aggregation.map(agg => "aggs" -> agg.toJson),
           from.map(f => "from" -> f.toJson),
           size.map(s => "size" -> s.toJson),
           highlights.map(h => "highlight" -> h.toJson(None)),
@@ -1078,26 +1068,11 @@ object ElasticRequest {
 
     private[elasticsearch] final def selectors: String = params.selectors
 
-    final def excludes[S](field: Field[S, _], fields: Field[S, _]*): R =
-      withParams(p => p.copy(excluded = p.excluded ++ (field.toString +: fields.map(_.toString))))
-
-    final def excludes(field: String, fields: String*): R =
-      withParams(p => p.copy(excluded = p.excluded ++ (field +: fields)))
-
     final def from(value: Int): R =
       withParams(_.copy(from = Some(value)))
 
     final def highlights(value: Highlights): R =
       withParams(_.copy(highlights = Some(value)))
-
-    final def includes[S](field: Field[S, _], fields: Field[S, _]*): R =
-      withParams(p => p.copy(included = p.included ++ (field.toString +: fields.map(_.toString))))
-
-    final def includes(field: String, fields: String*): R =
-      withParams(p => p.copy(included = p.included ++ (field +: fields)))
-
-    final def includes[A](implicit schema: Schema.Record[A]): R =
-      withParams(p => p.copy(included = p.included ++ HasSourceFiltering.getFieldNames(schema)))
 
     final def routing(value: Routing): R =
       withParams(_.copy(routing = Some(value)))
@@ -1107,6 +1082,12 @@ object ElasticRequest {
 
     final def size(value: Int): R =
       withParams(_.copy(size = Some(value)))
+
+    private[elasticsearch] final def withExcluded(fields: Chunk[String]): R =
+      withParams(p => p.copy(excluded = p.excluded ++ fields))
+
+    private[elasticsearch] final def withIncluded(fields: Chunk[String]): R =
+      withParams(p => p.copy(included = p.included ++ fields))
 
     final def sort(sort: Sort, sorts: Sort*): R =
       withParams(p => p.copy(sortBy = p.sortBy ++ (sort +: sorts)))
