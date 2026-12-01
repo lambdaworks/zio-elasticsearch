@@ -41,7 +41,7 @@ object AggregationResult {
    * Decoders of all supported aggregation results, by the typed key prefixes that Elasticsearch returns for them (e.g.
    * `sterms` in `sterms#name`).
    */
-  private lazy val decoders: Map[String, JsonDecoder[AggregationResult]] =
+  private[result] lazy val decoders: Map[String, JsonDecoder[AggregationResult]] =
     Chunk[AggregationResultDecoder[_ <: AggregationResult]](
       AvgAggregationResult,
       CardinalityAggregationResult,
@@ -61,6 +61,19 @@ object AggregationResult {
       ValueCountAggregationResult,
       WeightedAvgAggregationResult
     ).flatMap(result => result.typedKeys.map(_ -> result.widenedDecoder)).toMap
+
+  /**
+   * Returns the given aggregation result as an instance of `A`, or a [[DecodingException]] if it is of another type.
+   */
+  private[result] def as[A <: AggregationResult: ClassTag](
+    name: String,
+    result: Option[AggregationResult]
+  ): Either[DecodingException, Option[A]] =
+    result match {
+      case Some(agg: A) => Right(Some(agg))
+      case Some(_)      => Left(DecodingException(s"Aggregation with name $name was not of type you provided."))
+      case None         => Right(None)
+    }
 
   /**
    * Decodes aggregation results from fields whose names are typed keys (`type#name`), keyed by aggregation name.
@@ -104,11 +117,7 @@ sealed trait HasSubAggregations {
    *   if the sub-aggregation result is not of type `A`.
    */
   final def subAggregationAs[A <: AggregationResult: ClassTag](aggName: String): Either[DecodingException, Option[A]] =
-    subAggregations.get(aggName) match {
-      case Some(agg: A) => Right(Some(agg))
-      case Some(_)      => Left(DecodingException(s"Aggregation with name $aggName was not of type you provided."))
-      case None         => Right(None)
-    }
+    AggregationResult.as[A](aggName, subAggregations.get(aggName))
 }
 
 /**
@@ -614,7 +623,9 @@ object WeightedAvgAggregationResult extends AggregationResultDecoder[WeightedAvg
  * aggregation (e.g. `sterms` and `lterms` for a `terms` aggregation). To support a new aggregation result, extend this
  * class in its companion object and register the companion object in `AggregationResult.decoders`.
  */
-private[result] abstract class AggregationResultDecoder[A <: AggregationResult](val typedKeys: String*) {
+private[result] abstract class AggregationResultDecoder[A <: AggregationResult](
+  private[result] val typedKeys: String*
+) {
   private[elasticsearch] def decoder: JsonDecoder[A]
 
   private[result] final def widenedDecoder: JsonDecoder[AggregationResult] = decoder.widen[AggregationResult]

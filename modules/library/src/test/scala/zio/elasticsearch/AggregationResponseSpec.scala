@@ -810,7 +810,27 @@ object AggregationResponseSpec extends ZIOSpecDefault {
               |  }
               |}""".stripMargin
 
-          assert(results(aggregations))(isLeft(containsString("max#maxAggregation")))
+          assert(results(aggregations))(
+            isLeft(equalTo("filter#filterAggregation(max#maxAggregation(.value(expected a Double)))"))
+          )
+        },
+        test("return an error with the path of each invalid sub aggregation") {
+          val aggregations =
+            """{
+              |  "filter#filterAggregation": {
+              |    "doc_count": 1,
+              |    "max#first": { "value": "invalid" },
+              |    "max#second": { "value": "invalid" }
+              |  }
+              |}""".stripMargin
+
+          assert(results(aggregations))(
+            isLeft(
+              equalTo(
+                "filter#filterAggregation(max#first(.value(expected a Double)), max#second(.value(expected a Double)))"
+              )
+            )
+          )
         },
         test("return an error for an unsupported aggregation") {
           val aggregations = """{ "geo_bounds#geoBoundsAggregation": { "bounds": {} } }"""

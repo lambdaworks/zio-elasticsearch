@@ -31,11 +31,7 @@ private[elasticsearch] sealed trait ResultWithAggregation extends AggregationAcc
     aggregation(name)
       .mapBoth(
         e => DecodingException(s"Something went wrong decoding the aggregation with name $name: $e"),
-        {
-          case Some(agg: A) => Right(Some(agg))
-          case Some(_)      => Left(DecodingException(s"Aggregation with name $name was not of type you provided."))
-          case None         => Right(None)
-        }
+        AggregationResult.as[A](name, _)
       )
       .absolve
 
