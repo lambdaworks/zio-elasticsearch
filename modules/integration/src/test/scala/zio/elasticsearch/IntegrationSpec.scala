@@ -60,6 +60,8 @@ trait IntegrationSpec extends ZIOSpecDefault {
 
   val ipRangeIndex: IndexName = IndexName("ip-range-index")
 
+  val primitivesIndex: IndexName = IndexName("primitives-index")
+
   val refreshFailIndex: IndexName = IndexName("refresh-fail")
 
   val IndexPatternAll: IndexPattern = IndexPattern("_all")
