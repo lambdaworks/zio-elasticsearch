@@ -369,8 +369,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
                   Some(
                     Item(
                       raw = value.source,
-                      index = Some(value.index),
-                      id = Some(DocumentId(value.id)),
+                      index = value.index,
+                      id = DocumentId(value.id),
                       version = value.version,
                       seqNo = value.seqNo,
                       primaryTerm = value.primaryTerm,
@@ -465,8 +465,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
                       item = doc.source.map(source =>
                         Item(
                           raw = source,
-                          index = Some(doc.index),
-                          id = Some(id),
+                          index = doc.index,
+                          id = id,
                           version = doc.version,
                           seqNo = doc.seqNo,
                           primaryTerm = doc.primaryTerm,

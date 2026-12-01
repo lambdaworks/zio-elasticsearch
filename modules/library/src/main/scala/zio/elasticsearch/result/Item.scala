@@ -31,14 +31,14 @@ import zio.schema.codec.JsonCodec.{Configuration => JsonCodecConfig, JsonDecoder
  *
  * @param raw
  *   the source of the document
- * @param highlight
- *   the highlighted fragments of the document, if highlighting was requested
- * @param sort
- *   the sort values of the document, if the search was sorted
  * @param index
  *   the name of the index that contains the document
  * @param id
  *   the ID of the document
+ * @param highlight
+ *   the highlighted fragments of the document, if highlighting was requested
+ * @param sort
+ *   the sort values of the document, if the search was sorted
  * @param score
  *   the relevance score of the document, if Elasticsearch computed one (e.g. not for sorted searches)
  * @param version
@@ -52,11 +52,11 @@ import zio.schema.codec.JsonCodec.{Configuration => JsonCodecConfig, JsonDecoder
  */
 final case class Item(
   raw: Json,
+  index: String,
+  id: DocumentId,
   highlight: Option[Json] = None,
   private val innerHits: Map[String, Chunk[Hit]] = Map.empty,
   sort: Option[Json] = None,
-  index: Option[String] = None,
-  id: Option[DocumentId] = None,
   score: Option[Double] = None,
   version: Option[Long] = None,
   seqNo: Option[Long] = None,
@@ -104,11 +104,11 @@ object Item {
   private[elasticsearch] def fromHit(hit: Hit, innerHits: Map[String, Chunk[Hit]]): Item =
     Item(
       raw = hit.source,
+      index = hit.index,
+      id = DocumentId(hit.id),
       highlight = hit.highlight,
       innerHits = innerHits,
       sort = hit.sort,
-      index = Some(hit.index),
-      id = Some(DocumentId(hit.id)),
       score = hit.score,
       version = hit.version,
       seqNo = hit.seqNo,

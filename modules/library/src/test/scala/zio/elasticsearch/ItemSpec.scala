@@ -31,8 +31,8 @@ object ItemSpec extends ZIOSpecDefault {
         val item = Item.fromHit(hit, innerHits = Map.empty)
 
         assert(item.raw)(equalTo(Obj("name" -> Str("parent")))) &&
-        assert(item.index)(isSome(equalTo("index"))) &&
-        assert(item.id)(isSome(equalTo(DocumentId("parent-id")))) &&
+        assert(item.index)(equalTo("index")) &&
+        assert(item.id)(equalTo(DocumentId("parent-id"))) &&
         assert(item.score)(isSome(equalTo(1.5))) &&
         assert(item.version)(isSome(equalTo(3L))) &&
         assert(item.seqNo)(isSome(equalTo(7L))) &&
@@ -64,8 +64,8 @@ object ItemSpec extends ZIOSpecDefault {
                 Item(
                   raw = Obj("name" -> Str("child")),
                   sort = Some(Num(2)),
-                  index = Some("child-index"),
-                  id = Some(DocumentId("child-id")),
+                  index = "child-index",
+                  id = DocumentId("child-id"),
                   score = Some(0.5),
                   version = Some(4L),
                   seqNo = Some(9L),

@@ -123,7 +123,7 @@ Elasticsearch returns the `version`, `seqNo` and `primaryTerm` of search hits on
 import zio.elasticsearch.result.Item
 
 val items: RIO[Elasticsearch, Chunk[Item]] = Elasticsearch.execute(search(selectors = IndexName("index"), query = matchAll)).flatMap(_.items)
-val ids: RIO[Elasticsearch, Chunk[DocumentId]] = items.map(_.flatMap(_.id))
+val ids: RIO[Elasticsearch, Chunk[DocumentId]] = items.map(_.map(_.id))
 
 val requestWithVersioning: SearchRequest = search(selectors = IndexName("index"), query = matchAll).seqNoPrimaryTerm(true).version(true)
 ```

@@ -269,8 +269,8 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
             )
             .flatMap(_.item)
 
-        assertZIO(executorGetById.map(_.map(_.index)))(isSome(isSome(equalTo("repositories")))) &&
-        assertZIO(executorGetById.map(_.map(_.id)))(isSome(isSome(equalTo(DocumentId("V4x8q4UB3agN0z75fv5r"))))) &&
+        assertZIO(executorGetById.map(_.map(_.index)))(isSome(equalTo("repositories"))) &&
+        assertZIO(executorGetById.map(_.map(_.id)))(isSome(equalTo(DocumentId("V4x8q4UB3agN0z75fv5r")))) &&
         assertZIO(executorGetById.map(_.map(_.version)))(isSome(isSome(equalTo(3L)))) &&
         assertZIO(executorGetById.map(_.map(_.seqNo)))(isSome(isSome(equalTo(7L)))) &&
         assertZIO(executorGetById.map(_.map(_.primaryTerm)))(isSome(isSome(equalTo(1L)))) &&
@@ -311,7 +311,7 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
           executorMultiGet
             .flatMap(_.items)
             .map(_.collect { case MultiGetItem.Found(_, _, Some(item)) => (item.index, item.id, item.version) })
-        )(equalTo(Chunk((Some("repositories"), Some(DocumentId("V4x8q4UB3agN0z75fv5r")), Some(1L)))))
+        )(equalTo(Chunk(("repositories", DocumentId("V4x8q4UB3agN0z75fv5r"), Some(1L)))))
       },
       test("multiGet across indices with failures and missing _source") {
         val documentId       = DocumentId("V4x8q4UB3agN0z75fv5r")
@@ -441,7 +441,7 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
 
         def result(source: Json): SearchAndAggregateResult =
           new SearchAndAggregateResult(
-            hits = Chunk(Item(raw = source)),
+            hits = Chunk(Item(raw = source, index = "repositories", id = documentId)),
             aggs = Map.empty,
             fullResponse = SearchWithAggregationsResponse(
               pitId = None,
@@ -494,8 +494,8 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
         val items =
           Executor.execute(ElasticRequest.search(selectors = index, query = matchAll)).flatMap(_.items)
 
-        assertZIO(items.map(_.map(_.index)))(equalTo(Chunk(Some("repositories")))) &&
-        assertZIO(items.map(_.map(_.id)))(equalTo(Chunk(Some(DocumentId("111"))))) &&
+        assertZIO(items.map(_.map(_.index)))(equalTo(Chunk("repositories"))) &&
+        assertZIO(items.map(_.map(_.id)))(equalTo(Chunk(DocumentId("111")))) &&
         assertZIO(items.map(_.map(_.score)))(equalTo(Chunk(Some(1.0)))) &&
         assertZIO(items.map(_.map(_.version)))(equalTo(Chunk(None)))
       },
