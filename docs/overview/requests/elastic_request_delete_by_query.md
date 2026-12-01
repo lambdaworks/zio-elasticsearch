@@ -16,6 +16,13 @@ import zio.elasticsearch.ElasticQuery._
 val request: DeleteByQueryRequest = deleteByQuery(index = IndexName("index"), query = contains(field = Document.name, value = "test"))
 ```
 
+If you want to change the `conflicts`, you can use the `conflicts` method. By default, Elasticsearch aborts the request on the first version conflict; with `Proceed`, it deletes the remaining documents and counts the conflicts in the result:
+```scala
+import zio.elasticsearch.request.UpdateConflicts.Proceed
+
+val requestWithConflicts: DeleteByQueryRequest = deleteByQuery(index = IndexName("index"), query = contains(field = Document.name, value = "test")).conflicts(Proceed)
+```
+
 If you want to change the `refresh`, you can use `refresh`, `refreshFalse` or `refreshTrue` method:
 ```scala
 val requestWithRefresh: DeleteByQueryRequest = deleteByQuery(index = IndexName("index"), query = contains(field = Document.name, value = "test")).refresh(true)
@@ -32,7 +39,7 @@ val requestWithRouting: DeleteByQueryRequest = deleteByQuery(index = IndexName("
 ```
 
 Executing a `DeleteByQuery` request returns a `DeleteByQueryResult` with the number of documents that matched the query (`total`), that were deleted (`deleted`) and that could not be deleted because of a version conflict (`versionConflicts`).
-If Elasticsearch reports version conflicts with a `409 Conflict` response, the request fails with a `VersionConflictException`, and if the index does not exist, it fails with an `ElasticHttpException` with the `index_not_found_exception` type:
+If the request is aborted because of version conflicts (the default `conflicts` mode), it fails with a `VersionConflictException`, and if the index does not exist, it fails with an `ElasticHttpException` with the `index_not_found_exception` type:
 ```scala
 import zio._
 import zio.elasticsearch.result.DeleteByQueryResult

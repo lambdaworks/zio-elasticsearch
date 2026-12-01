@@ -16,6 +16,7 @@ As you can see above, index names and document IDs are represented with `IndexNa
 using Newtypes from ZIO Prelude, to increase type-safety with no runtime overhead.
 
 Elastic requests for creating and deleting return `CreationOutcome` and `DeletionOutcome` respectively, notifying us of the outcome of the request.
+The exception is `deleteByQuery`, which returns a `DeleteByQueryResult` with the number of deleted documents.
 
 ```scala
 import zio._

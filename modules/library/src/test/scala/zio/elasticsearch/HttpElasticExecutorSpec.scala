@@ -241,6 +241,14 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
 
         assertZIO(executorDeleteByQuery.exit)(fails(equalTo(VersionConflictException(succeeded = 1, failed = 2))))
       },
+      test("deleteByQuery proceeding on version conflicts") {
+        val executorDeleteByQuery =
+          Elasticsearch.execute(ElasticRequest.deleteByQuery(index = index, query = matchAll).conflicts(Proceed))
+
+        assertZIO(executorDeleteByQuery)(
+          equalTo(DeleteByQueryResult(took = 2, total = 3, deleted = 1, versionConflicts = 2))
+        )
+      },
       test("deleteIndex") {
         val executorDeleteIndex = Elasticsearch.execute(ElasticRequest.deleteIndex(index = index))
 

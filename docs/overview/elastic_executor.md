@@ -54,7 +54,7 @@ result.provide(
 
 Requests that Elasticsearch rejects fail with an `ElasticException`:
 - `UnauthorizedException` for a `401 Unauthorized` response and `ForbiddenException` for a `403 Forbidden` response,
-- `VersionConflictException` when an update or a delete by query request fails because of version conflicts,
+- `VersionConflictException` when an update by query or a delete by query request fails because of version conflicts,
 - `DecodingException` when the response cannot be decoded,
 - `ElasticHttpException` for any other unexpected response.
 
@@ -72,4 +72,6 @@ val search: RIO[Elasticsearch, Option[SearchResult]] =
   }
 ```
 
-Besides the `status`, the error `type` and its `reason`, `ElasticHttpException` contains the `rootCause` and `causedBy` errors reported by Elasticsearch, and the response `body` for responses that do not contain an Elasticsearch error, for example when the request was answered by a proxy.
+Besides the `status`, the error `type` and its `reason`, `ElasticHttpException` contains the `index` the error relates to, the `rootCause` and `causedBy` errors reported by Elasticsearch, and the response `body` for responses that do not contain an Elasticsearch error, for example when the request was answered by a proxy.
+
+`UnauthorizedException` and `ForbiddenException` hold the same details in their `error` field, so that, for example, the `reason` of a `403 Forbidden` response tells which privilege is missing.

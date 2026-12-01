@@ -3837,6 +3837,11 @@ object HttpExecutorSpec extends IntegrationSpec {
                       _.`type`,
                       isSome(equalTo("index_not_found_exception"))
                     ) &&
+                    hasField[ElasticHttpException, Option[String]](
+                      "index",
+                      _.index,
+                      isSome(equalTo(IndexName.unwrap(missingIndex)))
+                    ) &&
                     hasField[ElasticHttpException, Chunk[String]](
                       "rootCause",
                       _.rootCause.map(_.`type`),

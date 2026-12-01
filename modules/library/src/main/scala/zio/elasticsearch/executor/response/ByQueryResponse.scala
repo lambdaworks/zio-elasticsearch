@@ -18,14 +18,18 @@ package zio.elasticsearch.executor.response
 
 import zio.json.{DeriveJsonDecoder, JsonDecoder, jsonField}
 
-private[elasticsearch] final case class DeleteByQueryResponse(
+/**
+ * The response of update by query and delete by query requests. Delete by query responses have no `updated` field.
+ */
+private[elasticsearch] final case class ByQueryResponse(
   took: Int,
   total: Long,
+  updated: Long = 0,
   deleted: Long,
   @jsonField("version_conflicts")
   versionConflicts: Long
 )
 
-private[elasticsearch] object DeleteByQueryResponse {
-  implicit val decoder: JsonDecoder[DeleteByQueryResponse] = DeriveJsonDecoder.gen[DeleteByQueryResponse]
+private[elasticsearch] object ByQueryResponse {
+  implicit val decoder: JsonDecoder[ByQueryResponse] = DeriveJsonDecoder.gen[ByQueryResponse]
 }

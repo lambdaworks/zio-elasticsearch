@@ -43,8 +43,23 @@ object HttpErrorStatusSpec extends ZIOSpecDefault {
   private val searchPhaseFailed: String =
     """{"error":{"root_cause":[{"type":"query_shard_exception","reason":"failed to create query"}],"type":"search_phase_execution_exception","reason":"all shards failed","phase":"query","caused_by":{"type":"query_shard_exception","reason":"failed to create query","caused_by":{"type":"number_format_exception","reason":"For input string: \"abc\""}}},"status":400}"""
 
-  private def executorLayer(code: StatusCode): TaskLayer[Elasticsearch] =
-    executorLayer(code, s"""{"error":{"type":"security_exception"},"status":${code.code}}""")
+  private val unauthorized: String =
+    """{"error":{"root_cause":[{"type":"security_exception","reason":"unable to authenticate user [elastic] for REST request [/repositories/_refresh]"}],"type":"security_exception","reason":"unable to authenticate user [elastic] for REST request [/repositories/_refresh]"},"status":401}"""
+
+  private val forbidden: String =
+    """{"error":{"root_cause":[{"type":"security_exception","reason":"action [indices:admin/refresh] is unauthorized for user [reader] with effective roles [viewer] on indices [repositories]"}],"type":"security_exception","reason":"action [indices:admin/refresh] is unauthorized for user [reader] with effective roles [viewer] on indices [repositories]"},"status":403}"""
+
+  private def securityError(status: Int, reason: String, body: String): ElasticHttpException =
+    ElasticHttpException(
+      status = status,
+      `type` = Some("security_exception"),
+      reason = Some(reason),
+      index = None,
+      rootCause =
+        Chunk(ErrorCause(`type` = "security_exception", reason = Some(reason), index = None, causedBy = None)),
+      causedBy = None,
+      body = body
+    )
 
   private def executorLayer(code: StatusCode, body: String): TaskLayer[Elasticsearch] =
     (ZLayer.succeed(
@@ -54,33 +69,54 @@ object HttpErrorStatusSpec extends ZIOSpecDefault {
   def spec: Spec[TestEnvironment, Any] =
     suite("HttpExecutor error status")(
       suite("401 Unauthorized")(
-        test("fail with UnauthorizedException") {
+        test("fail with UnauthorizedException holding the error of the response") {
+          val reason = "unable to authenticate user [elastic] for REST request [/repositories/_refresh]"
+
           assertZIO(Elasticsearch.execute(ElasticRequest.refresh(selectors = index)).exit)(
-            fails(equalTo(UnauthorizedException))
+            fails(
+              isSubtype[UnauthorizedException](
+                equalTo(UnauthorizedException(securityError(401, reason, unauthorized)))
+              ) &&
+                hasMessage(
+                  equalTo(
+                    s"Wrong credentials provided. Elasticsearch responded with status 401, security_exception: $reason"
+                  )
+                )
+            )
           )
         },
         test("fail with UnauthorizedException for a request with a decoded response") {
           assertZIO(
             Elasticsearch.execute(ElasticRequest.getById(index, DocumentId("1"))).documentAs[TestDocument].exit
           )(
-            fails(equalTo(UnauthorizedException))
+            fails(isSubtype[UnauthorizedException](anything))
           )
         }
-      ).provideShared(executorLayer(StatusCode.Unauthorized)),
+      ).provideShared(executorLayer(StatusCode.Unauthorized, unauthorized)),
       suite("403 Forbidden")(
-        test("fail with ForbiddenException") {
+        test("fail with ForbiddenException holding the error of the response") {
+          val reason =
+            "action [indices:admin/refresh] is unauthorized for user [reader] with effective roles [viewer] on indices [repositories]"
+
           assertZIO(Elasticsearch.execute(ElasticRequest.refresh(selectors = index)).exit)(
-            fails(equalTo(ForbiddenException))
+            fails(
+              isSubtype[ForbiddenException](equalTo(ForbiddenException(securityError(403, reason, forbidden)))) &&
+                hasMessage(
+                  equalTo(
+                    s"Insufficient privileges to perform the request. Elasticsearch responded with status 403, security_exception: $reason"
+                  )
+                )
+            )
           )
         },
         test("fail with ForbiddenException for a request with a decoded response") {
           assertZIO(
             Elasticsearch.execute(ElasticRequest.getById(index, DocumentId("1"))).documentAs[TestDocument].exit
           )(
-            fails(equalTo(ForbiddenException))
+            fails(isSubtype[ForbiddenException](anything))
           )
         }
-      ).provideShared(executorLayer(StatusCode.Forbidden)),
+      ).provideShared(executorLayer(StatusCode.Forbidden, forbidden)),
       suite("404 Not Found")(
         test("fail with ElasticHttpException holding the error of the response") {
           assertZIO(Elasticsearch.execute(ElasticRequest.search(selectors = index, query = matchAll)).exit)(
@@ -91,10 +127,12 @@ object HttpErrorStatusSpec extends ZIOSpecDefault {
                     status = 404,
                     `type` = Some("index_not_found_exception"),
                     reason = Some("no such index [repositories]"),
+                    index = Some("repositories"),
                     rootCause = Chunk(
                       ErrorCause(
                         `type` = "index_not_found_exception",
                         reason = Some("no such index [repositories]"),
+                        index = Some("repositories"),
                         causedBy = None
                       )
                     ),
@@ -131,10 +169,12 @@ object HttpErrorStatusSpec extends ZIOSpecDefault {
             ErrorCause(
               `type` = "query_shard_exception",
               reason = Some("failed to create query"),
+              index = None,
               causedBy = Some(
                 ErrorCause(
                   `type` = "number_format_exception",
                   reason = Some("For input string: \"abc\""),
+                  index = None,
                   causedBy = None
                 )
               )
@@ -148,10 +188,12 @@ object HttpErrorStatusSpec extends ZIOSpecDefault {
                     status = 400,
                     `type` = Some("search_phase_execution_exception"),
                     reason = Some("all shards failed"),
+                    index = None,
                     rootCause = Chunk(
                       ErrorCause(
                         `type` = "query_shard_exception",
                         reason = Some("failed to create query"),
+                        index = None,
                         causedBy = None
                       )
                     ),
@@ -198,6 +240,7 @@ object HttpErrorStatusSpec extends ZIOSpecDefault {
                     status = 405,
                     `type` = None,
                     reason = Some("Incorrect HTTP method for uri [/repositories/_refresh]"),
+                    index = None,
                     rootCause = Chunk.empty,
                     causedBy = None,
                     body = """{"error":"Incorrect HTTP method for uri [/repositories/_refresh]","status":405}"""
@@ -223,6 +266,7 @@ object HttpErrorStatusSpec extends ZIOSpecDefault {
                     status = 502,
                     `type` = None,
                     reason = None,
+                    index = None,
                     rootCause = Chunk.empty,
                     causedBy = None,
                     body = "<html>Bad Gateway</html>"

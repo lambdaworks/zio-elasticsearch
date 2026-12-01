@@ -248,7 +248,7 @@ object ElasticRequest {
    *   an instance of [[DeleteByQueryRequest]] that represents delete by query operation to be performed.
    */
   final def deleteByQuery(index: IndexName, query: ElasticQuery[_]): DeleteByQueryRequest =
-    DeleteByQuery(index = index, query = query, refresh = None, routing = None)
+    DeleteByQuery(index = index, query = query, conflicts = None, refresh = None, routing = None)
 
   /**
    * Constructs an instance of [[DeleteIndexRequest]] used for deleting an index by specified name.
@@ -782,14 +782,31 @@ object ElasticRequest {
   sealed trait DeleteByQueryRequest
       extends ElasticRequest[DeleteByQueryResult, Executable]
       with HasRefresh[DeleteByQueryRequest]
-      with HasRouting[DeleteByQueryRequest]
+      with HasRouting[DeleteByQueryRequest] {
+
+    /**
+     * Sets the conflict detection mode for the [[zio.elasticsearch.ElasticRequest.DeleteByQueryRequest]].
+     *
+     * @param value
+     *   the [[zio.elasticsearch.request.UpdateConflicts]] value to be set, `Proceed` to count version conflicts in the
+     *   result instead of failing the request
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.DeleteByQueryRequest]] with the conflict detection mode
+     *   configured.
+     */
+    def conflicts(value: UpdateConflicts): DeleteByQueryRequest
+  }
 
   private[elasticsearch] final case class DeleteByQuery(
     index: IndexName,
     query: ElasticQuery[_],
+    conflicts: Option[UpdateConflicts],
     refresh: Option[Boolean],
     routing: Option[Routing]
   ) extends DeleteByQueryRequest { self =>
+
+    def conflicts(value: UpdateConflicts): DeleteByQueryRequest =
+      self.copy(conflicts = Some(value))
 
     def refresh(value: Boolean): DeleteByQueryRequest =
       self.copy(refresh = Some(value))

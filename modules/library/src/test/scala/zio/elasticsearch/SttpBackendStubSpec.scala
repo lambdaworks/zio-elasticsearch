@@ -277,6 +277,22 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
     )
   )
 
+  private val deleteByQueryProceedOnConflictsRequestStub: StubMapping = StubMapping(
+    request = r => r.method == Method.POST && r.uri.toString == s"$url/repositories/_delete_by_query?conflicts=proceed",
+    response = ResponseStub.adjust(
+      """
+        |{
+        |  "took" : 2,
+        |  "timed_out" : false,
+        |  "total" : 3,
+        |  "deleted" : 1,
+        |  "version_conflicts" : 2,
+        |  "failures" : []
+        |}
+        |""".stripMargin
+    )
+  )
+
   private val deleteByQueryVersionConflictRequestStub: StubMapping = StubMapping(
     request = r => r.method == Method.POST && r.uri.toString == s"$url/repositories/_delete_by_query",
     response = ResponseStub.adjust(
@@ -762,6 +778,7 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
     createRequestWithGivenIdStub,
     deleteByIdRequestStub,
     deleteByQueryRequestStub,
+    deleteByQueryProceedOnConflictsRequestStub,
     deleteByQueryVersionConflictRequestStub,
     deleteIndexRequestStub,
     existsRequestStub,

@@ -16,11 +16,11 @@
 
 package zio.elasticsearch.result
 
-import zio.elasticsearch.executor.response.DeleteByQueryResponse
+import zio.elasticsearch.executor.response.ByQueryResponse
 
 final case class DeleteByQueryResult(took: Int, total: Long, deleted: Long, versionConflicts: Long)
 
 object DeleteByQueryResult {
-  def from(response: DeleteByQueryResponse): DeleteByQueryResult =
+  private[elasticsearch] def from(response: ByQueryResponse): DeleteByQueryResult =
     DeleteByQueryResult(response.took, response.total, response.deleted, response.versionConflicts)
 }

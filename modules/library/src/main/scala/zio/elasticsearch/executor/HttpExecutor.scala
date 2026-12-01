@@ -37,17 +37,16 @@ import zio.elasticsearch._
 import zio.elasticsearch.executor.response.AggregationResponse.toResult
 import zio.elasticsearch.executor.response.{
   BulkResponse,
+  ByQueryResponse,
   CountResponse,
   CreateResponse,
-  DeleteByQueryResponse,
   DocumentWithHighlightsAndSort,
   GetResponse,
   Hit,
   MultiGetResponse,
   MultiSearchResponse,
   MultiSearchResponseError,
-  SearchWithAggregationsResponse,
-  UpdateByQueryResponse
+  SearchWithAggregationsResponse
 }
 import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome, Executable, UpdateOutcome}
 import zio.elasticsearch.result._
@@ -211,14 +210,19 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
   private def executeDeleteByQuery(r: DeleteByQuery): Task[DeleteByQueryResult] =
     send(
       jsonRequest(
-        post(uri"${esConfig.uri}/${r.index}/$DeleteByQuery", RefreshParam -> r.refresh, RoutingParam -> r.routing),
+        post(
+          uri"${esConfig.uri}/${r.index}/$DeleteByQuery",
+          "conflicts"  -> r.conflicts,
+          RefreshParam -> r.refresh,
+          RoutingParam -> r.routing
+        ),
         r.toJson
       )
     ) {
       case (HttpOk, body) =>
-        decode[DeleteByQueryResponse](body).map(DeleteByQueryResult.from)
+        decode[ByQueryResponse](body).map(DeleteByQueryResult.from)
       case (HttpConflict, body) =>
-        versionConflict[DeleteByQueryResponse](body)(response =>
+        versionConflict(body)(response =>
           VersionConflictException(succeeded = response.deleted, failed = response.versionConflicts)
         )
     }
@@ -426,9 +430,9 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       )
     ) {
       case (HttpOk, body) =>
-        decode[UpdateByQueryResponse](body).map(UpdateByQueryResult.from)
+        decode[ByQueryResponse](body).map(UpdateByQueryResult.from)
       case (HttpConflict, body) =>
-        versionConflict[UpdateByQueryResponse](body)(response =>
+        versionConflict(body)(response =>
           VersionConflictException(succeeded = response.updated + response.deleted, failed = response.versionConflicts)
         )
     }
@@ -448,9 +452,10 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
 
   private def failure(status: StatusCode, body: String): ElasticException =
     status match {
-      case HttpUnauthorized => UnauthorizedException
-      case HttpForbidden    => ForbiddenException
-      case _                => ElasticHttpException.fromResponse(status = status.code, body = body)
+      case HttpUnauthorized =>
+        UnauthorizedException(ElasticHttpException.fromResponse(status = status.code, body = body))
+      case HttpForbidden => ForbiddenException(ElasticHttpException.fromResponse(status = status.code, body = body))
+      case _             => ElasticHttpException.fromResponse(status = status.code, body = body)
     }
 
   private def innerHits(
@@ -588,8 +593,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
    * Fails with [[zio.elasticsearch.result.VersionConflictException]] built from the body of a `409 Conflict` response,
    * or with [[zio.elasticsearch.result.ElasticHttpException]] when the body does not contain the expected counts.
    */
-  private def versionConflict[A: JsonDecoder](body: String)(toException: A => VersionConflictException): Task[Nothing] =
-    body.fromJson[A] match {
+  private def versionConflict(body: String)(toException: ByQueryResponse => VersionConflictException): Task[Nothing] =
+    body.fromJson[ByQueryResponse] match {
       case Right(response) => ZIO.fail(toException(response))
       case Left(_)         => ZIO.fail(failure(HttpConflict, body))
     }
