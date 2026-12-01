@@ -26,7 +26,7 @@ You can create a [type-safe](https://lambdaworks.github.io/zio-elasticsearch/ove
 val aggregation: DateHistogramAggregation = dateHistogramAggregation(name = "dateHistogramAggregation", field = Document.dateField, interval = CalendarInterval.Month)
 ```
 
-If you want to compute the buckets in a time zone, you can use `timeZone` method, and if you want to shift the start of each bucket, you can use `offset` method:
+If you want to compute the buckets in a time zone, you can use `timeZone` method, and if you want to shift the start of each bucket, you can use `offset` method (the offset is sent in milliseconds, so any sub-millisecond part of the duration is dropped):
 ```scala
 import java.time.{Duration, ZoneId}
 

@@ -157,6 +157,36 @@ sealed trait SiblingPipelineAggregation
   private[elasticsearch] final def singleAggregations: Chunk[SingleElasticAggregation] = Chunk.single(self)
 }
 
+/**
+ * The implementation shared by the sibling pipeline aggregations that compute a metric across the buckets of a sibling
+ * aggregation (`avg_bucket`, `max_bucket`, `min_bucket`, `stats_bucket` and `sum_bucket`), which only differ in their
+ * type.
+ *
+ * @tparam A
+ *   the type of the aggregation returned by the option methods
+ */
+private[elasticsearch] sealed trait BucketMetricsPipeline[A] extends SiblingPipelineAggregation {
+  private[elasticsearch] def bucketsPath: String
+
+  private[elasticsearch] def format: Option[String]
+
+  private[elasticsearch] def gapPolicy: Option[GapPolicy]
+
+  protected def withOptions(format: Option[String], gapPolicy: Option[GapPolicy], meta: Chunk[(String, Json)]): A
+
+  final def format(value: String): A =
+    withOptions(format = Some(value), gapPolicy = gapPolicy, meta = meta)
+
+  final def gapPolicy(value: GapPolicy): A =
+    withOptions(format = format, gapPolicy = Some(value), meta = meta)
+
+  final def meta[B: ElasticPrimitive](key: String, value: B): A =
+    withOptions(format = format, gapPolicy = gapPolicy, meta = Params.addMeta(meta, key, value.toJson))
+
+  private[elasticsearch] final def params: Json =
+    Params.pipeline(bucketsPath = bucketsPath.toJson, format = format, gapPolicy = gapPolicy)
+}
+
 sealed trait AvgAggregation
     extends MetricAggregation
     with HasFormat[AvgAggregation]
@@ -203,21 +233,17 @@ private[elasticsearch] final case class AvgBucket(
   format: Option[String],
   gapPolicy: Option[GapPolicy],
   meta: Chunk[(String, Json)]
-) extends AvgBucketAggregation { self =>
-
-  def format(value: String): AvgBucketAggregation =
-    self.copy(format = Some(value))
-
-  def gapPolicy(value: GapPolicy): AvgBucketAggregation =
-    self.copy(gapPolicy = Some(value))
-
-  def meta[B: ElasticPrimitive](key: String, value: B): AvgBucketAggregation =
-    self.copy(meta = Params.addMeta(self.meta, key, value.toJson))
+) extends AvgBucketAggregation
+    with BucketMetricsPipeline[AvgBucketAggregation] {
 
   private[elasticsearch] def aggregationType: String = "avg_bucket"
 
-  private[elasticsearch] def params: Json =
-    Params.pipeline(bucketsPath = bucketsPath.toJson, format = format, gapPolicy = gapPolicy)
+  protected def withOptions(
+    format: Option[String],
+    gapPolicy: Option[GapPolicy],
+    meta: Chunk[(String, Json)]
+  ): AvgBucketAggregation =
+    copy(format = format, gapPolicy = gapPolicy, meta = meta)
 }
 
 sealed trait BucketScriptAggregation
@@ -276,11 +302,9 @@ private[elasticsearch] final case class BucketSelector(
   private[elasticsearch] def aggregationType: String = "bucket_selector"
 
   private[elasticsearch] def params: Json =
-    Params(
-      Some("buckets_path" -> Params.bucketsPath(bucketsPath)),
-      gapPolicy.map(policy => "gap_policy" -> policy.toString.toJson),
-      Some("script" -> script.toJson)
-    )
+    Params
+      .pipeline(bucketsPath = Params.bucketsPath(bucketsPath), format = None, gapPolicy = gapPolicy)
+      .merge(Obj("script" -> script.toJson))
 }
 
 sealed trait BucketSortAggregation
@@ -439,7 +463,7 @@ sealed trait DateHistogramAggregation
   /**
    * Sets the `offset` parameter for the [[zio.elasticsearch.aggregation.DateHistogramAggregation]], which shifts the
    * start of each bucket by the given duration (e.g. to start daily buckets at 6 AM). The offset is sent in
-   * milliseconds and can be negative.
+   * milliseconds, so any sub-millisecond part of the duration is dropped, and it can be negative.
    *
    * @param value
    *   the duration by which to shift the buckets
@@ -536,7 +560,10 @@ private[elasticsearch] final case class DateHistogram(
  * epoch or a date math expression (e.g. `now-1M`), and either of them can be omitted. Dates are sent as strings, so
  * they have to match the `format` of the aggregation, if one is set.
  */
-final case class DateHistogramBounds private[elasticsearch] (min: Option[Json], max: Option[Json]) { self =>
+final case class DateHistogramBounds private[elasticsearch] (
+  private[elasticsearch] val min: Option[Json],
+  private[elasticsearch] val max: Option[Json]
+) { self =>
 
   /**
    * Sets the upper bound to the given date or number of milliseconds since the epoch.
@@ -923,18 +950,52 @@ private[elasticsearch] final case class Histogram(
 
 /**
  * The bounds of a [[zio.elasticsearch.aggregation.HistogramAggregation]], used for its `extended_bounds` and
- * `hard_bounds`. Either of the bounds can be omitted.
+ * `hard_bounds`, created with `HistogramBounds()`. Either of the bounds can be omitted.
  */
-final case class HistogramBounds(min: Option[Double] = None, max: Option[Double] = None) { self =>
+final case class HistogramBounds private[elasticsearch] (
+  private[elasticsearch] val min: Option[Double],
+  private[elasticsearch] val max: Option[Double]
+) { self =>
 
+  /**
+   * Sets the upper bound.
+   *
+   * @param value
+   *   the upper bound
+   * @return
+   *   an instance of [[zio.elasticsearch.aggregation.HistogramBounds]] with the given upper bound.
+   */
   def max(value: Double): HistogramBounds =
     self.copy(max = Some(value))
 
+  /**
+   * Sets the lower bound.
+   *
+   * @param value
+   *   the lower bound
+   * @return
+   *   an instance of [[zio.elasticsearch.aggregation.HistogramBounds]] with the given lower bound.
+   */
   def min(value: Double): HistogramBounds =
     self.copy(min = Some(value))
 
+  private[elasticsearch] def copy(min: Option[Double] = self.min, max: Option[Double] = self.max): HistogramBounds =
+    new HistogramBounds(min, max)
+
   private[elasticsearch] def toJson: Json =
     Params(min.map("min" -> _.toJson), max.map("max" -> _.toJson))
+}
+
+object HistogramBounds {
+
+  /**
+   * Creates [[zio.elasticsearch.aggregation.HistogramBounds]] without bounds, which are then set with `min` and `max`.
+   */
+  def apply(): HistogramBounds =
+    new HistogramBounds(None, None)
+
+  private[elasticsearch] def apply(min: Option[Double], max: Option[Double]): HistogramBounds =
+    new HistogramBounds(min, max)
 }
 
 sealed trait IpRangeAggregation
@@ -1045,21 +1106,17 @@ private[elasticsearch] final case class MaxBucket(
   format: Option[String],
   gapPolicy: Option[GapPolicy],
   meta: Chunk[(String, Json)]
-) extends MaxBucketAggregation { self =>
-
-  def format(value: String): MaxBucketAggregation =
-    self.copy(format = Some(value))
-
-  def gapPolicy(value: GapPolicy): MaxBucketAggregation =
-    self.copy(gapPolicy = Some(value))
-
-  def meta[B: ElasticPrimitive](key: String, value: B): MaxBucketAggregation =
-    self.copy(meta = Params.addMeta(self.meta, key, value.toJson))
+) extends MaxBucketAggregation
+    with BucketMetricsPipeline[MaxBucketAggregation] {
 
   private[elasticsearch] def aggregationType: String = "max_bucket"
 
-  private[elasticsearch] def params: Json =
-    Params.pipeline(bucketsPath = bucketsPath.toJson, format = format, gapPolicy = gapPolicy)
+  protected def withOptions(
+    format: Option[String],
+    gapPolicy: Option[GapPolicy],
+    meta: Chunk[(String, Json)]
+  ): MaxBucketAggregation =
+    copy(format = format, gapPolicy = gapPolicy, meta = meta)
 }
 
 sealed trait MinAggregation
@@ -1108,21 +1165,17 @@ private[elasticsearch] final case class MinBucket(
   format: Option[String],
   gapPolicy: Option[GapPolicy],
   meta: Chunk[(String, Json)]
-) extends MinBucketAggregation { self =>
-
-  def format(value: String): MinBucketAggregation =
-    self.copy(format = Some(value))
-
-  def gapPolicy(value: GapPolicy): MinBucketAggregation =
-    self.copy(gapPolicy = Some(value))
-
-  def meta[B: ElasticPrimitive](key: String, value: B): MinBucketAggregation =
-    self.copy(meta = Params.addMeta(self.meta, key, value.toJson))
+) extends MinBucketAggregation
+    with BucketMetricsPipeline[MinBucketAggregation] {
 
   private[elasticsearch] def aggregationType: String = "min_bucket"
 
-  private[elasticsearch] def params: Json =
-    Params.pipeline(bucketsPath = bucketsPath.toJson, format = format, gapPolicy = gapPolicy)
+  protected def withOptions(
+    format: Option[String],
+    gapPolicy: Option[GapPolicy],
+    meta: Chunk[(String, Json)]
+  ): MinBucketAggregation =
+    copy(format = format, gapPolicy = gapPolicy, meta = meta)
 }
 
 sealed trait MissingAggregation
@@ -1412,21 +1465,17 @@ private[elasticsearch] final case class StatsBucket(
   format: Option[String],
   gapPolicy: Option[GapPolicy],
   meta: Chunk[(String, Json)]
-) extends StatsBucketAggregation { self =>
-
-  def format(value: String): StatsBucketAggregation =
-    self.copy(format = Some(value))
-
-  def gapPolicy(value: GapPolicy): StatsBucketAggregation =
-    self.copy(gapPolicy = Some(value))
-
-  def meta[B: ElasticPrimitive](key: String, value: B): StatsBucketAggregation =
-    self.copy(meta = Params.addMeta(self.meta, key, value.toJson))
+) extends StatsBucketAggregation
+    with BucketMetricsPipeline[StatsBucketAggregation] {
 
   private[elasticsearch] def aggregationType: String = "stats_bucket"
 
-  private[elasticsearch] def params: Json =
-    Params.pipeline(bucketsPath = bucketsPath.toJson, format = format, gapPolicy = gapPolicy)
+  protected def withOptions(
+    format: Option[String],
+    gapPolicy: Option[GapPolicy],
+    meta: Chunk[(String, Json)]
+  ): StatsBucketAggregation =
+    copy(format = format, gapPolicy = gapPolicy, meta = meta)
 }
 
 sealed trait SumAggregation
@@ -1475,21 +1524,17 @@ private[elasticsearch] final case class SumBucket(
   format: Option[String],
   gapPolicy: Option[GapPolicy],
   meta: Chunk[(String, Json)]
-) extends SumBucketAggregation { self =>
-
-  def format(value: String): SumBucketAggregation =
-    self.copy(format = Some(value))
-
-  def gapPolicy(value: GapPolicy): SumBucketAggregation =
-    self.copy(gapPolicy = Some(value))
-
-  def meta[B: ElasticPrimitive](key: String, value: B): SumBucketAggregation =
-    self.copy(meta = Params.addMeta(self.meta, key, value.toJson))
+) extends SumBucketAggregation
+    with BucketMetricsPipeline[SumBucketAggregation] {
 
   private[elasticsearch] def aggregationType: String = "sum_bucket"
 
-  private[elasticsearch] def params: Json =
-    Params.pipeline(bucketsPath = bucketsPath.toJson, format = format, gapPolicy = gapPolicy)
+  protected def withOptions(
+    format: Option[String],
+    gapPolicy: Option[GapPolicy],
+    meta: Chunk[(String, Json)]
+  ): SumBucketAggregation =
+    copy(format = format, gapPolicy = gapPolicy, meta = meta)
 }
 
 sealed trait TermsAggregation

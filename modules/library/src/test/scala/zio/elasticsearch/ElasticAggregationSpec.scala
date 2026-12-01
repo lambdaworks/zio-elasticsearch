@@ -774,7 +774,7 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                 field = "intField",
                 interval = 10,
                 extendedBounds = Some(HistogramBounds(min = Some(0), max = Some(100))),
-                hardBounds = Some(HistogramBounds(max = Some(50))),
+                hardBounds = Some(HistogramBounds(min = None, max = Some(50))),
                 isKeyed = true,
                 meta = Chunk("unit" -> Str("ms")),
                 minDocCount = Some(1),
