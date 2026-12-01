@@ -750,7 +750,8 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
   val elasticsearchSttpLayer: TaskLayer[Executor] =
     (sttpBackendStubLayer ++ ZLayer.succeed(ElasticConfig.Default)) >>> ElasticExecutor.live
 
-  val credentials: ElasticCredentials = ElasticCredentials(username = "elastic", password = "secret-password")
+  val credentials: ElasticCredentials.Basic =
+    ElasticCredentials.Basic(username = "elastic", password = "secret-password")
 
   val elasticsearchSttpLayerWithCredentials: TaskLayer[Executor] =
     (sttpBackendStubLayer ++ ZLayer.succeed(ElasticConfig.Default.copy(credentials = Some(credentials)))) >>>
