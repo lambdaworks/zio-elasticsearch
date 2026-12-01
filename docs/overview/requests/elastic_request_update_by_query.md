@@ -62,5 +62,6 @@ val requestWithMultiIndex: UpdateByQueryRequest = updateByQuery(index = MultiInd
 ```
 
 A `MultiIndex` or an `IndexPattern` updates the matching documents in every index it targets, and a pattern that matches no index succeeds without updating anything.
+If an index named in a `MultiIndex` does not exist, the request fails with an `index_not_found_exception` and nothing is updated, not even in the indices that do exist.
 
 You can find more information about `UpdateByQuery` request [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/docs-update-by-query.html).

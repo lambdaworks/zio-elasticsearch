@@ -44,4 +44,6 @@ If you want to create `Count` request with `MultiIndex`, do the following:
 val requestWithMultiIndex: CountRequest = count(index = MultiIndex.names(IndexName("index1"), IndexName("index2")))
 ```
 
+If an index named in a `MultiIndex` does not exist, the request fails with an `index_not_found_exception`, while a pattern that matches no index returns 0.
+
 You can find more information about `Count` request [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/search-count.html).

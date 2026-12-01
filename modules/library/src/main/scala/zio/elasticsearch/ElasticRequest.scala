@@ -96,7 +96,9 @@ object ElasticRequest {
     Bulk(requests = Chunk.fromIterable(requests), index = Some(index), refresh = None, routing = None)
 
   /**
-   * Constructs an instance of [[CountRequest]] for counting all documents in the specified indices.
+   * Constructs an instance of [[CountRequest]] for counting all documents in the specified indices. If an index named
+   * in a `MultiIndex` does not exist, the request fails with an `index_not_found_exception`, while a pattern that
+   * matches no index returns 0.
    *
    * @param index
    *   the index, indices or index pattern to count documents from
@@ -108,6 +110,8 @@ object ElasticRequest {
 
   /**
    * Constructs an instance of [[CountRequest]] for counting documents in the specified indices that satisfy the query.
+   * If an index named in a `MultiIndex` does not exist, the request fails with an `index_not_found_exception`, while a
+   * pattern that matches no index returns 0.
    *
    * @param index
    *   the index, indices or index pattern to count documents from
@@ -481,7 +485,8 @@ object ElasticRequest {
   /**
    * Constructs an instance of [[UpdateByQueryRequest]] used for updating all documents in the specified indices. Note
    * that a pattern or `MultiIndex` targets every matching index, and that a pattern that matches no index succeeds
-   * without changing anything.
+   * without changing anything. If an index named in a `MultiIndex` does not exist, the request fails with an
+   * `index_not_found_exception` and nothing is updated in any of the indices.
    *
    * @param index
    *   the index, indices or index pattern to update documents in
@@ -503,7 +508,8 @@ object ElasticRequest {
   /**
    * Constructs an instance of [[UpdateByQueryRequest]] used for updating documents matching specified query in the
    * specified indices. Note that a pattern or `MultiIndex` targets every matching index, and that a pattern that
-   * matches no index succeeds without changing anything.
+   * matches no index succeeds without changing anything. If an index named in a `MultiIndex` does not exist, the
+   * request fails with an `index_not_found_exception` and nothing is updated in any of the indices.
    *
    * @param index
    *   the index, indices or index pattern to update documents in
