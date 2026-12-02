@@ -17,33 +17,46 @@
 package zio.elasticsearch
 
 import sttp.model.Uri
-import zio.Duration
 import zio.elasticsearch.executor.ElasticCredentials
+import zio.{Duration, NonEmptyChunk}
+
+/**
+ * An Elasticsearch node that requests can be sent to.
+ *
+ * @param host
+ *   the host of the node
+ * @param port
+ *   the port of the node
+ * @param useSSL
+ *   whether to use HTTPS
+ */
+final case class ElasticNode(host: String, port: Int, useSSL: Boolean = false) {
+  private[elasticsearch] lazy val uri: Uri = Uri(if (useSSL) "https" else "http", host, port)
+}
 
 /**
  * The configuration of the connection to Elasticsearch.
  *
- * @param host
- *   the host of the Elasticsearch node
- * @param port
- *   the port of the Elasticsearch node
+ * Requests are spread over the `nodes` in round-robin order. If a node cannot be connected to (the connection is
+ * refused or times out), the request is sent to the next node, until every node has been tried once, and the node is
+ * tried only after the other nodes for the next 30 seconds. Only failures to connect are retried, since the request did
+ * not reach Elasticsearch, so a request is never executed twice.
+ *
+ * @param nodes
+ *   the nodes of the cluster that requests are sent to
  * @param credentials
  *   the credentials used to authenticate requests (basic, API key or bearer token), if any
- * @param useSSL
- *   whether to use HTTPS
  * @param pathPrefix
- *   the path under which Elasticsearch is available, e.g. `"es"` when it runs behind a reverse proxy at
+ *   the path under which Elasticsearch is available on every node, e.g. `"es"` when it runs behind a reverse proxy at
  *   `https://host/es`. Its segments are given unencoded, and are percent-encoded when the request is sent.
  * @param requestTimeout
- *   the maximum time to wait for the response to a request. When it elapses, the request fails. It must be positive. If
- *   it is not set, the default read timeout of the sttp backend (one minute) applies. `Duration.Infinity` disables the
- *   timeout.
+ *   the maximum time to wait for a response on each node attempt. A connection timeout can trigger another attempt on a
+ *   different node. It must be positive. If it is not set, the default read timeout of the sttp backend (one minute)
+ *   applies. `Duration.Infinity` disables the timeout.
  */
 final case class ElasticConfig(
-  host: String,
-  port: Int,
+  nodes: NonEmptyChunk[ElasticNode],
   credentials: Option[ElasticCredentials],
-  useSSL: Boolean,
   pathPrefix: Option[String],
   requestTimeout: Option[Duration]
 ) { self =>
@@ -52,8 +65,12 @@ final case class ElasticConfig(
     require(!timeout.isNegative && !timeout.isZero, s"The request timeout must be positive, but was $timeout.")
   )
 
+  /**
+   * The URI of the first node, with the path prefix. Requests are built against it, and sent to the node chosen for
+   * them.
+   */
   lazy val uri: Uri = {
-    val base = Uri(if (useSSL) "https" else "http", host, port)
+    val base = nodes.head.uri
 
     pathPrefix.map(_.split('/').toList.filter(_.nonEmpty)) match {
       case Some(segments) if segments.nonEmpty => base.withPath(segments)
@@ -67,6 +84,15 @@ final case class ElasticConfig(
   def credentials(value: ElasticCredentials): ElasticConfig =
     self.copy(credentials = Some(value))
 
+  @deprecated("Use `nodes` instead, since a configuration can have several nodes.", "0.7.0")
+  def host: String = nodes.head.host
+
+  @deprecated("Use `nodes` instead, since a configuration can have several nodes.", "0.7.0")
+  def port: Int = nodes.head.port
+
+  @deprecated("Use `nodes` instead, since a configuration can have several nodes.", "0.7.0")
+  def useSSL: Boolean = nodes.head.useSSL
+
   /**
    * Sets the path under which Elasticsearch is available (e.g. `"es"` for `https://host/es`). The segments are given
    * unencoded, e.g. `"my es"` rather than `"my%20es"`.
@@ -75,7 +101,7 @@ final case class ElasticConfig(
     self.copy(pathPrefix = Some(value))
 
   /**
-   * Sets the maximum time to wait for the response to a request. It must be positive, otherwise an
+   * Sets the maximum time to wait for a response on each node attempt. It must be positive, otherwise an
    * `IllegalArgumentException` is thrown. If it is not set, the default read timeout of the sttp backend (one minute)
    * applies. Use `Duration.Infinity` to disable the timeout.
    */
@@ -84,18 +110,30 @@ final case class ElasticConfig(
 }
 
 object ElasticConfig {
+
+  /**
+   * Creates the configuration for a single node.
+   */
   def apply(host: String, port: Int, useSSL: Boolean = false): ElasticConfig =
     ElasticConfig(host = host, port = port, credentials = None, useSSL = useSSL)
 
+  /**
+   * Creates the configuration for a single node, with credentials.
+   */
   def apply(host: String, port: Int, credentials: Option[ElasticCredentials], useSSL: Boolean): ElasticConfig =
     ElasticConfig(
-      host = host,
-      port = port,
+      nodes = NonEmptyChunk(ElasticNode(host = host, port = port, useSSL = useSSL)),
       credentials = credentials,
-      useSSL = useSSL,
       pathPrefix = None,
       requestTimeout = None
     )
+
+  /**
+   * Creates the configuration for a cluster with the given nodes. Use `credentials` to set the credentials, e.g.
+   * `ElasticConfig.nodes(node1, node2).credentials(ElasticCredentials("username", "password"))`.
+   */
+  def nodes(node: ElasticNode, nodes: ElasticNode*): ElasticConfig =
+    ElasticConfig(nodes = NonEmptyChunk(node, nodes: _*), credentials = None, pathPrefix = None, requestTimeout = None)
 
   lazy val Default: ElasticConfig = ElasticConfig(host = "localhost", port = 9200)
 }

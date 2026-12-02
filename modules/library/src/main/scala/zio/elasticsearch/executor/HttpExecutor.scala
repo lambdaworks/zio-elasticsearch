@@ -18,7 +18,7 @@ package zio.elasticsearch.executor
 
 import sttp.client4.httpclient.zio.SttpClient
 import sttp.client4.ziojson._
-import sttp.client4.{Request, UriContext, asStringAlways, basicRequest => request}
+import sttp.client4.{Request, Response, SttpClientException, UriContext, asStringAlways, basicRequest => request}
 import sttp.model.MediaType.ApplicationJson
 import sttp.model.StatusCode.{
   BadRequest => HttpBadRequest,
@@ -30,7 +30,7 @@ import sttp.model.StatusCode.{
   Unauthorized => HttpUnauthorized
 }
 import sttp.model.{HeaderNames, MediaType, StatusCode, Uri}
-import zio.ZIO.logDebug
+import zio.ZIO.{logDebug, logWarning}
 import zio.elasticsearch.ElasticPrimitive.ElasticPrimitiveOps
 import zio.elasticsearch.ElasticRequest._
 import zio.elasticsearch._
@@ -53,14 +53,27 @@ import zio.json.ast.{Json, JsonCursor}
 import zio.json.{DecoderOps, DeriveJsonDecoder, JsonDecoder}
 import zio.schema.Schema
 import zio.stream.{Stream, ZStream}
-import zio.{Chunk, Duration, IO, Ref, Task, UIO, ZIO, duration2DurationOps, durationInt}
+import zio.{Chunk, Clock, Duration, IO, Ref, Task, UIO, ZIO, duration2DurationOps, durationInt}
 
+import java.net.http.HttpConnectTimeoutException
+import java.net.{ConnectException, NoRouteToHostException, PortUnreachableException, UnknownHostException}
+import java.util.concurrent.atomic.{AtomicInteger, AtomicLong}
 import scala.concurrent.duration.{Duration => ScalaDuration}
 
 private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig, client: SttpClient)
     extends Elasticsearch {
 
   import HttpExecutor._
+
+  private val nodes: Chunk[ElasticNode] = esConfig.nodes
+
+  private val nextNode: AtomicInteger = new AtomicInteger(0)
+
+  /**
+   * For each node, the time (in nanoseconds of the ZIO clock) until which the node is considered down because a
+   * connection to it failed. A node that is down is only tried if every node that is not down failed.
+   */
+  private val downUntil: Chunk[AtomicLong] = nodes.map(_ => new AtomicLong(Long.MinValue))
 
   private val baseRequest = {
     val authenticated = esConfig.credentials match {
@@ -552,14 +565,83 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
    */
   private def send[A](req: Request[String])(handle: PartialFunction[(StatusCode, String), Task[A]]): Task[A] =
     for {
-      _        <- logDebug(s"[es-req]: ${req.show(includeBody = true, includeHeaders = true)}")
-      response <- req.send(client)
-      _        <- logDebug(s"[es-res]: ${response.show(includeBody = true, includeHeaders = true)}")
+      response <- sendWithFailover(req)
       result   <- handle.applyOrElse[(StatusCode, String), Task[A]](
                   (response.code, response.body),
                   { case (status, body) => ZIO.fail(failure(status, body)) }
                 )
     } yield result
+
+  /**
+   * Sends the request to a node. With several nodes, the first node is chosen in round-robin order among the nodes that
+   * are not down. If a node cannot be connected to, it is marked down for [[NodeDownTimeout]] and the request is sent
+   * to the next node, until every node has been tried once. Nodes that are down are tried last, starting with the
+   * earliest recovery deadline.
+   */
+  private def sendWithFailover(req: Request[String]): Task[Response[String]] =
+    if (nodes.length == 1) sendTo(req, nodes.head)
+    else
+      Clock.nanoTime.flatMap { now =>
+        val deadlines  = downUntil.map(_.get)
+        val (up, down) = nodes.indices.partition(i => deadlines(i) <= now)
+        val start      = if (up.isEmpty) 0 else Math.floorMod(nextNode.getAndIncrement(), up.length)
+        val order      = (up.drop(start) ++ up.take(start) ++ down.sortBy(deadlines(_))).toList
+
+        def attempt(order: List[Int], failures: Chunk[Throwable]): Task[Response[String]] =
+          order match {
+            case Nil =>
+              ZIO.dieMessage("No Elasticsearch node to send the request to.")
+            case i :: rest =>
+              sendTo(req, nodes(i)).foldZIO(
+                {
+                  case e if isConnectFailure(e) =>
+                    markDown(i) *> (
+                      if (rest.nonEmpty)
+                        logWarning(s"Could not connect to ${nodes(i).uri}, trying the next node: ${e.getMessage}") *>
+                          attempt(rest, failures :+ e)
+                      else ZIO.succeed(failures.foreach(e.addSuppressed)) *> ZIO.fail(e)
+                    )
+                  case e =>
+                    ZIO.fail(e)
+                },
+                response =>
+                  ZIO.succeed(if (downUntil(i).get != Long.MinValue) downUntil(i).set(Long.MinValue)).as(response)
+              )
+          }
+
+        attempt(order, Chunk.empty)
+      }
+
+  /**
+   * Retry only connection failures known to occur before sending the request.
+   */
+  private def isConnectFailure(e: Throwable): Boolean =
+    e match {
+      case e: SttpClientException.ConnectException =>
+        e.getCause match {
+          case _: ConnectException | _: UnknownHostException | _: NoRouteToHostException |
+              _: PortUnreachableException =>
+            true
+          case _ => false
+        }
+      case e: SttpClientException.TimeoutException => e.getCause.isInstanceOf[HttpConnectTimeoutException]
+      case _                                       => false
+    }
+
+  private def markDown(node: Int): UIO[Unit] =
+    Clock.nanoTime.map(now => downUntil(node).set(now + NodeDownTimeout.toNanos))
+
+  private def sendTo(req: Request[String], node: ElasticNode): Task[Response[String]] = {
+    val sent =
+      if (node == nodes.head) req
+      else req.copy(uri = req.uri.scheme(if (node.useSSL) "https" else "http").host(node.host).port(node.port))
+
+    for {
+      _    <- logDebug(s"[es-req]: ${sent.show(includeBody = true, includeHeaders = true)}")
+      resp <- sent.send(client)
+      _    <- logDebug(s"[es-res]: ${resp.show(includeBody = true, includeHeaders = true)}")
+    } yield resp
+  }
 
   private def streamRequestBody(r: Search, config: StreamConfig): Json =
     r.params.copy(from = None, searchAfter = None, size = config.pageSize).toJson
@@ -661,6 +743,11 @@ private[elasticsearch] object HttpExecutor {
   private final val TypedKeysParam     = "typed_keys"
 
   private[elasticsearch] final val ReleaseTimeout: Duration = 10.seconds
+
+  /**
+   * How long a node that could not be connected to is tried only after the other nodes.
+   */
+  private[elasticsearch] final val NodeDownTimeout: Duration = 30.seconds
 
   private final case class SearchAfterPage(items: Chunk[Item], pitId: String, searchAfter: Option[Json])
 
