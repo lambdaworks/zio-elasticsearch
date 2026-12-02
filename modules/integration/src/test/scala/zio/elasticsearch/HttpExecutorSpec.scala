@@ -1532,6 +1532,22 @@ object HttpExecutorSpec extends IntegrationSpec {
             } yield assert(res)(isSome(equalTo(document)))
           }
         },
+        test("return document metadata") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Executor.execute(
+                     ElasticRequest.upsert[TestDocument](index, documentId, document).routing(Routing("routing"))
+                   )
+              item <-
+                Executor.execute(ElasticRequest.getById(index, documentId).routing(Routing("routing"))).flatMap(_.item)
+            } yield assert(item.map(_.index))(isSome(equalTo(IndexName.unwrap(index)))) &&
+              assert(item.map(_.id))(isSome(equalTo(documentId))) &&
+              assert(item.flatMap(_.version))(isSome(isGreaterThanEqualTo(1L))) &&
+              assert(item.flatMap(_.seqNo))(isSome(isGreaterThanEqualTo(0L))) &&
+              assert(item.flatMap(_.primaryTerm))(isSome(isGreaterThanEqualTo(1L))) &&
+              assert(item.flatMap(_.routing))(isSome(equalTo(Routing("routing"))))
+          }
+        },
         test("return None for missing document") {
           checkOnce(genDocumentId) { documentId =>
             assertZIO(Executor.execute(ElasticRequest.getById(index, documentId)).documentAs[TestDocument])(isNone)
@@ -3092,7 +3108,38 @@ object HttpExecutorSpec extends IntegrationSpec {
                   items.map(_.innerHitAs[TestSubDocument]("subDocumentList")).collect { case Right(value) => value }
               } yield assert(res)(
                 hasSameElements(List(firstDocument.subDocumentList, secondDocument.subDocumentList))
-              )
+              ) && assert(items.map(_.id))(hasSameElements(List(firstDocumentId, secondDocumentId))) &&
+                assert(items.map(_.index))(forall(equalTo(IndexName.unwrap(firstSearchIndex)))) &&
+                assert(items.map(_.score))(forall(isSome(anything))) &&
+                assert(
+                  items.flatMap(item => item.innerHit("subDocumentList").toList.flatten.map(_.id -> item.id))
+                )(forall(assertion("inner hit has the ID of its parent document") { case (child, parent) =>
+                  child == parent
+                }))
+          }
+        } @@ around(
+          Executor.execute(
+            ElasticRequest.createIndex(
+              firstSearchIndex,
+              """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
+            )
+          ),
+          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("search + aggregate with nested query with inner hits") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Executor.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              query   = nested(path = TestDocument.subDocumentList, query = matchAll).innerHits
+              result <- Executor.execute(
+                          ElasticRequest.search(firstSearchIndex, query, maxAggregation("max", TestDocument.intField))
+                        )
+              items <- result.items
+            } yield assert(items.map(_.innerHitAs[TestSubDocument]("subDocumentList").map(_.toList)))(
+              equalTo(Chunk[Either[DecodingException, List[TestSubDocument]]](Right(document.subDocumentList)))
+            )
           }
         } @@ around(
           Executor.execute(
@@ -3103,6 +3150,56 @@ object HttpExecutorSpec extends IntegrationSpec {
           ),
           Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
+      ) @@ shrinks(0),
+      suite("search with versioning")(
+        test("return version, sequence number and primary term when requested") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Executor.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              withVersioning <-
+                Executor.execute(ElasticRequest.search(firstSearchIndex, matchAll).seqNoPrimaryTerm(true).version(true))
+              withItems    <- withVersioning.items
+              withoutItems <- Executor.execute(ElasticRequest.search(firstSearchIndex, matchAll)).flatMap(_.items)
+            } yield assert(withItems.map(item => (item.version, item.seqNo, item.primaryTerm)))(
+              forall(assertion("all present") { case (v, s, p) => v.isDefined && s.isDefined && p.isDefined })
+            ) && assert(withItems)(isNonEmpty) &&
+              assert(withoutItems.map(item => (item.version, item.seqNo, item.primaryTerm)))(
+                forall(equalTo((None, None, None)))
+              )
+          }
+        },
+        test("return version, sequence number and primary term in multi search when requested") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Executor.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              res <- Executor.execute(
+                       ElasticRequest.multiSearch(
+                         ElasticRequest.search(firstSearchIndex, matchAll).seqNoPrimaryTerm(true).version(true),
+                         ElasticRequest.search(firstSearchIndex, matchAll)
+                       )
+                     )
+              results      <- res.results
+              withItems    <- results(0).items
+              withoutItems <- results(1).items
+            } yield assert(
+              withItems.map(item => (item.id, item.version.isDefined, item.seqNo.isDefined, item.primaryTerm.isDefined))
+            )(
+              equalTo(Chunk((documentId, true, true, true)))
+            ) &&
+              assert(withoutItems.map(item => (item.id, item.version, item.seqNo, item.primaryTerm)))(
+                equalTo(Chunk((documentId, Option.empty[Long], Option.empty[Long], Option.empty[Long])))
+              )
+          }
+        }
+      ) @@ around(
+        Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
+        Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
       ) @@ shrinks(0),
       suite("search with highlights")(
         test("highlight") {

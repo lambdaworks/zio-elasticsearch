@@ -57,9 +57,6 @@ private[elasticsearch] final case class SearchWithAggregationsResponse(
       )
       .toEitherWith(_.mkString(", "))
 
-  lazy val resultsWithHighlightsAndSort: Chunk[DocumentWithHighlightsAndSort] =
-    hits.hits.map(h => DocumentWithHighlightsAndSort(h.source, h.highlight, h.sort))
-
   lazy val lastSortField: Option[Json] = hits.hits.lastOption.flatMap(_.sort)
 
   lazy val aggs: Either[String, Map[String, AggregationResult]] =
@@ -73,9 +70,3 @@ private[elasticsearch] object SearchWithAggregationsResponse {
   implicit val decoder: JsonDecoder[SearchWithAggregationsResponse] =
     DeriveJsonDecoder.gen[SearchWithAggregationsResponse]
 }
-
-private[elasticsearch] case class DocumentWithHighlightsAndSort(
-  source: Json,
-  highlight: Option[Json],
-  sort: Option[Json]
-)

@@ -957,7 +957,8 @@ object ElasticRequest {
       with HasSearchAfter[SearchRequest]
       with HasSize[SearchRequest]
       with HasSort[SearchRequest]
-      with HasSourceFiltering[SearchRequest] {
+      with HasSourceFiltering[SearchRequest]
+      with HasVersioning[SearchRequest] {
 
     /**
      * Adds an [[zio.elasticsearch.aggregation.ElasticAggregation]] to the
@@ -995,6 +996,7 @@ object ElasticRequest {
       with HasSize[SearchAndAggregateRequest]
       with HasSort[SearchAndAggregateRequest]
       with HasSourceFiltering[SearchAndAggregateRequest]
+      with HasVersioning[SearchAndAggregateRequest]
 
   private[elasticsearch] final case class SearchAndAggregate(aggregation: ElasticAggregation, params: SearchParams)
       extends SearchAndAggregateRequest
@@ -1021,7 +1023,9 @@ object ElasticRequest {
     highlights: Option[Highlights] = None,
     routing: Option[Routing] = None,
     searchAfter: Option[Json] = None,
-    size: Option[Int] = None
+    seqNoPrimaryTerm: Option[Boolean] = None,
+    size: Option[Int] = None,
+    version: Option[Boolean] = None
   ) {
 
     private[elasticsearch] def toJson: Json = {
@@ -1045,6 +1049,8 @@ object ElasticRequest {
           highlights.map(h => "highlight" -> h.toJson(None)),
           if (sortBy.nonEmpty) Some("sort" -> Arr(sortBy.map(_.toJson))) else None,
           searchAfter.map(sa => "search_after" -> sa),
+          seqNoPrimaryTerm.map(value => "seq_no_primary_term" -> value.toJson),
+          version.map(value => "version" -> value.toJson),
           sourceJson
         ).flatten
       )
@@ -1080,8 +1086,14 @@ object ElasticRequest {
     final def searchAfter(value: Json): R =
       withParams(_.copy(searchAfter = Some(value)))
 
+    final def seqNoPrimaryTerm(value: Boolean): R =
+      withParams(_.copy(seqNoPrimaryTerm = Some(value)))
+
     final def size(value: Int): R =
       withParams(_.copy(size = Some(value)))
+
+    final def version(value: Boolean): R =
+      withParams(_.copy(version = Some(value)))
 
     private[elasticsearch] final def withExcluded(fields: Chunk[String]): R =
       withParams(p => p.copy(excluded = p.excluded ++ fields))
