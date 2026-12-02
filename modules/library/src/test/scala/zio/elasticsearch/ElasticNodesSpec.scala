@@ -23,7 +23,7 @@ import sttp.client4.{GenericRequest, Response}
 import zio.elasticsearch.executor.HttpExecutor
 import zio.test.Assertion._
 import zio.test.{Spec, TestClock, TestEnvironment, ZIOSpecDefault, assert, assertZIO}
-import zio.{Ref, Task, TaskLayer, ZIO, ZLayer}
+import zio.{Ref, Task, TaskLayer, UIO, ZIO, ZLayer, durationInt}
 
 import java.net.http.{HttpConnectTimeoutException, HttpTimeoutException}
 import java.net.{ProtocolException, URISyntaxException}
@@ -67,6 +67,21 @@ object ElasticNodesSpec extends ZIOSpecDefault {
                       afterTimeout <- attempts.get
                     } yield (before, afterFirst, after, afterTimeout)).provideLayer(layer)
         } yield assert(result)(equalTo((List(2L, 2L, 2L, 2L), 1, List(2L, 2L), 2)))
+      },
+      test("try the node with the earliest recovery deadline first when both nodes are down") {
+        val config = ElasticConfig.nodes(Down, Unreachable)
+        val layer  = executor(config, beforeDownFailure = TestClock.adjust(1.second))
+
+        val result = for {
+          _ <- counts(1).exit
+          _ <- TestClock.adjust(HttpExecutor.NodeDownTimeout.plusSeconds(1))
+          // Round robin now tries Unreachable before Down, whose failure advances the clock.
+          _    <- counts(1).exit
+          last <- counts(1).exit
+        } yield last
+
+        // Down refuses the connection and is tried last, so its ConnectException is the final failure.
+        assertZIO(result.provideLayer(layer))(fails(isSubtype[ConnectException](anything)))
       },
       test("fail with every connection error if no node can be connected to") {
         assertZIO(counts(1).provideLayer(executor(ElasticConfig.nodes(Unreachable, Down))).exit)(
@@ -126,7 +141,11 @@ object ElasticNodesSpec extends ZIOSpecDefault {
    * `unreachable` times out, node `broken` fails while reading the response, node `malformed` returns a malformed
    * response and reading the response of node `slow` times out.
    */
-  private def executor(config: ElasticConfig, downAttempts: Option[Ref[Int]] = None): TaskLayer[Elasticsearch] = {
+  private def executor(
+    config: ElasticConfig,
+    downAttempts: Option[Ref[Int]] = None,
+    beforeDownFailure: UIO[Unit] = ZIO.unit
+  ): TaskLayer[Elasticsearch] = {
     def host(name: String)(r: GenericRequest[_, _]): Boolean = r.uri.host.contains(name)
 
     def countResponse(count: Long): Response[sttp.client4.testing.StubBody] =
@@ -142,7 +161,7 @@ object ElasticNodesSpec extends ZIOSpecDefault {
         .thenRespond(countResponse(3))
         .whenRequestMatches(host("down"))
         .thenRespondF((r: GenericRequest[_, _]) =>
-          ZIO.foreachDiscard(downAttempts)(_.update(_ + 1)) *>
+          beforeDownFailure *> ZIO.foreachDiscard(downAttempts)(_.update(_ + 1)) *>
             ZIO.fail(new ConnectException(r, new java.net.ConnectException("Connection refused"))): Task[
             Response[sttp.client4.testing.StubBody]
           ]
