@@ -24,6 +24,37 @@ We welcome contributions from anybody wishing to participate. All code or docume
 
 6. Anyone can comment on a Pull Request, and you are expected to answer questions or to incorporate feedback.
 
+## Versioning
+
+Until 1.0.0, a release that breaks binary compatibility (e.g. changes a type such as `Int` to `Long`, or removes a public method) bumps the minor version (0.6.x to 0.7.0), and a patch release (0.7.0 to 0.7.1) stays binary compatible with the previous release of the same minor version.
+
+Binary compatibility is checked with [MiMa](https://github.com/lightbend-labs/mima) in CI:
+
+```shell
+sbt +library/mimaReportBinaryIssues
+```
+
+MiMa compares the library against the latest release tag before the current commit when the tag belongs to the minor series set by `mimaSeries` in `build.sbt`. Bump `mimaSeries` when starting work on a minor release with breaking changes. The first release tag in that series automatically enables the check for subsequent changes.
+
+The published POM declares the same policy with `versionScheme := Some("early-semver")`, so sbt and Coursier can warn downstream projects about incompatible versions.
+
+MiMa also checks `private[elasticsearch]` members, because they are public in bytecode, so an internal change that users can't see (e.g. a new package-private abstract method on a sealed trait such as `ElasticQuery`) can fail the check. If you are sure a reported problem doesn't affect users, exclude it in `mimaBinaryIssueFilters` of the `library` project, with a comment saying why it's safe.
+
+Add these imports at the top of `build.sbt`:
+
+```scala
+import com.typesafe.tools.mima.core.{ProblemFilters, ReversedMissingMethodProblem}
+```
+
+Then add the filter to the library settings. This example uses a hypothetical new method:
+
+```scala
+mimaBinaryIssueFilters ++= List(
+  // newInternalMethod is package-private and ElasticQuery is sealed.
+  ProblemFilters.exclude[ReversedMissingMethodProblem]("zio.elasticsearch.query.ElasticQuery.newInternalMethod")
+)
+```
+
 ## General Guidelines
 
 - We recommend for the work to be accompanied by unit tests.
