@@ -44,9 +44,13 @@ final case class Script private[elasticsearch] (
           Some("params" -> Obj(Chunk.fromIterable(params).map { case (key, value) =>
             value match {
               case value: BigDecimal => key -> value.toJson
+              case value: BigInt     => key -> value.toJson
+              case value: Byte       => key -> value.toJson
               case value: Double     => key -> value.toJson
+              case value: Float      => key -> value.toJson
               case value: Int        => key -> value.toJson
               case value: Long       => key -> value.toJson
+              case value: Short      => key -> value.toJson
               case _                 => key -> value.toString.toJson
             }
           }))

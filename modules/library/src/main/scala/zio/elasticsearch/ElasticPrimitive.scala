@@ -32,8 +32,20 @@ object ElasticPrimitive {
     def toJson(value: BigDecimal): Json = Num(value)
   }
 
+  /**
+   * Elasticsearch numeric fields hold at most a `long` (or an `unsigned_long`, up to 2^64 - 1), so Elasticsearch
+   * rejects a `BigInt` outside of that range.
+   */
+  implicit object ElasticBigInt extends ElasticPrimitive[BigInt] {
+    def toJson(value: BigInt): Json = Num(value)
+  }
+
   implicit object ElasticBool extends ElasticPrimitive[Boolean] {
     def toJson(value: Boolean): Json = Json.Bool(value)
+  }
+
+  implicit object ElasticByte extends ElasticPrimitive[Byte] {
+    def toJson(value: Byte): Json = Num(value)
   }
 
   implicit object ElasticDouble extends ElasticPrimitive[Double] {
@@ -66,6 +78,10 @@ object ElasticPrimitive {
 
   implicit object ElasticOffsetDateTime extends ElasticPrimitive[OffsetDateTime] {
     def toJson(value: OffsetDateTime): Json = Str(DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(value))
+  }
+
+  implicit object ElasticShort extends ElasticPrimitive[Short] {
+    def toJson(value: Short): Json = Num(value)
   }
 
   implicit object ElasticString extends ElasticPrimitive[String] {

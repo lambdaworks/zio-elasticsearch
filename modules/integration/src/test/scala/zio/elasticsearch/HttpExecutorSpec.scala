@@ -23,7 +23,7 @@ import zio.elasticsearch.ElasticQuery.{contains => _, _}
 import zio.elasticsearch.ElasticSort.sortBy
 import zio.elasticsearch.aggregation.{AggregationOrder, IpRangeBound, RangeBound}
 import zio.elasticsearch.data.GeoPoint
-import zio.elasticsearch.domain.{PartialTestDocument, TestDocument, TestSubDocument}
+import zio.elasticsearch.domain.{NumericDocument, PartialTestDocument, TestDocument, TestSubDocument}
 import zio.elasticsearch.executor.Executor
 import zio.elasticsearch.query.DistanceUnit.Kilometers
 import zio.elasticsearch.query.FunctionScoreFunction.randomScoreFunction
@@ -1398,6 +1398,36 @@ object HttpExecutorSpec extends IntegrationSpec {
           Executor.execute(ElasticRequest.deleteIndex(secondCountIndex)).orDie
         )
       ) @@ shrinks(0),
+      suite("primitive types")(
+        test("range queries with Short and BigInt values on short and unsigned_long fields") {
+          val docs = Chunk(
+            NumericDocument(shortField = 1, bigField = BigInt(5)),
+            NumericDocument(shortField = 10, bigField = BigInt("18446744073709551615"))
+          )
+
+          for {
+            _ <- ZIO.foreachDiscard(docs.zipWithIndex) { case (doc, i) =>
+                   Executor.execute(ElasticRequest.upsert(primitivesIndex, DocumentId(s"doc-$i"), doc).refreshTrue)
+                 }
+            shortCount <-
+              Executor.execute(ElasticRequest.count(primitivesIndex, range(NumericDocument.shortField).gte(5.toShort)))
+            bigCount <- Executor.execute(
+                          ElasticRequest.count(
+                            primitivesIndex,
+                            range(NumericDocument.bigField).gt(BigInt("9223372036854775807"))
+                          )
+                        )
+          } yield assert(shortCount)(equalTo(1L)) && assert(bigCount)(equalTo(1L))
+        } @@ around(
+          Executor.execute(
+            ElasticRequest.createIndex(
+              primitivesIndex,
+              """{ "mappings": { "properties": { "shortField": { "type": "short" }, "bigField": { "type": "unsigned_long" } } } }"""
+            )
+          ),
+          Executor.execute(ElasticRequest.deleteIndex(primitivesIndex)).orDie
+        )
+      ),
       suite("creating document")(
         test("create document") {
           checkOnce(genTestDocument) { document =>
