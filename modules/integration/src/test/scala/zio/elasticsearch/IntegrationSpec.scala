@@ -130,6 +130,13 @@ trait IntegrationSpec extends ZIOSpecDefault {
   def checkOnce: CheckN = checkN(1)
 
   /**
+   * Removes the vectors of the documents, since Elasticsearch 9 excludes `dense_vector` values from `_source` by
+   * default.
+   */
+  def withoutVectors(documents: Chunk[TestDocument]): Chunk[TestDocument] =
+    documents.map(_.copy(vectorField = Nil))
+
+  /**
    * Returns the number of search contexts (scroll contexts and point in times) currently open in the cluster.
    */
   def openSearchContexts: Task[Long] =

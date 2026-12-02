@@ -167,6 +167,17 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
 
         assertZIO(executorCreateDocumentId)(equalTo(Created))
       },
+      test("create with ID and wait for refresh") {
+        val executorCreateDocumentId =
+          Elasticsearch.execute(
+            ElasticRequest
+              .create[TestDocument](index = index, id = DocumentId("V4x8q4UB3agN0z75fv5r"), doc = doc)
+              .routing(Routing("routing"))
+              .refreshWaitFor
+          )
+
+        assertZIO(executorCreateDocumentId)(equalTo(Created))
+      },
       test("createIndex") {
         val executorCreateIndex = Elasticsearch.execute(ElasticRequest.createIndex(index = index))
 

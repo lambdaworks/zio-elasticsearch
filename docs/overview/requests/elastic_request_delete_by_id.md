@@ -15,12 +15,15 @@ import zio.elasticsearch._
 val request: DeleteByIdRequest = deleteById(index = IndexName("index"), id = DocumentId("111"))
 ```
 
-If you want to change the `refresh`, you can use `refresh`, `refreshFalse` or `refreshTrue` method:
+If you want to change the `refresh`, you can use `refresh`, `refreshFalse`, `refreshTrue` or `refreshWaitFor` method:
 ```scala
 val requestWithRefresh: DeleteByIdRequest = deleteById(index = IndexName("index"), id = DocumentId("111")).refresh(true)
 val requestWithRefreshFalse: DeleteByIdRequest = deleteById(index = IndexName("index"), id = DocumentId("111")).refreshFalse
 val requestWithRefreshTrue: DeleteByIdRequest = deleteById(index = IndexName("index"), id = DocumentId("111")).refreshTrue
+val requestWithRefreshWaitFor: DeleteByIdRequest = deleteById(index = IndexName("index"), id = DocumentId("111")).refreshWaitFor
 ```
+
+`refreshWaitFor` makes the request wait until its changes are visible to search, without forcing a refresh (`refresh=wait_for`). You can also pass a `RefreshPolicy` (`True`, `False` or `WaitFor`, from `zio.elasticsearch.request`) to `refresh`.
 
 If you want to change the `routing`, you can use the `routing` method:
 ```scala
