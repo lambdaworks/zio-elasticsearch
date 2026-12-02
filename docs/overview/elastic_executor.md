@@ -53,7 +53,7 @@ result.provide(
 `ElasticConfig` also configures how the executor connects to Elasticsearch:
  - `credentials` authenticates requests with a username and a password (`ElasticCredentials("username", "password")`), an API key (`ElasticCredentials.ApiKey(encoded)`, or `ElasticCredentials.ApiKey(id, apiKey)`), or a bearer token (`ElasticCredentials.BearerToken(token)`),
  - `pathPrefix` sends requests under a path, e.g. when Elasticsearch runs behind a reverse proxy at `https://host/es` (give the path unencoded, it is percent-encoded for you),
- - `requestTimeout` fails a request if its response does not arrive in time. It must be positive. Without it, the sttp backend's default read timeout of one minute applies, so set a longer timeout for long-running requests such as large delete or update by query requests, or `Duration.Infinity` to disable it.
+ - `requestTimeout` limits the response wait for each node attempt. If a connection timeout triggers failover, the next attempt gets its own timeout. It must be positive. Without it, the sttp backend's default read timeout of one minute applies, so set a longer timeout for long-running requests such as large delete or update by query requests, or `Duration.Infinity` to disable it.
 
 ```scala
 import zio._
@@ -68,6 +68,29 @@ val config: ElasticConfig =
 ```
 
 Credentials are never written to the logs, and their `toString` masks the secret.
+
+If your cluster has several nodes, you can list them with `ElasticConfig.nodes`:
+
+```scala
+import zio.elasticsearch.{ElasticConfig, ElasticNode}
+import zio.elasticsearch.executor.ElasticCredentials
+
+val clusterConfig: ElasticConfig =
+  ElasticConfig
+    .nodes(
+      ElasticNode(host = "node1", port = 9200, useSSL = true),
+      ElasticNode(host = "node2", port = 9200, useSSL = true),
+      ElasticNode(host = "node3", port = 9200, useSSL = true)
+    )
+    .credentials(ElasticCredentials("username", "password"))
+```
+
+Requests are spread over the nodes in round-robin order, and the credentials, `pathPrefix` and `requestTimeout` apply to every node.
+If a node cannot be connected to (the connection is refused or times out), the request is sent to the next node, until every node has been tried once.
+For the next 30 seconds, that node is tried only if the other nodes cannot be connected to either, so requests do not keep waiting for an unreachable node. When every node is marked down, the executor tries the one with the earliest recovery deadline first.
+If no node can be connected to, the request fails with the last connection error, and the earlier ones are attached as suppressed exceptions.
+Only failures to connect are retried, because the request did not reach Elasticsearch, so a request is never executed twice.
+A request that fails after the connection was made, for example because of a read timeout or a malformed response, is not sent to another node.
 
 ## Handling errors
 
