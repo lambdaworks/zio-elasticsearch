@@ -12,7 +12,7 @@ import zio.elasticsearch.highlights.{HighlightField, Highlights}
 import zio.elasticsearch.query.sort.Missing.First
 import zio.elasticsearch.query.sort.SortByFieldOptions
 import zio.elasticsearch.request.UpdateConflicts.Abort
-import zio.elasticsearch.request.{Document, Executable}
+import zio.elasticsearch.request.{Document, Executable, RefreshPolicy}
 import zio.elasticsearch.script.Script
 import zio.elasticsearch.utils.RichString
 import zio.json.ast.Json.{Arr, Bool, Obj, Str}
@@ -73,7 +73,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                   )
                 ),
                 index = None,
-                refresh = Some(true),
+                refresh = Some(RefreshPolicy.True),
                 routing = None
               )
             )
@@ -109,7 +109,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                   )
                 ),
                 index = None,
-                refresh = Some(true),
+                refresh = Some(RefreshPolicy.True),
                 routing = Some(RoutingValue)
               )
             )
@@ -211,7 +211,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                   )
                 ),
                 index = Some(Index),
-                refresh = Some(true),
+                refresh = Some(RefreshPolicy.True),
                 routing = None
               )
             )
@@ -249,7 +249,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                   )
                 ),
                 index = Some(Index),
-                refresh = Some(true),
+                refresh = Some(RefreshPolicy.True),
                 routing = Some(RoutingValue)
               )
             )
@@ -258,7 +258,12 @@ object ElasticRequestSpec extends ZIOSpecDefault {
             equalTo(
               Bulk(
                 requests = Chunk(
-                  Create(index = None, document = Document.from(Doc1), refresh = Some(false), routing = None),
+                  Create(
+                    index = None,
+                    document = Document.from(Doc1),
+                    refresh = Some(RefreshPolicy.False),
+                    routing = None
+                  ),
                   CreateOrUpdate(
                     index = None,
                     id = DocId,
@@ -268,7 +273,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                   )
                 ),
                 index = Some(Index),
-                refresh = Some(true),
+                refresh = Some(RefreshPolicy.True),
                 routing = None
               )
             )
@@ -292,6 +297,84 @@ object ElasticRequestSpec extends ZIOSpecDefault {
               )
             )
           )
+        },
+        test("refresh policy") {
+          val waitFor  = Some(RefreshPolicy.WaitFor)
+          val document = Document.from(Doc1)
+
+          assert(create(index = Index, doc = Doc1).refreshWaitFor)(
+            equalTo(Create[Executable](index = Some(Index), document = document, refresh = waitFor, routing = None))
+          ) &&
+          assert(create(index = Index, id = DocId, doc = Doc1).refresh(RefreshPolicy.WaitFor))(
+            equalTo(
+              CreateWithId[Executable](
+                index = Some(Index),
+                id = DocId,
+                document = document,
+                refresh = waitFor,
+                routing = None
+              )
+            )
+          ) &&
+          assert(upsert(index = Index, id = DocId, doc = Doc1).refreshWaitFor)(
+            equalTo(
+              CreateOrUpdate[Executable](
+                index = Some(Index),
+                id = DocId,
+                document = document,
+                refresh = waitFor,
+                routing = None
+              )
+            )
+          ) &&
+          assert(deleteById(index = Index, id = DocId).refreshWaitFor)(
+            equalTo(DeleteById[Executable](index = Some(Index), id = DocId, refresh = waitFor, routing = None))
+          ) &&
+          assert(updateByScript(index = Index, id = DocId, script = Script1).refreshWaitFor)(
+            equalTo(
+              Update[Executable](
+                index = Some(Index),
+                id = DocId,
+                doc = None,
+                refresh = waitFor,
+                routing = None,
+                script = Some(Script1),
+                upsert = None
+              )
+            )
+          ) &&
+          assert(bulk(create(index = Index, doc = Doc1)).refreshWaitFor)(
+            equalTo(
+              Bulk(
+                requests =
+                  Chunk(Create[Executable](index = Some(Index), document = document, refresh = None, routing = None)),
+                index = None,
+                refresh = waitFor,
+                routing = None
+              )
+            )
+          ) &&
+          assert(create(index = Index, doc = Doc1).refreshTrue)(
+            equalTo(
+              Create[Executable](
+                index = Some(Index),
+                document = document,
+                refresh = Some(RefreshPolicy.True),
+                routing = None
+              )
+            )
+          ) &&
+          assert(create(index = Index, doc = Doc1).refresh(false))(
+            equalTo(
+              Create[Executable](
+                index = Some(Index),
+                document = document,
+                refresh = Some(RefreshPolicy.False),
+                routing = None
+              )
+            )
+          ) &&
+          assert(RefreshPolicy.WaitFor.toString)(equalTo("wait_for"))
         },
         test("count") {
           val countRequest              = count(Index)
@@ -360,7 +443,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
               Create[Executable](
                 index = Some(Index),
                 document = Document.from(Doc1),
-                refresh = Some(true),
+                refresh = Some(RefreshPolicy.True),
                 routing = None
               )
             )
@@ -378,7 +461,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
               Create[Executable](
                 index = Some(Index),
                 document = Document.from(Doc1),
-                refresh = Some(true),
+                refresh = Some(RefreshPolicy.True),
                 routing = Some(RoutingValue)
               )
             )
@@ -407,7 +490,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                 index = Some(Index),
                 id = DocId,
                 document = Document.from(Doc1),
-                refresh = Some(true),
+                refresh = Some(RefreshPolicy.True),
                 routing = None
               )
             )
@@ -427,7 +510,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                 index = Some(Index),
                 id = DocId,
                 document = Document.from(Doc1),
-                refresh = Some(true),
+                refresh = Some(RefreshPolicy.True),
                 routing = Some(RoutingValue)
               )
             )
@@ -449,7 +532,14 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           assert(deleteByIdRequest)(
             equalTo(DeleteById[Executable](index = Some(Index), id = DocId, refresh = None, routing = None))
           ) && assert(deleteByIdRequestWithRefresh)(
-            equalTo(DeleteById[Executable](index = Some(Index), id = DocId, refresh = Some(true), routing = None))
+            equalTo(
+              DeleteById[Executable](
+                index = Some(Index),
+                id = DocId,
+                refresh = Some(RefreshPolicy.True),
+                routing = None
+              )
+            )
           ) && assert(deleteByIdRequestWithRouting)(
             equalTo(
               DeleteById[Executable](index = Some(Index), id = DocId, refresh = None, routing = Some(RoutingValue))
@@ -459,7 +549,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
               DeleteById[Executable](
                 index = Some(Index),
                 id = DocId,
-                refresh = Some(true),
+                refresh = Some(RefreshPolicy.True),
                 routing = Some(RoutingValue)
               )
             )
@@ -1029,7 +1119,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                 index = Some(Index),
                 id = DocId,
                 doc = Some(Document.from(Doc1)),
-                refresh = Some(true),
+                refresh = Some(RefreshPolicy.True),
                 routing = None,
                 script = None,
                 upsert = None
@@ -1065,7 +1155,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                 index = Some(Index),
                 id = DocId,
                 doc = Some(Document.from(Doc1)),
-                refresh = Some(true),
+                refresh = Some(RefreshPolicy.True),
                 routing = Some(RoutingValue),
                 script = None,
                 upsert = Some(Document.from(Doc2))
@@ -1235,7 +1325,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                 index = Some(Index),
                 id = DocId,
                 doc = None,
-                refresh = Some(true),
+                refresh = Some(RefreshPolicy.True),
                 routing = None,
                 script = Some(Script1),
                 upsert = None
@@ -1271,7 +1361,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                 index = Some(Index),
                 id = DocId,
                 doc = None,
-                refresh = Some(true),
+                refresh = Some(RefreshPolicy.True),
                 routing = Some(RoutingValue),
                 script = Some(Script1),
                 upsert = Some(Document.from(Doc2))
@@ -1302,7 +1392,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                 index = Some(Index),
                 id = DocId,
                 document = Document.from(Doc1),
-                refresh = Some(true),
+                refresh = Some(RefreshPolicy.True),
                 routing = None
               )
             )
@@ -1322,7 +1412,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                 index = Some(Index),
                 id = DocId,
                 document = Document.from(Doc1),
-                refresh = Some(true),
+                refresh = Some(RefreshPolicy.True),
                 routing = Some(RoutingValue)
               )
             )

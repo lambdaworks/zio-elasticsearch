@@ -62,12 +62,15 @@ import zio.elasticsearch._
 val request: CreateOrUpdateRequest = upsert(index = IndexName("index"), id = DocumentId("documentId"), doc = user)
 ```
 
-If you want to change the `refresh`, you can use `refresh`, `refreshFalse` or `refreshTrue` method on any of previously mentioned requests:
+If you want to change the `refresh`, you can use `refresh`, `refreshFalse`, `refreshTrue` or `refreshWaitFor` method on any of previously mentioned requests:
 ```scala
 val requestWithRefresh: CreateRequest = create(index = IndexName("index"), doc = user).refresh(true)
 val requestWithRefreshFalse: CreateWithIdRequest = create(index = IndexName("index"), id = DocumentId("documentId"), doc = user).refreshFalse
 val requestWithRefreshTrue: CreateOrUpdateRequest = upsert(index = IndexName("index"), id = DocumentId("documentId"), doc = user).refreshTrue
+val requestWithRefreshWaitFor: CreateRequest = create(index = IndexName("index"), doc = user).refreshWaitFor
 ```
+
+`refreshWaitFor` makes the request wait until its changes are visible to search, without forcing a refresh (`refresh=wait_for`). You can also pass a `RefreshPolicy` (`True`, `False` or `WaitFor`, from `zio.elasticsearch.request`) to `refresh`.
 
 If you want to change the `routing`, you can use the `routing` method on any of previously mentioned requests:
 ```scala

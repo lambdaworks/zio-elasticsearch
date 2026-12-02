@@ -53,6 +53,9 @@ jobs:
           - java: '21'
             scala: '2.13.18'
             elasticsearch: '7.x'
+          - java: '21'
+            scala: '2.13.18'
+            elasticsearch: '9.x'
     steps:
       - name: Checkout current branch
         uses: actions/checkout@v7.0.1

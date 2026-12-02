@@ -252,6 +252,12 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
     response = ResponseStub.exact("Created", StatusCode.Created)
   )
 
+  private val createRequestWithGivenIdAndWaitForRefreshStub: StubMapping = StubMapping(
+    request = r =>
+      r.method == Method.POST && r.uri.toString == s"$url/repositories/_create/V4x8q4UB3agN0z75fv5r?refresh=wait_for&routing=routing",
+    response = ResponseStub.exact("Created", StatusCode.Created)
+  )
+
   private val deleteByIdRequestStub: StubMapping = StubMapping(
     request = r =>
       r.method == Method.DELETE && r.uri.toString == s"$url/repositories/_doc/V4x8q4UB3agN0z75fv5r?refresh=true&routing=routing",
@@ -783,6 +789,7 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
     createIndexRequestWithoutMappingStub,
     createOrUpdateRequestStub,
     createRequestWithGivenIdStub,
+    createRequestWithGivenIdAndWaitForRefreshStub,
     deleteByIdRequestStub,
     deleteByQueryRequestStub,
     deleteByQueryProceedOnConflictsRequestStub,

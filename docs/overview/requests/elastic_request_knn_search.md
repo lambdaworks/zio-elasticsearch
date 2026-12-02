@@ -7,6 +7,8 @@ The `kNN Search` request performs a k-nearest neighbor (kNN) search: given a que
 
 This request uses the `knn` option of the `_search` API, which requires Elasticsearch 8.4 or newer. It is not available in Elasticsearch 7. The request returns the `k` nearest documents.
 
+Since Elasticsearch 9.2, `dense_vector` values of newly created indices are not included in the `_source` of the returned documents by default, so the decoded documents do not contain them unless the index sets `index.mapping.exclude_source_vectors` to `false`. Indices created on an earlier version, including indices created on Elasticsearch 8 and upgraded, keep their vectors in `_source`.
+
 In order to use the `kNN Search` request, the searched field must be mapped as a `dense_vector` field with indexing enabled, for example:
 ```scala
 import zio.elasticsearch.ElasticRequest.{createIndex, CreateIndexRequest}

@@ -584,17 +584,17 @@ object ElasticRequest {
 
   sealed trait BulkRequest
       extends ElasticRequest[BulkResponse, Executable]
-      with HasRefresh[BulkRequest]
+      with HasRefreshPolicy[BulkRequest]
       with HasRouting[BulkRequest]
 
   private[elasticsearch] final case class Bulk(
     requests: Chunk[BulkableRequest[_, _]],
     index: Option[IndexName],
-    refresh: Option[Boolean],
+    refresh: Option[RefreshPolicy],
     routing: Option[Routing]
   ) extends BulkRequest { self =>
 
-    def refresh(value: Boolean): BulkRequest =
+    def refresh(value: RefreshPolicy): BulkRequest =
       self.copy(refresh = Some(value))
 
     def routing(value: Routing): BulkRequest =
@@ -671,19 +671,19 @@ object ElasticRequest {
 
   sealed trait CreateRequest[X <: IsExecutable]
       extends BulkableRequest[DocumentId, X]
-      with HasRefresh[CreateRequest[X]]
+      with HasRefreshPolicy[CreateRequest[X]]
       with HasRouting[CreateRequest[X]]
 
   private[elasticsearch] final case class Create[X <: IsExecutable](
     index: Option[IndexName],
     document: Document,
-    refresh: Option[Boolean],
+    refresh: Option[RefreshPolicy],
     routing: Option[Routing]
   ) extends CreateRequest[X] { self =>
     def index(newIndex: IndexName)(implicit ev: X =:= NotExecutable): CreateRequest[Executable] =
       Create(Some(newIndex), document, refresh, routing)
 
-    def refresh(value: Boolean): CreateRequest[X] =
+    def refresh(value: RefreshPolicy): CreateRequest[X] =
       self.copy(refresh = Some(value))
 
     def routing(value: Routing): CreateRequest[X] =
@@ -705,14 +705,14 @@ object ElasticRequest {
 
   sealed trait CreateOrUpdateRequest[X <: IsExecutable]
       extends BulkableRequest[Unit, X]
-      with HasRefresh[CreateOrUpdateRequest[X]]
+      with HasRefreshPolicy[CreateOrUpdateRequest[X]]
       with HasRouting[CreateOrUpdateRequest[X]]
 
   private[elasticsearch] final case class CreateOrUpdate[X <: IsExecutable](
     index: Option[IndexName],
     id: DocumentId,
     document: Document,
-    refresh: Option[Boolean],
+    refresh: Option[RefreshPolicy],
     routing: Option[Routing]
   ) extends CreateOrUpdateRequest[X] { self =>
     def index(newIndex: IndexName)(implicit
@@ -720,7 +720,7 @@ object ElasticRequest {
     ): CreateOrUpdateRequest[Executable] =
       CreateOrUpdate(Some(newIndex), id, document, refresh, routing)
 
-    def refresh(value: Boolean): CreateOrUpdateRequest[X] =
+    def refresh(value: RefreshPolicy): CreateOrUpdateRequest[X] =
       self.copy(refresh = Some(value))
 
     def routing(value: Routing): CreateOrUpdateRequest[X] =
@@ -732,20 +732,20 @@ object ElasticRequest {
 
   sealed trait CreateWithIdRequest[X <: IsExecutable]
       extends BulkableRequest[CreationOutcome, X]
-      with HasRefresh[CreateWithIdRequest[X]]
+      with HasRefreshPolicy[CreateWithIdRequest[X]]
       with HasRouting[CreateWithIdRequest[X]]
 
   private[elasticsearch] final case class CreateWithId[X <: IsExecutable](
     index: Option[IndexName],
     id: DocumentId,
     document: Document,
-    refresh: Option[Boolean],
+    refresh: Option[RefreshPolicy],
     routing: Option[Routing]
   ) extends CreateWithIdRequest[X] { self =>
     def index(newIndex: IndexName)(implicit ev: X =:= NotExecutable): CreateWithIdRequest[Executable] =
       CreateWithId(Some(newIndex), id, document, refresh, routing)
 
-    def refresh(value: Boolean): CreateWithIdRequest[X] =
+    def refresh(value: RefreshPolicy): CreateWithIdRequest[X] =
       self.copy(refresh = Some(value))
 
     def routing(value: Routing): CreateWithIdRequest[X] =
@@ -757,13 +757,13 @@ object ElasticRequest {
 
   sealed trait DeleteByIdRequest[X <: IsExecutable]
       extends BulkableRequest[DeletionOutcome, X]
-      with HasRefresh[DeleteByIdRequest[X]]
+      with HasRefreshPolicy[DeleteByIdRequest[X]]
       with HasRouting[DeleteByIdRequest[X]]
 
   private[elasticsearch] final case class DeleteById[X <: IsExecutable](
     index: Option[IndexName],
     id: DocumentId,
-    refresh: Option[Boolean],
+    refresh: Option[RefreshPolicy],
     routing: Option[Routing]
   ) extends DeleteByIdRequest[X] { self =>
     def index(newIndex: IndexName)(implicit
@@ -771,7 +771,7 @@ object ElasticRequest {
     ): DeleteByIdRequest[Executable] =
       DeleteById(Some(newIndex), id, refresh, routing)
 
-    def refresh(value: Boolean): DeleteByIdRequest[X] =
+    def refresh(value: RefreshPolicy): DeleteByIdRequest[X] =
       self.copy(refresh = Some(value))
 
     def routing(value: Routing): DeleteByIdRequest[X] =
@@ -1144,7 +1144,7 @@ object ElasticRequest {
 
   sealed trait UpdateRequest[X <: IsExecutable]
       extends BulkableRequest[UpdateOutcome, X]
-      with HasRefresh[UpdateRequest[X]]
+      with HasRefreshPolicy[UpdateRequest[X]]
       with HasRouting[UpdateRequest[X]] {
 
     /**
@@ -1165,7 +1165,7 @@ object ElasticRequest {
     index: Option[IndexName],
     id: DocumentId,
     doc: Option[Document],
-    refresh: Option[Boolean],
+    refresh: Option[RefreshPolicy],
     routing: Option[Routing],
     script: Option[Script],
     upsert: Option[Document]
@@ -1176,7 +1176,7 @@ object ElasticRequest {
     def orCreate[A: Schema](doc: A): UpdateRequest[X] =
       self.copy(upsert = Some(Document.from(doc)))
 
-    def refresh(value: Boolean): UpdateRequest[X] =
+    def refresh(value: RefreshPolicy): UpdateRequest[X] =
       self.copy(refresh = Some(value))
 
     def routing(value: Routing): UpdateRequest[X] =

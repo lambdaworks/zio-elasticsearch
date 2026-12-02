@@ -1861,6 +1861,17 @@ object HttpExecutorSpec extends IntegrationSpec {
         )
       ),
       suite("creating document")(
+        test("create document with refresh wait_for") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <-
+                Elasticsearch.execute(ElasticRequest.create[TestDocument](index, documentId, document).refreshWaitFor)
+              res <- Elasticsearch
+                       .execute(ElasticRequest.search(index, ids(DocumentId.unwrap(documentId))))
+                       .documentAs[TestDocument]
+            } yield assert(res)(equalTo(Chunk(document)))
+          }
+        },
         test("create document") {
           checkOnce(genTestDocument) { document =>
             for {
@@ -2306,7 +2317,9 @@ object HttpExecutorSpec extends IntegrationSpec {
                 _                    <- Elasticsearch.execute(ElasticRequest.bulk(req1, req2, req3).refreshTrue)
                 query                 = ElasticQuery.kNN(TestDocument.vectorField, 2, 3, Chunk(-5.0, 9.0, -12.0))
                 res                  <- Elasticsearch.execute(ElasticRequest.knnSearch(firstSearchIndex, query)).documentAs[TestDocument]
-              } yield assert(res)(equalTo(Chunk(firstDocumentUpdated, thirdDocumentUpdated)))
+              } yield assert(withoutVectors(res))(
+                equalTo(withoutVectors(Chunk(firstDocumentUpdated, thirdDocumentUpdated)))
+              )
           }
         } @@ around(
           Elasticsearch.execute(
@@ -2334,7 +2347,9 @@ object HttpExecutorSpec extends IntegrationSpec {
                 res                  <- Elasticsearch
                          .execute(ElasticRequest.knnSearch(firstSearchIndex, query).filter(filter))
                          .documentAs[TestDocument]
-              } yield assert(res)(equalTo(Chunk(firstDocumentUpdated, secondDocumentUpdated)))
+              } yield assert(withoutVectors(res))(
+                equalTo(withoutVectors(Chunk(firstDocumentUpdated, secondDocumentUpdated)))
+              )
           }
         } @@ around(
           Elasticsearch.execute(
@@ -2359,7 +2374,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 _                    <- Elasticsearch.execute(ElasticRequest.bulk(req1, req2, req3).refreshTrue)
                 query                 = ElasticQuery.kNN(TestDocument.vectorField, 3, 3, Chunk(-5.0, 9.0, -12.0)).similarity(20.0)
                 res                  <- Elasticsearch.execute(ElasticRequest.knnSearch(firstSearchIndex, query)).documentAs[TestDocument]
-              } yield assert(res)(equalTo(Chunk(firstDocumentUpdated)))
+              } yield assert(withoutVectors(res))(equalTo(withoutVectors(Chunk(firstDocumentUpdated))))
           }
         } @@ around(
           Elasticsearch.execute(
