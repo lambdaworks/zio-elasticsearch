@@ -20,7 +20,7 @@ import sttp.client4.GenericRequest
 import sttp.client4.httpclient.zio.HttpClientZioBackend
 import sttp.client4.testing.ResponseStub
 import sttp.model.{HeaderNames, StatusCode}
-import zio.elasticsearch.executor.{ElasticCredentials, Executor}
+import zio.elasticsearch.executor.ElasticCredentials
 import zio.test.Assertion._
 import zio.test.{Spec, TestEnvironment, ZIOSpecDefault, assert, assertZIO}
 import zio.{Duration, Task, TaskLayer, ZLayer, durationInt}
@@ -111,9 +111,9 @@ object ElasticConfigSpec extends ZIOSpecDefault {
    * Executes a refresh request against a backend that only responds successfully if the request matches.
    */
   private def refresh(config: ElasticConfig)(matches: GenericRequest[_, _] => Boolean): Task[Boolean] =
-    Executor.execute(ElasticRequest.refresh(IndexName("repositories"))).provideLayer(executor(config, matches))
+    Elasticsearch.execute(ElasticRequest.refresh(IndexName("repositories"))).provideLayer(executor(config, matches))
 
-  private def executor(config: ElasticConfig, matches: GenericRequest[_, _] => Boolean): TaskLayer[Executor] = {
+  private def executor(config: ElasticConfig, matches: GenericRequest[_, _] => Boolean): TaskLayer[Elasticsearch] = {
     val backend =
       HttpClientZioBackend.stub
         .whenRequestMatches(matches)
@@ -121,6 +121,6 @@ object ElasticConfigSpec extends ZIOSpecDefault {
         .whenAnyRequest
         .thenRespond(ResponseStub.adjust("{}", StatusCode.BadRequest))
 
-    (ZLayer.succeed(backend) ++ ZLayer.succeed(config)) >>> ElasticExecutor.live
+    (ZLayer.succeed(backend) ++ ZLayer.succeed(config)) >>> ElasticExecutor.live >>> Elasticsearch.layer
   }
 }

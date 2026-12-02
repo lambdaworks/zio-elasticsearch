@@ -23,7 +23,6 @@ import sttp.model.{Method, StatusCode}
 import zio.elasticsearch.ElasticHighlight.highlight
 import zio.elasticsearch.ElasticQuery.matchAll
 import zio.elasticsearch.ElasticSort.sortBy
-import zio.elasticsearch.executor.Executor
 import zio.elasticsearch.result.{ElasticException, Item}
 import zio.elasticsearch.utils._
 import zio.json.DecoderOps
@@ -302,7 +301,7 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
       ZIO.succeed(Chunk.fromArray(recorded.toArray(Array.empty[RecordedRequest])))
 
     def stream(request: ElasticRequest.SearchRequest, config: StreamConfig): ZStream[Any, Throwable, Item] =
-      Executor.stream(request, config).provideLayer(layer)
+      Elasticsearch.stream(request, config).provideLayer(layer)
 
     private def respond(request: GenericRequest[_, _]): Task[Response[StubBody]] = {
       val body = request.body match {
@@ -359,9 +358,9 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
       ).toString
     }
 
-    private val layer: TaskLayer[Executor] = {
+    private val layer: TaskLayer[Elasticsearch] = {
       val client: SttpClient = HttpClientZioBackend.stub.whenAnyRequest.thenRespondF(request => respond(request))
-      (ZLayer.succeed(client) ++ ZLayer.succeed(ElasticConfig.Default)) >>> ElasticExecutor.live
+      (ZLayer.succeed(client) ++ ZLayer.succeed(ElasticConfig.Default)) >>> ElasticExecutor.live >>> Elasticsearch.layer
     }
   }
 

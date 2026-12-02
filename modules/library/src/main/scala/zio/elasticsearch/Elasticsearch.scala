@@ -107,22 +107,5 @@ object Elasticsearch {
     ZStream.serviceWithStream[Elasticsearch](_.streamAs[A](request, config))
 
   lazy val layer: URLayer[Executor, Elasticsearch] =
-    ZLayer.fromFunction { (executor: Executor) =>
-      new Elasticsearch {
-        final def execute[A](request: ElasticRequest[A, Executable]): Task[A] =
-          executor.execute(request)
-
-        final def stream(request: SearchRequest): Stream[Throwable, Item] =
-          executor.stream(request)
-
-        final def stream(request: SearchRequest, config: StreamConfig): Stream[Throwable, Item] =
-          executor.stream(request, config)
-
-        final def streamAs[A: Schema](request: SearchRequest): Stream[Throwable, A] =
-          executor.streamAs[A](request)
-
-        final def streamAs[A: Schema](request: SearchRequest, config: StreamConfig): Stream[Throwable, A] =
-          executor.streamAs[A](request, config)
-      }
-    }
+    ZLayer.fromFunction((executor: Executor) => executor.elasticsearch)
 }

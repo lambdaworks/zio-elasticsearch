@@ -428,19 +428,40 @@ object ElasticRequestSpec extends ZIOSpecDefault {
         },
         test("deleteByQuery") {
           val deleteByQueryRequest              = deleteByQuery(index = Index, query = Query)
+          val deleteByQueryRequestWithConflicts = deleteByQuery(index = Index, query = Query).conflicts(Abort)
           val deleteByQueryRequestWithRefresh   = deleteByQuery(index = Index, query = Query).refreshTrue
           val deleteByQueryRequestWithRouting   = deleteByQuery(index = Index, query = Query).routing(RoutingValue)
           val deleteByQueryRequestWithAllParams =
-            deleteByQuery(index = Index, query = Query).refreshTrue.routing(RoutingValue)
+            deleteByQuery(index = Index, query = Query).conflicts(Abort).refreshTrue.routing(RoutingValue)
 
           assert(deleteByQueryRequest)(
-            equalTo(DeleteByQuery(index = Index, query = Query, refresh = None, routing = None))
+            equalTo(DeleteByQuery(index = Index, query = Query, conflicts = None, refresh = None, routing = None))
+          ) && assert(deleteByQueryRequestWithConflicts)(
+            equalTo(
+              DeleteByQuery(index = Index, query = Query, conflicts = Some(Abort), refresh = None, routing = None)
+            )
           ) && assert(deleteByQueryRequestWithRefresh)(
-            equalTo(DeleteByQuery(index = Index, query = Query, refresh = Some(true), routing = None))
+            equalTo(DeleteByQuery(index = Index, query = Query, conflicts = None, refresh = Some(true), routing = None))
           ) && assert(deleteByQueryRequestWithRouting)(
-            equalTo(DeleteByQuery(index = Index, query = Query, refresh = None, routing = Some(RoutingValue)))
+            equalTo(
+              DeleteByQuery(
+                index = Index,
+                query = Query,
+                conflicts = None,
+                refresh = None,
+                routing = Some(RoutingValue)
+              )
+            )
           ) && assert(deleteByQueryRequestWithAllParams)(
-            equalTo(DeleteByQuery(index = Index, query = Query, refresh = Some(true), routing = Some(RoutingValue)))
+            equalTo(
+              DeleteByQuery(
+                index = Index,
+                query = Query,
+                conflicts = Some(Abort),
+                refresh = Some(true),
+                routing = Some(RoutingValue)
+              )
+            )
           )
         },
         test("deleteIndex") {
