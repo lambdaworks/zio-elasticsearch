@@ -22,8 +22,10 @@ private[elasticsearch] trait WithSubAgg[A <: WithSubAgg[A, S], S] {
    * Adds a sub-aggregation to the aggregation. Sub-aggregations are kept in the order in which they are added and must
    * have unique names.
    *
-   * A [[zio.elasticsearch.aggregation.MultiBucketAggregation]] accepts any
-   * [[zio.elasticsearch.aggregation.SingleElasticAggregation]], while a
+   * A `histogram` or a `date_histogram` aggregation accepts any
+   * [[zio.elasticsearch.aggregation.SingleElasticAggregation]], the other multi-bucket aggregations accept any
+   * [[zio.elasticsearch.aggregation.MultiBucketSubAggregation]], since sequential pipeline aggregations (e.g.
+   * `cumulative_sum` or `derivative`) require a histogram parent, while a
    * [[zio.elasticsearch.aggregation.SingleBucketAggregation]] accepts any
    * [[zio.elasticsearch.aggregation.ElasticAggregation]], since parent pipeline aggregations require a multi-bucket
    * parent.
