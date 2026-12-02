@@ -29,18 +29,16 @@ import sttp.model.StatusCode.{
   Ok => HttpOk,
   Unauthorized => HttpUnauthorized
 }
-import sttp.model.{MediaType, StatusCode, Uri}
+import sttp.model.{HeaderNames, MediaType, StatusCode, Uri}
 import zio.ZIO.logDebug
 import zio.elasticsearch.ElasticPrimitive.ElasticPrimitiveOps
 import zio.elasticsearch.ElasticRequest._
 import zio.elasticsearch._
-import zio.elasticsearch.executor.response.AggregationResponse.toResult
 import zio.elasticsearch.executor.response.{
   BulkResponse,
   ByQueryResponse,
   CountResponse,
   CreateResponse,
-  DocumentWithHighlightsAndSort,
   GetResponse,
   Hit,
   MultiGetResponse,
@@ -55,17 +53,30 @@ import zio.json.ast.{Json, JsonCursor}
 import zio.json.{DecoderOps, DeriveJsonDecoder, JsonDecoder}
 import zio.schema.Schema
 import zio.stream.{Stream, ZStream}
-import zio.{Chunk, Duration, IO, Ref, Task, UIO, ZIO, durationInt}
+import zio.{Chunk, Duration, IO, Ref, Task, UIO, ZIO, duration2DurationOps, durationInt}
+
+import scala.concurrent.duration.{Duration => ScalaDuration}
 
 private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig, client: SttpClient)
     extends Elasticsearch {
 
   import HttpExecutor._
 
-  private val baseRequest = (esConfig.credentials match {
-    case Some(credentials) => request.auth.basic(credentials.username, credentials.password)
-    case _                 => request
-  }).response(asStringAlways)
+  private val baseRequest = {
+    val authenticated = esConfig.credentials match {
+      case Some(ElasticCredentials.Basic(username, password)) => request.auth.basic(username, password)
+      case Some(ElasticCredentials.ApiKey(encoded))           => request.header(HeaderNames.Authorization, s"ApiKey $encoded")
+      case Some(ElasticCredentials.BearerToken(token))        => request.auth.bearer(token)
+      case None                                               => request
+    }
+
+    esConfig.requestTimeout
+      .fold(authenticated) {
+        case Duration.Infinity => authenticated.readTimeout(ScalaDuration.Inf)
+        case timeout           => authenticated.readTimeout(timeout.asScala)
+      }
+      .response(asStringAlways)
+  }
 
   def execute[A](request: ElasticRequest[A, Executable]): Task[A] =
     request match {
@@ -250,7 +261,21 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       )
     ) {
       case (HttpOk, body) =>
-        decode[GetResponse](body, subject = "the document").map(value => new GetResult(doc = Some(Item(value.source))))
+        decode[GetResponse](body, subject = "the document").map(value =>
+          new GetResult(doc =
+            Some(
+              Item(
+                raw = value.source,
+                index = value.index,
+                id = DocumentId(value.id),
+                version = value.version,
+                seqNo = value.seqNo,
+                primaryTerm = value.primaryTerm,
+                routing = Item.toRouting(value.routing)
+              )
+            )
+          )
+        )
       case (HttpNotFound, _) =>
         ZIO.succeed(new GetResult(doc = None))
     }
@@ -263,14 +288,14 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       )
     ) { case (HttpOk, body) =>
       decode[SearchWithAggregationsResponse](body).map(response =>
-        (itemsFromDocumentsWithHighlights(response.resultsWithHighlightsAndSort), response.scrollId)
+        (itemsFromHits(response.hits.hits), response.scrollId)
       )
     }
 
   private def executeKnn(r: KNN): Task[KNNSearchResult] =
     send(jsonRequest(post(searchUri(r.selectors), RoutingParam -> r.routing), r.toJson)) { case (HttpOk, body) =>
       decode[SearchWithAggregationsResponse](body).map(response =>
-        new KNNSearchResult(itemsFromDocumentsWithHighlights(response.resultsWithHighlightsAndSort))
+        new KNNSearchResult(itemsFromHits(response.hits.hits))
       )
     }
 
@@ -294,7 +319,21 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
           (doc.error, doc.found) match {
             case (Some(error), _) => MultiGetItem.Failed(index = doc.index, id = id, error = error)
             case (_, Some(true))  =>
-              MultiGetItem.Found(index = doc.index, id = id, item = doc.source.map(source => Item(raw = source)))
+              MultiGetItem.Found(
+                index = doc.index,
+                id = id,
+                item = doc.source.map(source =>
+                  Item(
+                    raw = source,
+                    index = doc.index,
+                    id = id,
+                    version = doc.version,
+                    seqNo = doc.seqNo,
+                    primaryTerm = doc.primaryTerm,
+                    routing = Item.toRouting(doc.routing)
+                  )
+                )
+              )
             case _ => MultiGetItem.NotFound(index = doc.index, id = id)
           }
         })
@@ -333,7 +372,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         response  <- decode[SearchWithAggregationsResponse](body)
         innerHits <- innerHits(response)
       } yield new SearchResult(
-        itemsFromDocumentsWithHighlightsSortAndInnerHits(response.resultsWithHighlightsAndSort, innerHits),
+        itemsFromHitsWithInnerHits(response.hits.hits, innerHits),
         response
       )
     }
@@ -353,7 +392,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       )
 
     val defaultSortJson =
-      if (r.sortBy.isEmpty) Obj("sort" -> Arr(ShardDoc.toJson), "track_total_hits" -> false.toJson) else Obj()
+      if (r.params.sortBy.isEmpty) Obj("sort" -> Arr(ShardDoc.toJson), "track_total_hits" -> false.toJson) else Obj()
 
     send(
       jsonRequest(
@@ -365,7 +404,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       )
     ) { case (HttpOk, body) =>
       decode[SearchWithAggregationsResponse](body).flatMap { response =>
-        val items = itemsFromDocumentsWithHighlights(response.resultsWithHighlightsAndSort)
+        val items = itemsFromHits(response.hits.hits)
         val page  = SearchAfterPage(items = items, pitId = response.pitId.getOrElse(pitId), searchAfter = None)
 
         if (items.isEmpty) {
@@ -386,25 +425,22 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     send(jsonRequest(post(searchUri(r.selectors), RoutingParam -> r.routing, TypedKeysParam -> Some(true)), r.toJson)) {
       case (HttpOk, body) =>
         for {
-          response <- decode[SearchWithAggregationsResponse](body)
-          aggs     <- aggregations(response)
-        } yield new SearchAndAggregateResult(
-          itemsFromDocumentsWithHighlights(response.resultsWithHighlightsAndSort),
-          aggs,
-          response
-        )
+          response  <- decode[SearchWithAggregationsResponse](body)
+          aggs      <- aggregations(response)
+          innerHits <- innerHits(response)
+        } yield new SearchAndAggregateResult(itemsFromHitsWithInnerHits(response.hits.hits, innerHits), aggs, response)
     }
 
   private def executeSearchWithScroll(r: Search, config: StreamConfig): Task[(Chunk[Item], Option[String])] =
     send(
       jsonRequest(
         post(searchUri(r.selectors), Scroll -> Some(config.keepAlive), RoutingParam -> r.routing),
-        streamRequestBody(r, config) merge (if (r.sortBy.isEmpty) Obj("sort" -> Arr(Doc.toJson)) else Obj())
+        streamRequestBody(r, config) merge (if (r.params.sortBy.isEmpty) Obj("sort" -> Arr(Doc.toJson)) else Obj())
       )
     ) { case (HttpOk, body) =>
       decode[SearchWithAggregationsResponse](body)
         .tapError(_ => ZIO.foreachDiscard(scrollIdOf(body))(executeClearScroll))
-        .map(response => (itemsFromDocumentsWithHighlights(response.resultsWithHighlightsAndSort), response.scrollId))
+        .map(response => (itemsFromHits(response.hits.hits), response.scrollId))
     }
 
   private def executeUpdate(r: Update[Executable]): Task[UpdateOutcome] =
@@ -440,12 +476,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
   private def aggregations(
     response: SearchWithAggregationsResponse
   ): IO[DecodingException, Map[String, AggregationResult]] =
-    ZIO
-      .fromEither(response.aggs)
-      .mapBoth(
-        error => DecodingException(s"Could not parse aggregations: $error"),
-        _.map { case (key, response) => (key, toResult(response)) }
-      )
+    ZIO.fromEither(response.aggs).mapError(error => DecodingException(s"Could not parse aggregations: $error"))
 
   private def decode[A: JsonDecoder](body: String, subject: String = "the response"): IO[DecodingException, A] =
     ZIO.fromEither(body.fromJson[A]).mapError(error => DecodingException(s"Could not parse $subject: $error"))
@@ -468,16 +499,11 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
   private def isAlreadyExists(body: String): Boolean =
     ElasticHttpException.fromResponse(status = HttpBadRequest.code, body = body).`type`.contains(AlreadyExistsError)
 
-  private def itemsFromDocumentsWithHighlights(results: Chunk[DocumentWithHighlightsAndSort]): Chunk[Item] =
-    results.map(r => Item(raw = r.source, highlight = r.highlight, sort = r.sort))
+  private def itemsFromHits(hits: Chunk[Hit]): Chunk[Item] =
+    hits.map(hit => Item.fromHit(hit, innerHits = Map.empty))
 
-  private def itemsFromDocumentsWithHighlightsSortAndInnerHits(
-    results: Chunk[DocumentWithHighlightsAndSort],
-    innerHits: Chunk[Map[String, Chunk[Hit]]]
-  ): Chunk[Item] =
-    results.zip(innerHits).map { case (r, innerHits) =>
-      Item(raw = r.source, highlight = r.highlight, innerHits = innerHits, sort = r.sort)
-    }
+  private def itemsFromHitsWithInnerHits(hits: Chunk[Hit], innerHits: Chunk[Map[String, Chunk[Hit]]]): Chunk[Item] =
+    hits.zip(innerHits).map { case (hit, innerHits) => Item.fromHit(hit, innerHits = innerHits) }
 
   private def jsonRequest(req: Request[String], body: Json): Request[String] =
     req.contentType(ApplicationJson).body(asJson(body))
@@ -496,8 +522,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         } yield MultiSearchItem.Succeeded(
           status = status,
           result = new SearchAndAggregateResult(
-            itemsFromDocumentsWithHighlightsSortAndInnerHits(response.resultsWithHighlightsAndSort, innerHits),
-            aggs.map { case (key, response) => (key, toResult(response)) },
+            itemsFromHitsWithInnerHits(response.hits.hits, innerHits),
+            aggs,
             response
           )
         )
@@ -536,7 +562,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     } yield result
 
   private def streamRequestBody(r: Search, config: StreamConfig): Json =
-    r.copy(from = None, searchAfter = None, size = config.pageSize).toJson
+    r.params.copy(from = None, searchAfter = None, size = config.pageSize).toJson
 
   private def streamWithScroll(r: Search, config: StreamConfig): Stream[Throwable, Item] =
     ZStream
@@ -563,7 +589,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       }
 
   private def streamWithSearchAfter(r: Search, config: StreamConfig): Stream[Throwable, Item] =
-    if (r.searchAfter.isDefined && r.sortBy.isEmpty) {
+    if (r.params.searchAfter.isDefined && r.params.sortBy.isEmpty) {
       ZStream.fail(
         new ElasticException(
           "Streaming with search_after requires the request to be sorted when its searchAfter value is set."
@@ -575,7 +601,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
           _.get.flatMap(executeClosePointInTime)
         )
         .flatMap { pitIdRef =>
-          ZStream.paginateChunkZIO(r.searchAfter) { searchAfter =>
+          ZStream.paginateChunkZIO(r.params.searchAfter) { searchAfter =>
             pitIdRef.get
               .flatMap(pitId =>
                 executeSearchAfterRequest(r = r, pitId = pitId, config = config, searchAfter = searchAfter)

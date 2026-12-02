@@ -96,6 +96,30 @@ object ScriptSpec extends ZIOSpecDefault {
           ) && assert(scriptWithLang.toJson)(equalTo(expectedWithLang.toJson)) && assert(
             scriptWithLangAndParams.toJson
           )(equalTo(expectedWithLangAndParams.toJson))
+        },
+        test("numeric params") {
+          val script =
+            Script("params['a']").params(
+              "byte"   -> 1.toByte,
+              "short"  -> 2.toShort,
+              "float"  -> 3.5f,
+              "bigInt" -> BigInt("18446744073709551615")
+            )
+
+          val expected =
+            """
+              |{
+              |  "source": "params['a']",
+              |  "params": {
+              |    "byte": 1,
+              |    "short": 2,
+              |    "float": 3.5,
+              |    "bigInt": 18446744073709551615
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(script.toJson)(equalTo(expected.toJson))
         }
       )
     )

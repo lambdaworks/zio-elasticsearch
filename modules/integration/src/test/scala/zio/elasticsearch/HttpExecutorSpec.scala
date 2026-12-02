@@ -23,7 +23,7 @@ import zio.elasticsearch.ElasticQuery.{contains => _, _}
 import zio.elasticsearch.ElasticSort.sortBy
 import zio.elasticsearch.aggregation.{AggregationOrder, IpRangeBound, RangeBound}
 import zio.elasticsearch.data.GeoPoint
-import zio.elasticsearch.domain.{PartialTestDocument, TestDocument, TestSubDocument}
+import zio.elasticsearch.domain.{NumericDocument, PartialTestDocument, TestDocument, TestSubDocument}
 import zio.elasticsearch.query.DistanceUnit.Kilometers
 import zio.elasticsearch.query.FunctionScoreFunction.randomScoreFunction
 import zio.elasticsearch.query.MultiMatchType._
@@ -41,6 +41,7 @@ import zio.elasticsearch.result.{
   IpRangeAggregationResult,
   Item,
   MaxAggregationResult,
+  MissingAggregationResult,
   MultiGetItem,
   MultiSearchItem,
   RangeAggregationBucketResult,
@@ -165,15 +166,14 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("filter aggregation with max sub aggregation") {
-          val expectedResult = (
-            "aggregation",
+          val expectedResult =
             FilterAggregationResult(
               docCount = 2,
               subAggregations = Map(
                 "subAggregation" -> MaxAggregationResult(value = Some(5.0))
-              )
+              ),
+              meta = Map("color" -> Str("blue"))
             )
-          )
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
               for {
@@ -209,15 +209,14 @@ object HttpExecutorSpec extends IntegrationSpec {
                      )
                 query       = term(field = TestDocument.stringField, value = secondDocumentUpdated.stringField.toLowerCase)
                 aggregation =
-                  filterAggregation(name = "aggregation", query = query).withSubAgg(
-                    maxAggregation("subAggregation", TestDocument.intField)
-                  )
+                  filterAggregation(name = "aggregation", query = query)
+                    .meta("color", "blue")
+                    .withSubAgg(maxAggregation("subAggregation", TestDocument.intField))
                 aggsRes <-
                   Elasticsearch
                     .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
-                    .aggregations
-
-              } yield assert(aggsRes.head)(equalTo(expectedResult))
+                    .asFilterAggregation("aggregation")
+              } yield assert(aggsRes)(isSome(equalTo(expectedResult)))
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
@@ -924,6 +923,43 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
+        test("missing aggregation with max sub aggregation") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
+              for {
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
+                       ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
+                     )
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
+                         .refreshTrue
+                     )
+                aggregation = missingAggregation(name = "aggregation", field = "nonExistingField")
+                                .withSubAgg(maxAggregation("subAggregation", TestDocument.intField))
+                aggsRes <- Elasticsearch
+                             .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                             .asMissingAggregation("aggregation")
+              } yield assert(aggsRes)(
+                isSome(
+                  equalTo(
+                    MissingAggregationResult(
+                      docCount = 2,
+                      subAggregations = Map(
+                        "subAggregation" -> MaxAggregationResult(
+                          value = Some(math.max(firstDocument.intField, secondDocument.intField).toDouble)
+                        )
+                      )
+                    )
+                  )
+                )
+              )
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
         test("multiple terms aggregations") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
@@ -1362,6 +1398,38 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.deleteIndex(secondCountIndex)).orDie
         )
       ) @@ shrinks(0),
+      suite("primitive types")(
+        test("range queries with Short and BigInt values on short and unsigned_long fields") {
+          val docs = Chunk(
+            NumericDocument(shortField = 1, bigField = BigInt(5)),
+            NumericDocument(shortField = 10, bigField = BigInt("18446744073709551615"))
+          )
+
+          for {
+            _ <- ZIO.foreachDiscard(docs.zipWithIndex) { case (doc, i) =>
+                   Elasticsearch.execute(ElasticRequest.upsert(primitivesIndex, DocumentId(s"doc-$i"), doc).refreshTrue)
+                 }
+            shortCount <-
+              Elasticsearch.execute(
+                ElasticRequest.count(primitivesIndex, range(NumericDocument.shortField).gte(5.toShort))
+              )
+            bigCount <- Elasticsearch.execute(
+                          ElasticRequest.count(
+                            primitivesIndex,
+                            range(NumericDocument.bigField).gt(BigInt("9223372036854775807"))
+                          )
+                        )
+          } yield assert(shortCount)(equalTo(1L)) && assert(bigCount)(equalTo(1L))
+        } @@ around(
+          Elasticsearch.execute(
+            ElasticRequest.createIndex(
+              primitivesIndex,
+              """{ "mappings": { "properties": { "shortField": { "type": "short" }, "bigField": { "type": "unsigned_long" } } } }"""
+            )
+          ),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(primitivesIndex)).orDie
+        )
+      ),
       suite("creating document")(
         test("create document") {
           checkOnce(genTestDocument) { document =>
@@ -1476,6 +1544,24 @@ object HttpExecutorSpec extends IntegrationSpec {
               _   <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](index, documentId, document))
               res <- Elasticsearch.execute(ElasticRequest.getById(index, documentId)).documentAs[TestDocument]
             } yield assert(res)(isSome(equalTo(document)))
+          }
+        },
+        test("return document metadata") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](index, documentId, document).routing(Routing("routing"))
+                   )
+              item <-
+                Elasticsearch
+                  .execute(ElasticRequest.getById(index, documentId).routing(Routing("routing")))
+                  .flatMap(_.item)
+            } yield assert(item.map(_.index))(isSome(equalTo(IndexName.unwrap(index)))) &&
+              assert(item.map(_.id))(isSome(equalTo(documentId))) &&
+              assert(item.flatMap(_.version))(isSome(isGreaterThanEqualTo(1L))) &&
+              assert(item.flatMap(_.seqNo))(isSome(isGreaterThanEqualTo(0L))) &&
+              assert(item.flatMap(_.primaryTerm))(isSome(isGreaterThanEqualTo(1L))) &&
+              assert(item.flatMap(_.routing))(isSome(equalTo(Routing("routing"))))
           }
         },
         test("return None for missing document") {
@@ -1800,7 +1886,7 @@ object HttpExecutorSpec extends IntegrationSpec {
             )
           ),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
-        ),
+        ) @@ requiresElasticsearch(8, 4),
         test("top two results with filters") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
@@ -1828,7 +1914,7 @@ object HttpExecutorSpec extends IntegrationSpec {
             )
           ),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
-        ),
+        ) @@ requiresElasticsearch(8, 4),
         test("results within similarity") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
@@ -1853,7 +1939,7 @@ object HttpExecutorSpec extends IntegrationSpec {
             )
           ),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
-        )
+        ) @@ requiresElasticsearch(8, 8)
       ) @@ shrinks(0),
       suite("search")(
         test("boosting query") {
@@ -3056,7 +3142,38 @@ object HttpExecutorSpec extends IntegrationSpec {
                   items.map(_.innerHitAs[TestSubDocument]("subDocumentList")).collect { case Right(value) => value }
               } yield assert(res)(
                 hasSameElements(List(firstDocument.subDocumentList, secondDocument.subDocumentList))
-              )
+              ) && assert(items.map(_.id))(hasSameElements(List(firstDocumentId, secondDocumentId))) &&
+                assert(items.map(_.index))(forall(equalTo(IndexName.unwrap(firstSearchIndex)))) &&
+                assert(items.map(_.score))(forall(isSome(anything))) &&
+                assert(
+                  items.flatMap(item => item.innerHit("subDocumentList").toList.flatten.map(_.id -> item.id))
+                )(forall(assertion("inner hit has the ID of its parent document") { case (child, parent) =>
+                  child == parent
+                }))
+          }
+        } @@ around(
+          Elasticsearch.execute(
+            ElasticRequest.createIndex(
+              firstSearchIndex,
+              """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
+            )
+          ),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("search + aggregate with nested query with inner hits") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              query   = nested(path = TestDocument.subDocumentList, query = matchAll).innerHits
+              result <- Elasticsearch.execute(
+                          ElasticRequest.search(firstSearchIndex, query, maxAggregation("max", TestDocument.intField))
+                        )
+              items <- result.items
+            } yield assert(items.map(_.innerHitAs[TestSubDocument]("subDocumentList").map(_.toList)))(
+              equalTo(Chunk[Either[DecodingException, List[TestSubDocument]]](Right(document.subDocumentList)))
+            )
           }
         } @@ around(
           Elasticsearch.execute(
@@ -3067,6 +3184,58 @@ object HttpExecutorSpec extends IntegrationSpec {
           ),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
+      ) @@ shrinks(0),
+      suite("search with versioning")(
+        test("return version, sequence number and primary term when requested") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              withVersioning <-
+                Elasticsearch.execute(
+                  ElasticRequest.search(firstSearchIndex, matchAll).seqNoPrimaryTerm(true).version(true)
+                )
+              withItems    <- withVersioning.items
+              withoutItems <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchAll)).flatMap(_.items)
+            } yield assert(withItems.map(item => (item.version, item.seqNo, item.primaryTerm)))(
+              forall(assertion("all present") { case (v, s, p) => v.isDefined && s.isDefined && p.isDefined })
+            ) && assert(withItems)(isNonEmpty) &&
+              assert(withoutItems.map(item => (item.version, item.seqNo, item.primaryTerm)))(
+                forall(equalTo((None, None, None)))
+              )
+          }
+        },
+        test("return version, sequence number and primary term in multi search when requested") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              res <- Elasticsearch.execute(
+                       ElasticRequest.multiSearch(
+                         ElasticRequest.search(firstSearchIndex, matchAll).seqNoPrimaryTerm(true).version(true),
+                         ElasticRequest.search(firstSearchIndex, matchAll)
+                       )
+                     )
+              results      <- res.results
+              withItems    <- results(0).items
+              withoutItems <- results(1).items
+            } yield assert(
+              withItems.map(item => (item.id, item.version.isDefined, item.seqNo.isDefined, item.primaryTerm.isDefined))
+            )(
+              equalTo(Chunk((documentId, true, true, true)))
+            ) &&
+              assert(withoutItems.map(item => (item.id, item.version, item.seqNo, item.primaryTerm)))(
+                equalTo(Chunk((documentId, Option.empty[Long], Option.empty[Long], Option.empty[Long])))
+              )
+          }
+        }
+      ) @@ around(
+        Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+        Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
       ) @@ shrinks(0),
       suite("search with highlights")(
         test("highlight") {
@@ -4328,7 +4497,7 @@ object HttpExecutorSpec extends IntegrationSpec {
       )
     ) @@ nondeterministic @@ sequential @@ prepareElasticsearchIndexForTests @@ afterAll(
       Elasticsearch.execute(ElasticRequest.deleteIndex(index)).orDie
-    )).provideShared(
+    )).provideSomeShared[Annotations](
       elasticsearchLayer
     )
   }

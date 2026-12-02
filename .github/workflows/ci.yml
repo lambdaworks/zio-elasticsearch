@@ -47,6 +47,12 @@ jobs:
           - '2.12.21'
           - '2.13.18'
           - '3.10.1'
+        elasticsearch:
+          - '8.x'
+        include:
+          - java: '21'
+            scala: '2.13.18'
+            elasticsearch: '7.x'
     steps:
       - name: Checkout current branch
         uses: actions/checkout@v7.0.1
@@ -61,12 +67,13 @@ jobs:
       - name: Cache Scala dependencies
         uses: coursier/cache-action@v9
       - name: Compile benchmarks
-        if: ${{ startsWith(matrix.scala, '2.13') }}
+        if: ${{ startsWith(matrix.scala, '2.13') && matrix.elasticsearch == '8.x' }}
         run: ./sbt ++${{ matrix.scala }}! benchmarks/Jmh/compile
       - name: Run tests
+        if: ${{ matrix.elasticsearch == '8.x' }}
         run: ./sbt ++${{ matrix.scala }}! library/test
       - name: Run test container
-        run: docker compose -f docker/elasticsearch-8.x.yml up -d
+        run: docker compose -f docker/elasticsearch-${{ matrix.elasticsearch }}.yml up -d
       - name: Run integration tests
         run: ./sbt ++${{ matrix.scala }}! integration/test
 

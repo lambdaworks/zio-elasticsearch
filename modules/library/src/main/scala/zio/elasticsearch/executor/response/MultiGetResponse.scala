@@ -34,7 +34,15 @@ private[elasticsearch] final case class MultiGetResponseDoc(
   found: Option[Boolean],
   @jsonField("_source")
   source: Option[Json],
-  error: Option[Error]
+  error: Option[Error],
+  @jsonField("_version")
+  version: Option[Long] = None,
+  @jsonField("_seq_no")
+  seqNo: Option[Long] = None,
+  @jsonField("_primary_term")
+  primaryTerm: Option[Long] = None,
+  @jsonField("_routing")
+  routing: Option[String] = None
 )
 
 private[elasticsearch] object MultiGetResponseDoc {

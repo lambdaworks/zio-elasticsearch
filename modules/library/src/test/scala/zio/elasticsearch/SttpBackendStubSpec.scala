@@ -326,6 +326,13 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
     response = ResponseStub.adjust(
       """
         |{
+        |  "_index": "repositories",
+        |  "_id": "V4x8q4UB3agN0z75fv5r",
+        |  "_version": 3,
+        |  "_seq_no": 7,
+        |  "_primary_term": 1,
+        |  "_routing": "routing",
+        |  "found": true,
         |  "_source": {
         |    "stringField": "StringField",
         |    "subDocumentList": [
@@ -802,7 +809,8 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
   val elasticsearchSttpLayer: TaskLayer[Elasticsearch] =
     (sttpBackendStubLayer ++ ZLayer.succeed(ElasticConfig.Default)) >>> ElasticExecutor.live >>> Elasticsearch.layer
 
-  val credentials: ElasticCredentials = ElasticCredentials(username = "elastic", password = "secret-password")
+  val credentials: ElasticCredentials.Basic =
+    ElasticCredentials.Basic(username = "elastic", password = "secret-password")
 
   val elasticsearchSttpLayerWithCredentials: TaskLayer[Elasticsearch] =
     (sttpBackendStubLayer ++ ZLayer.succeed(ElasticConfig.Default.copy(credentials = Some(credentials)))) >>>

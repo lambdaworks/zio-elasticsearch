@@ -34,7 +34,7 @@ object ElasticCredentialsSpec extends SttpBackendStubSpec {
       suite("toString")(
         test("mask the password") {
           assert(credentials.toString)(
-            equalTo("ElasticCredentials(username = elastic, password = ***)") &&
+            equalTo("ElasticCredentials.Basic(username = elastic, password = ***)") &&
               not(containsString(credentials.password))
           )
         },
@@ -42,7 +42,7 @@ object ElasticCredentialsSpec extends SttpBackendStubSpec {
           val config = ElasticConfig.Default.copy(credentials = Some(credentials))
 
           assert(config.toString)(
-            containsString("ElasticCredentials(username = elastic, password = ***)") &&
+            containsString("ElasticCredentials.Basic(username = elastic, password = ***)") &&
               not(containsString(credentials.password))
           )
         }
