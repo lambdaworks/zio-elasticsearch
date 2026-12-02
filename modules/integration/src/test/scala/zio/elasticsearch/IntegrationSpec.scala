@@ -130,8 +130,8 @@ trait IntegrationSpec extends ZIOSpecDefault {
   def checkOnce: CheckN = checkN(1)
 
   /**
-   * Removes the vectors of the documents, since Elasticsearch 9 excludes `dense_vector` values from `_source` by
-   * default.
+   * Elasticsearch 9.2 and later exclude dense vectors from `_source` by default for newly created indices. Ignore the
+   * vector field when comparing the returned documents.
    */
   def withoutVectors(documents: Chunk[TestDocument]): Chunk[TestDocument] =
     documents.map(_.copy(vectorField = Nil))
