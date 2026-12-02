@@ -38,7 +38,7 @@ MiMa compares the library against the latest release tag before the current comm
 
 The published POM declares the same policy with `versionScheme := Some("early-semver")`, so sbt and Coursier can warn downstream projects about incompatible versions.
 
-MiMa also checks `private[elasticsearch]` members, because they are public in bytecode, so an internal change that users can't see (e.g. a new package-private abstract method on a sealed trait such as `ElasticQuery`) can fail the check. If you are sure a reported problem doesn't affect users, exclude it in `mimaBinaryIssueFilters` of the `library` project, with a comment saying why it's safe:
+MiMa also checks `private[elasticsearch]` members, because they are public in bytecode, so an internal change that users can't see (e.g. a new package-private abstract method on a sealed trait such as `ElasticQuery`) can fail the check. If you are sure a reported problem doesn't affect users, exclude it in `mimaBinaryIssueFilters` of the `library` project, with a comment saying why it's safe.
 
 Add these imports at the top of `build.sbt`:
 
