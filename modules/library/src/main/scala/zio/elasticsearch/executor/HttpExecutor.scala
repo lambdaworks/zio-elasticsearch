@@ -559,7 +559,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       )
 
     val defaultSortJson =
-      if (r.sortBy.isEmpty) Obj("sort" -> Arr(ShardDoc.toJson), "track_total_hits" -> false.toJson) else Obj()
+      if (r.params.sortBy.isEmpty) Obj("sort" -> Arr(ShardDoc.toJson), "track_total_hits" -> false.toJson) else Obj()
 
     sendRequestWithCustomResponse(
       baseRequest
@@ -650,7 +650,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         .body(
           asJson(
             streamRequestBody(r, config) merge
-              (if (r.sortBy.isEmpty) Obj("sort" -> Arr(Doc.toJson)) else Obj())
+              (if (r.params.sortBy.isEmpty) Obj("sort" -> Arr(Doc.toJson)) else Obj())
           )
         )
     ).flatMap { response =>
@@ -820,7 +820,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     } yield resp
 
   private def streamRequestBody(r: Search, config: StreamConfig): Json =
-    r.copy(from = None, searchAfter = None, size = config.pageSize).toJson
+    r.params.copy(from = None, searchAfter = None, size = config.pageSize).toJson
 
   private def streamWithScroll(r: Search, config: StreamConfig): Stream[Throwable, Item] =
     ZStream
@@ -847,7 +847,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       }
 
   private def streamWithSearchAfter(r: Search, config: StreamConfig): Stream[Throwable, Item] =
-    if (r.searchAfter.isDefined && r.sortBy.isEmpty) {
+    if (r.params.searchAfter.isDefined && r.params.sortBy.isEmpty) {
       ZStream.fail(
         new ElasticException(
           "Streaming with search_after requires the request to be sorted when its searchAfter value is set."
@@ -859,7 +859,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
           _.get.flatMap(executeClosePointInTime)
         )
         .flatMap { pitIdRef =>
-          ZStream.paginateChunkZIO(r.searchAfter) { searchAfter =>
+          ZStream.paginateChunkZIO(r.params.searchAfter) { searchAfter =>
             pitIdRef.get
               .flatMap(pitId =>
                 executeSearchAfterRequest(r = r, pitId = pitId, config = config, searchAfter = searchAfter)
