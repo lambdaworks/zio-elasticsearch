@@ -166,7 +166,9 @@ object HttpExecutorSpec extends IntegrationSpec {
                     .withAgg(maxBucketAggregation("maxBucket", "aggregation>sum"))
                     .withAgg(statsBucketAggregation("statsBucket", "aggregation>sum").format("0.00"))
                 result <-
-                  Executor.execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                  Elasticsearch.execute(
+                    ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation)
+                  )
                 dateHistogram <- result.asDateHistogramAggregation("aggregation")
                 avgBucket     <- result.asAvgBucketAggregation("avgBucket")
                 sumBucket     <- result.asSumBucketAggregation("sumBucket")
@@ -269,8 +271,8 @@ object HttpExecutorSpec extends IntegrationSpec {
                 )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("date histogram aggregation with fixed interval, offset, time zone, format and bounds") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
@@ -300,7 +302,9 @@ object HttpExecutorSpec extends IntegrationSpec {
                         .orderByKeyDesc
                     )
                 result <-
-                  Executor.execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                  Elasticsearch.execute(
+                    ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation)
+                  )
                 fixed    <- result.asDateHistogramAggregation("fixed")
                 calendar <- result.asDateHistogramAggregation("calendar")
                 extended <- result.asDateHistogramAggregation("extended")
@@ -346,8 +350,8 @@ object HttpExecutorSpec extends IntegrationSpec {
                 )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("extended stats aggregation") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
@@ -472,7 +476,9 @@ object HttpExecutorSpec extends IntegrationSpec {
                       ).otherBucketKey("rest")
                     )
                 result <-
-                  Executor.execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                  Elasticsearch.execute(
+                    ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation)
+                  )
                 named     <- result.asFiltersAggregation("named")
                 anonymous <- result.asFiltersAggregation("anonymous")
               } yield assert(named)(
@@ -505,8 +511,8 @@ object HttpExecutorSpec extends IntegrationSpec {
                 )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("histogram aggregation with bounds, offset and keyed buckets") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
@@ -531,7 +537,9 @@ object HttpExecutorSpec extends IntegrationSpec {
                         .keyed
                     )
                 result <-
-                  Executor.execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                  Elasticsearch.execute(
+                    ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation)
+                  )
                 histogram <- result.asHistogramAggregation("histogram")
                 extended  <- result.asHistogramAggregation("extended")
                 hard      <- result.asHistogramAggregation("hard")
@@ -571,8 +579,8 @@ object HttpExecutorSpec extends IntegrationSpec {
                 )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("IP range aggregation with max sub aggregation") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
@@ -4863,7 +4871,7 @@ object HttpExecutorSpec extends IntegrationSpec {
     first: (DocumentId, TestDocument),
     second: (DocumentId, TestDocument),
     third: (DocumentId, TestDocument)
-  ): ZIO[Executor, Throwable, Unit] = {
+  ): ZIO[Elasticsearch, Throwable, Unit] = {
     val documents = Chunk(
       first._1  -> first._2.copy(stringField = "a", dateField = LocalDate.of(2024, 1, 5), intField = 10),
       second._1 -> second._2.copy(stringField = "b", dateField = LocalDate.of(2024, 1, 20), intField = 25),
@@ -4871,11 +4879,11 @@ object HttpExecutorSpec extends IntegrationSpec {
     )
 
     for {
-      _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+      _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
       _ <- ZIO.foreachDiscard(documents) { case (id, document) =>
-             Executor.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, id, document))
+             Elasticsearch.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, id, document))
            }
-      _ <- Executor.execute(ElasticRequest.refresh(firstSearchIndex))
+      _ <- Elasticsearch.execute(ElasticRequest.refresh(firstSearchIndex))
     } yield ()
   }
 }
