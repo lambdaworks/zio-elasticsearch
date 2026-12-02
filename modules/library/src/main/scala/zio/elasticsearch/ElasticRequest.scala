@@ -28,6 +28,7 @@ import zio.elasticsearch.request._
 import zio.elasticsearch.request.options._
 import zio.elasticsearch.result.{
   AggregateResult,
+  DeleteByQueryResult,
   GetResult,
   KNNSearchResult,
   MultiGetResult,
@@ -243,7 +244,8 @@ object ElasticRequest {
    * Constructs an instance of [[DeleteByQueryRequest]] used for deleting documents from the specified indices that
    * satisfy specified query. Note that a pattern or `MultiIndex` targets every matching index, and that a pattern that
    * matches no index succeeds without changing anything. If an index named in a `MultiIndex` does not exist, nothing is
-   * deleted from any of the indices and the request returns [[zio.elasticsearch.request.DeletionOutcome.NotFound]].
+   * deleted from any of the indices and the request fails with an [[zio.elasticsearch.result.ElasticHttpException]] of
+   * type `index_not_found_exception`.
    *
    * @param index
    *   the index, indices or index pattern to delete documents from
@@ -253,7 +255,7 @@ object ElasticRequest {
    *   an instance of [[DeleteByQueryRequest]] that represents delete by query operation to be performed.
    */
   final def deleteByQuery[I: IndexSelector](index: I, query: ElasticQuery[_]): DeleteByQueryRequest =
-    DeleteByQuery(selectors = index.toSelector, query = query, refresh = None, routing = None)
+    DeleteByQuery(selectors = index.toSelector, query = query, conflicts = None, refresh = None, routing = None)
 
   /**
    * Constructs an instance of [[DeleteIndexRequest]] used for deleting an index by specified name.
@@ -388,18 +390,7 @@ object ElasticRequest {
    *   an instance of [[SearchRequest]] that represents search operation to be performed.
    */
   final def search[I: IndexSelector](selectors: I, query: ElasticQuery[_]): SearchRequest =
-    Search(
-      excluded = Chunk(),
-      included = Chunk(),
-      selectors = selectors.toSelector,
-      query = query,
-      sortBy = Chunk.empty,
-      from = None,
-      highlights = None,
-      routing = None,
-      searchAfter = None,
-      size = None
-    )
+    Search(params = SearchParams(selectors = selectors.toSelector, query = query))
 
   /**
    * Constructs an instance of [[SearchAndAggregateRequest]] using the specified parameters.
@@ -420,16 +411,7 @@ object ElasticRequest {
   ): SearchAndAggregateRequest =
     SearchAndAggregate(
       aggregation = aggregation,
-      excluded = Chunk(),
-      included = Chunk(),
-      selectors = selectors.toSelector,
-      query = query,
-      sortBy = Chunk.empty,
-      from = None,
-      highlights = None,
-      routing = None,
-      searchAfter = None,
-      size = None
+      params = SearchParams(selectors = selectors.toSelector, query = query)
     )
 
   /**
@@ -797,16 +779,33 @@ object ElasticRequest {
   }
 
   sealed trait DeleteByQueryRequest
-      extends ElasticRequest[DeletionOutcome, Executable]
+      extends ElasticRequest[DeleteByQueryResult, Executable]
       with HasRefresh[DeleteByQueryRequest]
-      with HasRouting[DeleteByQueryRequest]
+      with HasRouting[DeleteByQueryRequest] {
+
+    /**
+     * Sets the conflict detection mode for the [[zio.elasticsearch.ElasticRequest.DeleteByQueryRequest]].
+     *
+     * @param value
+     *   the [[zio.elasticsearch.request.UpdateConflicts]] value to be set, `Proceed` to count version conflicts in the
+     *   result instead of failing the request
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.DeleteByQueryRequest]] with the conflict detection mode
+     *   configured.
+     */
+    def conflicts(value: UpdateConflicts): DeleteByQueryRequest
+  }
 
   private[elasticsearch] final case class DeleteByQuery(
     selectors: String,
     query: ElasticQuery[_],
+    conflicts: Option[UpdateConflicts],
     refresh: Option[Boolean],
     routing: Option[Routing]
   ) extends DeleteByQueryRequest { self =>
+
+    def conflicts(value: UpdateConflicts): DeleteByQueryRequest =
+      self.copy(conflicts = Some(value))
 
     def refresh(value: Boolean): DeleteByQueryRequest =
       self.copy(refresh = Some(value))
@@ -922,21 +921,6 @@ object ElasticRequest {
     routing: Option[Routing]
   ) extends MultiGetRequest { self =>
 
-    def excludes[S](field: Field[S, _], fields: Field[S, _]*): MultiGetRequest =
-      self.copy(excluded = excluded ++ (field.toString +: fields.map(_.toString)))
-
-    def excludes(field: String, fields: String*): MultiGetRequest =
-      self.copy(excluded = excluded ++ (field +: fields))
-
-    def includes[S](field: Field[S, _], fields: Field[S, _]*): MultiGetRequest =
-      self.copy(included = included ++ (field.toString +: fields.map(_.toString)))
-
-    def includes(field: String, fields: String*): MultiGetRequest =
-      self.copy(included = included ++ (field +: fields))
-
-    def includes[A](implicit schema: Schema.Record[A]): MultiGetRequest =
-      self.copy(included = included ++ getFieldNames(schema))
-
     def realtime(value: Boolean): MultiGetRequest =
       self.copy(realtime = Some(value))
 
@@ -945,6 +929,12 @@ object ElasticRequest {
 
     def routing(value: Routing): MultiGetRequest =
       self.copy(routing = Some(value))
+
+    private[elasticsearch] def withExcluded(fields: Chunk[String]): MultiGetRequest =
+      self.copy(excluded = excluded ++ fields)
+
+    private[elasticsearch] def withIncluded(fields: Chunk[String]): MultiGetRequest =
+      self.copy(included = included ++ fields)
 
     private[elasticsearch] lazy val index: Option[IndexName] =
       target match {
@@ -1004,7 +994,8 @@ object ElasticRequest {
       with HasSearchAfter[SearchRequest]
       with HasSize[SearchRequest]
       with HasSort[SearchRequest]
-      with HasSourceFiltering[SearchRequest] {
+      with HasSourceFiltering[SearchRequest]
+      with HasVersioning[SearchRequest] {
 
     /**
      * Adds an [[zio.elasticsearch.aggregation.ElasticAggregation]] to the
@@ -1019,95 +1010,18 @@ object ElasticRequest {
     def aggregate(aggregation: ElasticAggregation): SearchAndAggregateRequest
   }
 
-  private[elasticsearch] final case class Search(
-    excluded: Chunk[String],
-    included: Chunk[String],
-    selectors: String,
-    query: ElasticQuery[_],
-    sortBy: Chunk[Sort],
-    from: Option[Int],
-    highlights: Option[Highlights],
-    routing: Option[Routing],
-    searchAfter: Option[Json],
-    size: Option[Int]
-  ) extends SearchRequest { self =>
+  private[elasticsearch] final case class Search(params: SearchParams)
+      extends SearchRequest
+      with SearchBuilder[SearchRequest] { self =>
 
     def aggregate(aggregation: ElasticAggregation): SearchAndAggregateRequest =
-      SearchAndAggregate(
-        aggregation = aggregation,
-        excluded = excluded,
-        included = included,
-        selectors = selectors,
-        query = query,
-        sortBy = sortBy,
-        from = from,
-        highlights = highlights,
-        routing = routing,
-        searchAfter = searchAfter,
-        size = size
-      )
+      SearchAndAggregate(aggregation = aggregation, params = params)
 
-    def excludes[S](field: Field[S, _], fields: Field[S, _]*): SearchRequest =
-      self.copy(excluded = excluded ++ (field.toString +: fields.map(_.toString)))
+    private[elasticsearch] def toJson: Json =
+      params.toJson
 
-    def excludes(field: String, fields: String*): SearchRequest =
-      self.copy(excluded = excluded ++ (field +: fields))
-
-    def from(value: Int): SearchRequest =
-      self.copy(from = Some(value))
-
-    def highlights(value: Highlights): SearchRequest =
-      self.copy(highlights = Some(value))
-
-    def includes[S](field: Field[S, _], fields: Field[S, _]*): SearchRequest =
-      self.copy(included = included ++ (field.toString +: fields.map(_.toString)))
-
-    def includes(field: String, fields: String*): SearchRequest =
-      self.copy(included = included ++ (field +: fields))
-
-    def includes[A](implicit schema: Schema.Record[A]): SearchRequest = {
-      val fields = Chunk.fromIterable(getFieldNames(schema))
-      self.copy(included = included ++ fields)
-    }
-
-    def routing(value: Routing): SearchRequest =
-      self.copy(routing = Some(value))
-
-    def searchAfter(value: Json): SearchRequest =
-      self.copy(searchAfter = Some(value))
-
-    def size(value: Int): SearchRequest =
-      self.copy(size = Some(value))
-
-    def sort(sort: Sort, sorts: Sort*): SearchRequest =
-      self.copy(sortBy = sortBy ++ (sort +: sorts))
-
-    private[elasticsearch] def toJson: Json = {
-      val fromJson: Json        = from.fold(Obj())(f => Obj("from" -> f.toJson))
-      val sizeJson: Json        = size.fold(Obj())(s => Obj("size" -> s.toJson))
-      val highlightsJson: Json  = highlights.fold(Obj())(h => Obj("highlight" -> h.toJson(None)))
-      val searchAfterJson: Json = searchAfter.fold(Obj())(sa => Obj("search_after" -> sa))
-      val sortJson: Json        = if (sortBy.nonEmpty) Obj("sort" -> Arr(sortBy.map(_.toJson))) else Obj()
-      val sourceJson: Json      =
-        (included, excluded) match {
-          case (Chunk(), Chunk()) =>
-            Obj()
-          case (is, Chunk()) =>
-            Obj("_source" -> Obj("includes" -> Arr(is.map(_.toJson))))
-          case (Chunk(), es) =>
-            Obj("_source" -> Obj("excludes" -> Arr(es.map(_.toJson))))
-          case (is, es) =>
-            Obj("_source" -> Obj("includes" -> Arr(is.map(_.toJson)), "excludes" -> Arr(es.map(_.toJson))))
-        }
-
-      Obj("query" -> query.toJson(fieldPath = None)) merge
-        fromJson merge
-        sizeJson merge
-        highlightsJson merge
-        sortJson merge
-        searchAfterJson merge
-        sourceJson
-    }
+    private[elasticsearch] def withParams(f: SearchParams => SearchParams): SearchRequest =
+      self.copy(params = f(params))
   }
 
   sealed trait SearchAndAggregateRequest
@@ -1119,83 +1033,113 @@ object ElasticRequest {
       with HasSize[SearchAndAggregateRequest]
       with HasSort[SearchAndAggregateRequest]
       with HasSourceFiltering[SearchAndAggregateRequest]
+      with HasVersioning[SearchAndAggregateRequest]
 
-  private[elasticsearch] final case class SearchAndAggregate(
-    aggregation: ElasticAggregation,
-    excluded: Chunk[String],
-    included: Chunk[String],
+  private[elasticsearch] final case class SearchAndAggregate(aggregation: ElasticAggregation, params: SearchParams)
+      extends SearchAndAggregateRequest
+      with SearchBuilder[SearchAndAggregateRequest] { self =>
+
+    private[elasticsearch] def toJson: Json =
+      params.toJson.merge(Obj("aggs" -> aggregation.toJson))
+
+    private[elasticsearch] def withParams(f: SearchParams => SearchParams): SearchAndAggregateRequest =
+      self.copy(params = f(params))
+  }
+
+  /**
+   * The parameters shared by [[SearchRequest]] and [[SearchAndAggregateRequest]]. A new search parameter is added here
+   * and in [[SearchBuilder]], so that both requests support it.
+   */
+  private[elasticsearch] final case class SearchParams(
     selectors: String,
     query: ElasticQuery[_],
-    sortBy: Chunk[Sort],
-    from: Option[Int],
-    highlights: Option[Highlights],
-    routing: Option[Routing],
-    searchAfter: Option[Json],
-    size: Option[Int]
-  ) extends SearchAndAggregateRequest { self =>
-
-    def excludes[S](field: Field[S, _], fields: Field[S, _]*): SearchAndAggregateRequest =
-      self.copy(excluded = excluded ++ (field.toString +: fields.map(_.toString)))
-
-    def excludes(field: String, fields: String*): SearchAndAggregateRequest =
-      self.copy(excluded = excluded ++ (field +: fields))
-
-    def from(value: Int): SearchAndAggregateRequest =
-      self.copy(from = Some(value))
-
-    def highlights(value: Highlights): SearchAndAggregateRequest =
-      self.copy(highlights = Some(value))
-
-    def includes[S](field: Field[S, _], fields: Field[S, _]*): SearchAndAggregateRequest =
-      self.copy(included = included ++ (field.toString +: fields.map(_.toString)))
-
-    def includes(field: String, fields: String*): SearchAndAggregateRequest =
-      self.copy(included = included ++ (field +: fields))
-
-    def includes[A](implicit schema: Schema.Record[A]): SearchAndAggregateRequest = {
-      val fields = Chunk.fromIterable(getFieldNames(schema))
-      self.copy(included = included ++ fields)
-    }
-
-    def routing(value: Routing): SearchAndAggregateRequest =
-      self.copy(routing = Some(value))
-
-    def searchAfter(value: Json): SearchAndAggregateRequest =
-      self.copy(searchAfter = Some(value))
-
-    def size(value: Int): SearchAndAggregateRequest =
-      self.copy(size = Some(value))
-
-    def sort(sort: Sort, sorts: Sort*): SearchAndAggregateRequest =
-      self.copy(sortBy = sortBy ++ (sort +: sorts))
+    excluded: Chunk[String] = Chunk.empty,
+    included: Chunk[String] = Chunk.empty,
+    sortBy: Chunk[Sort] = Chunk.empty,
+    from: Option[Int] = None,
+    highlights: Option[Highlights] = None,
+    routing: Option[Routing] = None,
+    searchAfter: Option[Json] = None,
+    seqNoPrimaryTerm: Option[Boolean] = None,
+    size: Option[Int] = None,
+    version: Option[Boolean] = None
+  ) {
 
     private[elasticsearch] def toJson: Json = {
-      val fromJson: Json        = from.fold(Obj())(f => Obj("from" -> f.toJson))
-      val sizeJson: Json        = size.fold(Obj())(s => Obj("size" -> s.toJson))
-      val highlightsJson: Json  = highlights.fold(Obj())(h => Obj("highlight" -> h.toJson(None)))
-      val searchAfterJson: Json = searchAfter.fold(Obj())(sa => Obj("search_after" -> sa))
-      val sortJson: Json        = sortBy.nonEmptyOrElse(Obj())(sb => Obj("sort" -> Arr(sb.map(_.toJson))))
-      val sourceJson: Json      =
+      val sourceJson: Option[(String, Json)] =
         (included, excluded) match {
           case (Chunk(), Chunk()) =>
-            Obj()
+            None
           case (is, Chunk()) =>
-            Obj("_source" -> Obj("includes" -> Arr(is.map(_.toJson))))
+            Some("_source" -> Obj("includes" -> Arr(is.map(_.toJson))))
           case (Chunk(), es) =>
-            Obj("_source" -> Obj("excludes" -> Arr(es.map(_.toJson))))
+            Some("_source" -> Obj("excludes" -> Arr(es.map(_.toJson))))
           case (is, es) =>
-            Obj("_source" -> Obj("includes" -> Arr(is.map(_.toJson)), "excludes" -> Arr(es.map(_.toJson))))
+            Some("_source" -> Obj("includes" -> Arr(is.map(_.toJson)), "excludes" -> Arr(es.map(_.toJson))))
         }
 
-      Obj("query" -> query.toJson(fieldPath = None)) merge
-        Obj("aggs" -> aggregation.toJson) merge
-        fromJson merge
-        sizeJson merge
-        highlightsJson merge
-        sortJson merge
-        searchAfterJson merge
-        sourceJson
+      Obj(
+        Chunk(
+          Some("query" -> query.toJson(fieldPath = None)),
+          from.map(f => "from" -> f.toJson),
+          size.map(s => "size" -> s.toJson),
+          highlights.map(h => "highlight" -> h.toJson(None)),
+          if (sortBy.nonEmpty) Some("sort" -> Arr(sortBy.map(_.toJson))) else None,
+          searchAfter.map(sa => "search_after" -> sa),
+          seqNoPrimaryTerm.map(value => "seq_no_primary_term" -> value.toJson),
+          version.map(value => "version" -> value.toJson),
+          sourceJson
+        ).flatten
+      )
     }
+  }
+
+  /**
+   * The builder methods shared by [[SearchRequest]] and [[SearchAndAggregateRequest]], implemented once on top of
+   * [[SearchParams]].
+   *
+   * @tparam R
+   *   the type of the request returned by the builder methods
+   */
+  private[elasticsearch] sealed trait SearchBuilder[R] {
+
+    private[elasticsearch] def params: SearchParams
+
+    private[elasticsearch] def withParams(f: SearchParams => SearchParams): R
+
+    private[elasticsearch] final def routing: Option[Routing] = params.routing
+
+    private[elasticsearch] final def selectors: String = params.selectors
+
+    final def from(value: Int): R =
+      withParams(_.copy(from = Some(value)))
+
+    final def highlights(value: Highlights): R =
+      withParams(_.copy(highlights = Some(value)))
+
+    final def routing(value: Routing): R =
+      withParams(_.copy(routing = Some(value)))
+
+    final def searchAfter(value: Json): R =
+      withParams(_.copy(searchAfter = Some(value)))
+
+    final def seqNoPrimaryTerm(value: Boolean): R =
+      withParams(_.copy(seqNoPrimaryTerm = Some(value)))
+
+    final def size(value: Int): R =
+      withParams(_.copy(size = Some(value)))
+
+    final def version(value: Boolean): R =
+      withParams(_.copy(version = Some(value)))
+
+    private[elasticsearch] final def withExcluded(fields: Chunk[String]): R =
+      withParams(p => p.copy(excluded = p.excluded ++ fields))
+
+    private[elasticsearch] final def withIncluded(fields: Chunk[String]): R =
+      withParams(p => p.copy(included = p.included ++ fields))
+
+    final def sort(sort: Sort, sorts: Sort*): R =
+      withParams(p => p.copy(sortBy = p.sortBy ++ (sort +: sorts)))
   }
 
   sealed trait UpdateRequest[X <: IsExecutable]

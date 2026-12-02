@@ -10,7 +10,7 @@ Aggregations are described with the `ElasticAggregation` data type, which can be
 import zio.elasticsearch.ElasticAggregation._
 ```
 
-Aggregation DSL methods that require a field solely accept field types that are defined as Elasticsearch primitives.
+Aggregation DSL methods that require a field solely accept field types that are defined as Elasticsearch primitives (see the [supported types](zio_prelude_schema.md)).
 You can pass field names simply as strings, or you can use the type-safe aggregation methods that make use of ZIO Schema's accessors.
 An example with a `max` aggregation is shown below:
 
@@ -83,13 +83,26 @@ In case the suffix is `"keyword"` or `"raw"` you can use `keyword` and `raw` met
 Aggregations are divided into three groups:
 
 - **metric** aggregations (e.g. `avg`, `max`, `stats`) compute metrics from field values,
-- **bucket** aggregations group documents into buckets and accept sub-aggregations through `withSubAgg`. They are either multi-bucket (`terms`, `range`, `ipRange`) or single-bucket (`filter`, `missing`, `sampler`),
-- **pipeline** aggregations (e.g. `bucketSelector`, `bucketSort`) work on the output of other aggregations.
+- **bucket** aggregations group documents into buckets and accept sub-aggregations through `withSubAgg`. They are either multi-bucket (`terms`, `histogram`, `dateHistogram`, `range`, `ipRange`, `filters`) or single-bucket (`filter`, `missing`, `sampler`),
+- **pipeline** aggregations work on the output of other aggregations. They are either sibling pipeline aggregations (`avgBucket`, `sumBucket`, `minBucket`, `maxBucket`, `statsBucket`), which work on the buckets of an aggregation on the same level, or parent pipeline aggregations (`bucketScript`, `bucketSelector`, `bucketSort`, `cumulativeSum`, `derivative`), which work on the buckets of their parent aggregation.
 
-Metric and bucket aggregations can be combined on the same level with `withAgg`, which returns `MultipleAggregations`.
+Metric, bucket and sibling pipeline aggregations can be combined on the same level with `withAgg`, which returns `MultipleAggregations`.
 Aggregations on the same level, and sub-aggregations of the same aggregation, must have unique names.
-Parent pipeline aggregations, such as `bucketSelector` and `bucketSort`, work on the buckets of their parent aggregation, so they can only be added as sub-aggregations of a multi-bucket aggregation.
-Using them on the top level of a request, or as a sub-aggregation of a single-bucket aggregation, is rejected at compile time:
+Pipeline aggregations refer to the metrics they work on with a buckets path, in which `>` separates the names of the aggregations (e.g. `"salesPerMonth>sales"`), and `_count` refers to the document count of a bucket:
+
+```scala
+import zio.elasticsearch.ElasticAggregation._
+import zio.elasticsearch.aggregation.CalendarInterval
+
+dateHistogramAggregation(name = "salesPerMonth", field = "date", interval = CalendarInterval.Month)
+  .withSubAgg(sumAggregation(name = "sales", field = "price"))
+  .withSubAgg(cumulativeSumAggregation(name = "cumulativeSales", bucketsPath = "sales"))
+  .withAgg(avgBucketAggregation(name = "averageMonthlySales", bucketsPath = "salesPerMonth>sales"))
+```
+
+Parent pipeline aggregations work on the buckets of their parent aggregation, so they can only be added as sub-aggregations of a multi-bucket aggregation.
+`cumulativeSum` and `derivative` work on consecutive buckets, so they can only be added as sub-aggregations of a `histogram` or `dateHistogram` aggregation.
+Using them anywhere else, e.g. on the top level of a request or as a sub-aggregation of a single-bucket aggregation, is rejected at compile time:
 
 ```scala
 import zio.elasticsearch.ElasticAggregation._
@@ -102,6 +115,7 @@ termsAggregation(name = "termsAggregation", field = "name.first_name.keyword")
 // does not compile
 maxAggregation(name = "maxAge", field = "age").withAgg(bucketSortAggregation(name = "bucketSort"))
 missingAggregation(name = "missingAggregation", field = "age").withSubAgg(bucketSortAggregation(name = "bucketSort"))
+termsAggregation(name = "termsAggregation", field = "name.first_name.keyword").withSubAgg(cumulativeSumAggregation(name = "cumulativeSum", bucketsPath = "_count"))
 ```
 
 Every aggregation also supports the `meta` method, which adds custom metadata that Elasticsearch returns together with the aggregation result:
@@ -124,3 +138,38 @@ ElasticRequest.aggregate(selectors = IndexName("index"), aggregation = termsAggr
 ElasticRequest.search(selectors = IndexName("index"), query = matchAll, aggregation = termsAggregation(name = "termsAggregation", field = User.name / Name.firstName.keyword))
 
 ```
+
+## Aggregation results
+
+Executing an `aggregate` or `search` request with an aggregation gives access to the aggregation results by name, either on the effect or on the result itself. Each supported aggregation has a typed accessor (`asAvgAggregation`, `asFilterAggregation`, `asTermsAggregation`, ...), and `aggregationAs` works for any result type:
+
+```scala
+import zio.elasticsearch.result.{MaxAggregationResult, TermsAggregationResult}
+
+val aggregation =
+  termsAggregation(name = "termsAggregation", field = "name.first_name.keyword")
+    .withSubAgg(maxAggregation(name = "maxAge", field = "age"))
+    .meta("color", "blue")
+
+val terms: RIO[Elasticsearch, Option[TermsAggregationResult]] =
+  Elasticsearch
+    .execute(ElasticRequest.aggregate(selectors = IndexName("index"), aggregation = aggregation))
+    .asTermsAggregation("termsAggregation")
+```
+
+An accessor returns `None` if there is no aggregation with the given name, and fails with a `DecodingException` if the aggregation is of another type.
+
+Results of multi-bucket aggregations (`terms`, `histogram`, `date_histogram`, `range`, `ip_range`, `filters`) contain `buckets`, each with its `key` and `docCount`. The type of the key depends on the aggregation: a `String` for `terms`, `range` and `ip_range`, a `Double` for `histogram`, a `Long` (milliseconds since the epoch, together with the formatted `keyAsString`) for `date_histogram`, and an `Option[String]` for `filters` (`None` for anonymous filters). Results of single-bucket aggregations (`filter`, `missing`, `sampler`) contain their `docCount`. Buckets and single-bucket results give access to the results of their sub-aggregations with `subAggregationAs`:
+
+```scala
+val maxAges: RIO[Elasticsearch, Chunk[Option[MaxAggregationResult]]] =
+  terms.flatMap { result =>
+    ZIO.foreach(Chunk.fromIterable(result.toList.flatMap(_.buckets))) { bucket =>
+      ZIO.fromEither(bucket.subAggregationAs[MaxAggregationResult]("maxAge"))
+    }
+  }
+```
+
+Elasticsearch returns the same result for several pipeline aggregations, so they share a result type: `avgBucket`, `sumBucket`, `cumulativeSum` and `bucketScript` return a `SimpleValueAggregationResult`, `minBucket` and `maxBucket` return a `BucketMetricValueAggregationResult` (with the `keys` of the matching buckets), `statsBucket` returns a `StatsAggregationResult` and `derivative` returns a `DerivativeAggregationResult`. Results of parent pipeline aggregations are in the buckets of their parent aggregation, so they are retrieved with `subAggregationAs`.
+
+Every result also contains the `meta` that was set on its aggregation (an empty map if none was set).

@@ -11,7 +11,7 @@ Queries are described with the `ElasticQuery` data type, which can be constructe
 import zio.elasticsearch.ElasticQuery._
 ```
 
-Query DSL methods that require a field solely accept field types that are defined as Elasticsearch primitives.
+Query DSL methods that require a field solely accept field types that are defined as Elasticsearch primitives (see the [supported types](zio_prelude_schema.md)).
 You can pass field names simply as strings, or you can use the type-safe query methods that make use of ZIO Schema's accessors. 
 An example with a `term` query is shown below:
 

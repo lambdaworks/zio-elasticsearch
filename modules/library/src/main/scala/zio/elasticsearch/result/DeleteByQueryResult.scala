@@ -14,19 +14,13 @@
  * limitations under the License.
  */
 
-package zio.elasticsearch.executor.response
+package zio.elasticsearch.result
 
-import zio.json.{DeriveJsonDecoder, JsonDecoder, jsonField}
+import zio.elasticsearch.executor.response.ByQueryResponse
 
-private[elasticsearch] final case class UpdateByQueryResponse(
-  took: Int,
-  total: Long,
-  updated: Long,
-  deleted: Long,
-  @jsonField("version_conflicts")
-  versionConflicts: Long
-)
+final case class DeleteByQueryResult(took: Int, total: Long, deleted: Long, versionConflicts: Long)
 
-private[elasticsearch] object UpdateByQueryResponse {
-  implicit val decoder: JsonDecoder[UpdateByQueryResponse] = DeriveJsonDecoder.gen[UpdateByQueryResponse]
+object DeleteByQueryResult {
+  private[elasticsearch] def from(response: ByQueryResponse): DeleteByQueryResult =
+    DeleteByQueryResult(response.took, response.total, response.deleted, response.versionConflicts)
 }

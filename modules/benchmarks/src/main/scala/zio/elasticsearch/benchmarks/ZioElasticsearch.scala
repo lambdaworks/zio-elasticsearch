@@ -19,11 +19,11 @@ package zio.elasticsearch.benchmarks
 import sttp.client4.httpclient.zio.SttpClient
 import zio._
 import zio.elasticsearch.ElasticQuery.matches
-import zio.elasticsearch.executor.Executor
-import zio.elasticsearch.{DocumentId, ElasticExecutor, ElasticRequest, IndexName}
+import zio.elasticsearch.{DocumentId, ElasticExecutor, ElasticRequest, Elasticsearch, IndexName}
 
-private[benchmarks] final class ZioElasticsearch private (runtime: Runtime.Scoped[Executor]) extends BenchmarkClient {
-  private val executor: Executor = runtime.environment.get[Executor]
+private[benchmarks] final class ZioElasticsearch private (runtime: Runtime.Scoped[Elasticsearch])
+    extends BenchmarkClient {
+  private val executor: Elasticsearch = runtime.environment.get[Elasticsearch]
 
   def upsert(index: IndexName, document: TestDocument): Task[Unit] =
     executor.execute(ElasticRequest.upsert(index, DocumentId(document.id), document))
@@ -68,5 +68,7 @@ private[benchmarks] final class ZioElasticsearch private (runtime: Runtime.Scope
 
 private[benchmarks] object ZioElasticsearch {
   def unsafeMake(backend: TaskLayer[SttpClient]): ZioElasticsearch =
-    new ZioElasticsearch(Unsafe.unsafe(implicit u => Runtime.unsafe.fromLayer(backend >>> ElasticExecutor.local)))
+    new ZioElasticsearch(
+      Unsafe.unsafe(implicit u => Runtime.unsafe.fromLayer(backend >>> ElasticExecutor.local >>> Elasticsearch.layer))
+    )
 }

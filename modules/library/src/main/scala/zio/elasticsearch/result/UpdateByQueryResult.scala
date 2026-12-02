@@ -16,7 +16,7 @@
 
 package zio.elasticsearch.result
 
-import zio.elasticsearch.executor.response.UpdateByQueryResponse
+import zio.elasticsearch.executor.response.ByQueryResponse
 
 final case class UpdateByQueryResult(
   took: Int,
@@ -27,6 +27,6 @@ final case class UpdateByQueryResult(
 )
 
 object UpdateByQueryResult {
-  def from(response: UpdateByQueryResponse): UpdateByQueryResult =
+  private[elasticsearch] def from(response: ByQueryResponse): UpdateByQueryResult =
     UpdateByQueryResult(response.took, response.total, response.updated, response.deleted, response.versionConflicts)
 }

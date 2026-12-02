@@ -49,3 +49,48 @@ result.provide(
   HttpClientZioBackend.layer()
 )
 ```
+
+`ElasticConfig` also configures how the executor connects to Elasticsearch:
+ - `credentials` authenticates requests with a username and a password (`ElasticCredentials("username", "password")`), an API key (`ElasticCredentials.ApiKey(encoded)`, or `ElasticCredentials.ApiKey(id, apiKey)`), or a bearer token (`ElasticCredentials.BearerToken(token)`),
+ - `pathPrefix` sends requests under a path, e.g. when Elasticsearch runs behind a reverse proxy at `https://host/es` (give the path unencoded, it is percent-encoded for you),
+ - `requestTimeout` fails a request if its response does not arrive in time. It must be positive. Without it, the sttp backend's default read timeout of one minute applies, so set a longer timeout for long-running requests such as large delete or update by query requests, or `Duration.Infinity` to disable it.
+
+```scala
+import zio._
+import zio.elasticsearch._
+import zio.elasticsearch.executor.ElasticCredentials
+
+val config: ElasticConfig =
+  ElasticConfig(host = "host", port = 443, useSSL = true)
+    .credentials(ElasticCredentials.ApiKey(id = "keyId", apiKey = "apiKey"))
+    .pathPrefix("es")
+    .requestTimeout(30.seconds)
+```
+
+Credentials are never written to the logs, and their `toString` masks the secret.
+
+## Handling errors
+
+Requests that Elasticsearch rejects fail with an `ElasticException`:
+- `UnauthorizedException` for a `401 Unauthorized` response and `ForbiddenException` for a `403 Forbidden` response,
+- `VersionConflictException` when an update by query or a delete by query request fails because of version conflicts,
+- `DecodingException` when the response cannot be decoded,
+- `ElasticHttpException` for any other unexpected response.
+
+`ElasticHttpException` holds the HTTP status code and the error that Elasticsearch returned in the response body, so you can react to specific errors without parsing the exception message:
+
+```scala
+import zio._
+import zio.elasticsearch._
+import zio.elasticsearch.ElasticQuery.matchAll
+import zio.elasticsearch.result.{ElasticHttpException, SearchResult}
+
+val search: RIO[Elasticsearch, Option[SearchResult]] =
+  Elasticsearch.execute(ElasticRequest.search(IndexName("index"), matchAll)).asSome.catchSome {
+    case e: ElasticHttpException if e.`type`.contains("index_not_found_exception") => ZIO.none
+  }
+```
+
+Besides the `status`, the error `type` and its `reason`, `ElasticHttpException` contains the `index` the error relates to, the `rootCause` and `causedBy` errors reported by Elasticsearch, and the response `body` for responses that do not contain an Elasticsearch error, for example when the request was answered by a proxy.
+
+`UnauthorizedException` and `ForbiddenException` hold the same details in their `error` field, so that, for example, the `reason` of a `403 Forbidden` response tells which privilege is missing.

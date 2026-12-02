@@ -21,10 +21,18 @@ import zio.elasticsearch.ElasticHighlight.highlight
 import zio.elasticsearch.ElasticIntervalRule.intervalMatch
 import zio.elasticsearch.ElasticQuery.{contains => _, _}
 import zio.elasticsearch.ElasticSort.sortBy
-import zio.elasticsearch.aggregation.{AggregationOrder, IpRangeBound, RangeBound}
+import zio.elasticsearch.aggregation.{
+  AggregationOrder,
+  CalendarInterval,
+  DateHistogramBounds,
+  FixedInterval,
+  GapPolicy,
+  HistogramBounds,
+  IpRangeBound,
+  RangeBound
+}
 import zio.elasticsearch.data.GeoPoint
-import zio.elasticsearch.domain.{PartialTestDocument, TestDocument, TestSubDocument}
-import zio.elasticsearch.executor.Executor
+import zio.elasticsearch.domain.{NumericDocument, PartialTestDocument, TestDocument, TestSubDocument}
 import zio.elasticsearch.query.DistanceUnit.Kilometers
 import zio.elasticsearch.query.FunctionScoreFunction.randomScoreFunction
 import zio.elasticsearch.query.MultiMatchType._
@@ -34,18 +42,29 @@ import zio.elasticsearch.query.sort.SourceType.NumberType
 import zio.elasticsearch.query.{Distance, FunctionScoreBoostMode, FunctionScoreFunction, InnerHits, MinimumShouldMatch}
 import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome}
 import zio.elasticsearch.result.{
+  BucketMetricValueAggregationResult,
+  DateHistogramAggregationBucketResult,
+  DateHistogramAggregationResult,
   DecodingException,
+  DerivativeAggregationResult,
   ElasticException,
+  ElasticHttpException,
   FilterAggregationResult,
+  FiltersAggregationBucketResult,
+  FiltersAggregationResult,
+  HistogramAggregationBucketResult,
+  HistogramAggregationResult,
   IpRangeAggregationBucketResult,
   IpRangeAggregationResult,
   Item,
   MaxAggregationResult,
+  MissingAggregationResult,
   MultiGetItem,
   MultiSearchItem,
   RangeAggregationBucketResult,
   RangeAggregationResult,
   SamplerAggregationResult,
+  SimpleValueAggregationResult,
   StatsAggregationResult,
   SumAggregationResult,
   TermsAggregationBucketResult,
@@ -61,14 +80,14 @@ import zio.test.TestAspect._
 import zio.test._
 import zio.{Chunk, URIO, ZIO}
 
-import java.time.LocalDate
+import java.time.{Duration, LocalDate, ZoneOffset}
 import scala.util.Random
 
 object HttpExecutorSpec extends IntegrationSpec {
 
-  private val deleteSelectorIndices: URIO[Executor, Unit] =
-    Executor.execute(ElasticRequest.deleteIndex(firstSelectorIndex)).ignore *>
-      Executor.execute(ElasticRequest.deleteIndex(secondSelectorIndex)).ignore
+  private val deleteSelectorIndices: URIO[Elasticsearch, Unit] =
+    Elasticsearch.execute(ElasticRequest.deleteIndex(firstSelectorIndex)).ignore *>
+      Elasticsearch.execute(ElasticRequest.deleteIndex(secondSelectorIndex)).ignore
 
   def spec: Spec[TestEnvironment, Any] = {
     (suite("Executor")(
@@ -77,72 +96,284 @@ object HttpExecutorSpec extends IntegrationSpec {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest
                       .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument.copy(doubleField = 20))
                   )
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest
                       .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument.copy(doubleField = 10))
                       .refreshTrue
                   )
                 aggregation = avgAggregation(name = "aggregationDouble", field = TestDocument.doubleField)
                 aggsRes    <-
-                  Executor
+                  Elasticsearch
                     .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
                     .asAvgAggregation("aggregationDouble")
               } yield assert(aggsRes.head.value)(isSome(equalTo(15.0)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("cardinality aggregation") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument.copy(intField = 10))
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument.copy(intField = 20))
                          .refreshTrue
                      )
                 aggregation = cardinalityAggregation(name = "aggregationInt", field = TestDocument.intField)
                 aggsRes    <-
-                  Executor
+                  Elasticsearch
                     .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
 
                 cardinalityAgg <- aggsRes.asCardinalityAggregation("aggregationInt")
               } yield assert(cardinalityAgg.map(_.value))(isSome(equalTo(2L)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("date histogram aggregation with parent and sibling pipeline aggregations") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
+              for {
+                _ <- indexHistogramDocuments(
+                       firstDocumentId  -> firstDocument,
+                       secondDocumentId -> secondDocument,
+                       thirdDocumentId  -> thirdDocument
+                     )
+                aggregation =
+                  dateHistogramAggregation("aggregation", TestDocument.dateField, CalendarInterval.Month)
+                    .withSubAgg(sumAggregation("sum", TestDocument.intField))
+                    .withSubAgg(cumulativeSumAggregation("cumulativeSum", "sum"))
+                    .withSubAgg(
+                      derivativeAggregation("derivative", "sum")
+                        .gapPolicy(GapPolicy.InsertZeros)
+                        .unit(CalendarInterval.Day)
+                    )
+                    .withSubAgg(bucketScriptAggregation("doubled", Script("params.sum * 2"), Map("sum" -> "sum")))
+                    .withAgg(avgBucketAggregation("avgBucket", "aggregation>sum"))
+                    .withAgg(sumBucketAggregation("sumBucket", "aggregation>sum").format("0.00"))
+                    .withAgg(minBucketAggregation("minBucket", "aggregation>sum"))
+                    .withAgg(maxBucketAggregation("maxBucket", "aggregation>sum"))
+                    .withAgg(statsBucketAggregation("statsBucket", "aggregation>sum").format("0.00"))
+                result <-
+                  Elasticsearch.execute(
+                    ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation)
+                  )
+                dateHistogram <- result.asDateHistogramAggregation("aggregation")
+                avgBucket     <- result.asAvgBucketAggregation("avgBucket")
+                sumBucket     <- result.asSumBucketAggregation("sumBucket")
+                minBucket     <- result.asMinBucketAggregation("minBucket")
+                maxBucket     <- result.asMaxBucketAggregation("maxBucket")
+                statsBucket   <- result.asStatsBucketAggregation("statsBucket")
+              } yield assert(dateHistogram)(
+                isSome(
+                  equalTo(
+                    DateHistogramAggregationResult(
+                      buckets = Chunk(
+                        DateHistogramAggregationBucketResult(
+                          key = 1704067200000L,
+                          keyAsString = Some("2024-01-01T00:00:00.000Z"),
+                          docCount = 2,
+                          subAggregations = Map(
+                            "sum"           -> SumAggregationResult(value = 35.0),
+                            "cumulativeSum" -> SimpleValueAggregationResult(value = Some(35.0), valueAsString = None),
+                            "doubled"       -> SimpleValueAggregationResult(value = Some(70.0), valueAsString = None)
+                          )
+                        ),
+                        DateHistogramAggregationBucketResult(
+                          key = 1706745600000L,
+                          keyAsString = Some("2024-02-01T00:00:00.000Z"),
+                          docCount = 0,
+                          subAggregations = Map(
+                            "sum"           -> SumAggregationResult(value = 0.0),
+                            "cumulativeSum" -> SimpleValueAggregationResult(value = Some(35.0), valueAsString = None),
+                            "derivative"    -> DerivativeAggregationResult(
+                              value = Some(-35.0),
+                              valueAsString = None,
+                              normalizedValue = Some(-35.0 / 31)
+                            )
+                          )
+                        ),
+                        DateHistogramAggregationBucketResult(
+                          key = 1709251200000L,
+                          keyAsString = Some("2024-03-01T00:00:00.000Z"),
+                          docCount = 1,
+                          subAggregations = Map(
+                            "sum"           -> SumAggregationResult(value = 40.0),
+                            "cumulativeSum" -> SimpleValueAggregationResult(value = Some(75.0), valueAsString = None),
+                            "derivative"    -> DerivativeAggregationResult(
+                              value = Some(40.0),
+                              valueAsString = None,
+                              normalizedValue = Some(40.0 / 29)
+                            ),
+                            "doubled" -> SimpleValueAggregationResult(value = Some(80.0), valueAsString = None)
+                          )
+                        )
+                      )
+                    )
+                  )
+                )
+              ) &&
+                assert(avgBucket)(
+                  isSome(equalTo(SimpleValueAggregationResult(value = Some(37.5), valueAsString = None)))
+                ) &&
+                assert(sumBucket)(
+                  isSome(equalTo(SimpleValueAggregationResult(value = Some(75.0), valueAsString = Some("75.00"))))
+                ) &&
+                assert(minBucket)(
+                  isSome(
+                    equalTo(
+                      BucketMetricValueAggregationResult(
+                        value = Some(35.0),
+                        valueAsString = None,
+                        keys = Chunk("2024-01-01T00:00:00.000Z")
+                      )
+                    )
+                  )
+                ) &&
+                assert(maxBucket)(
+                  isSome(
+                    equalTo(
+                      BucketMetricValueAggregationResult(
+                        value = Some(40.0),
+                        valueAsString = None,
+                        keys = Chunk("2024-03-01T00:00:00.000Z")
+                      )
+                    )
+                  )
+                ) &&
+                assert(statsBucket)(
+                  isSome(
+                    equalTo(
+                      StatsAggregationResult(
+                        count = 2,
+                        min = Some(35.0),
+                        max = Some(40.0),
+                        avg = Some(37.5),
+                        sum = 75.0,
+                        minAsString = Some("35.00"),
+                        maxAsString = Some("40.00"),
+                        avgAsString = Some("37.50"),
+                        sumAsString = Some("75.00")
+                      )
+                    )
+                  )
+                )
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("date histogram aggregation with fixed interval, offset, time zone, format and bounds") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
+              for {
+                _ <- indexHistogramDocuments(
+                       firstDocumentId  -> firstDocument,
+                       secondDocumentId -> secondDocument,
+                       thirdDocumentId  -> thirdDocument
+                     )
+                aggregation =
+                  dateHistogramAggregation("fixed", TestDocument.dateField, FixedInterval.days(1))
+                    .offset(Duration.ofHours(6))
+                    .minDocCount(1)
+                    .withAgg(
+                      dateHistogramAggregation("calendar", TestDocument.dateField, CalendarInterval.Month)
+                        .timeZone(ZoneOffset.ofHours(1))
+                        .format("yyyy-MM-dd")
+                        .hardBounds(DateHistogramBounds().max(LocalDate.of(2024, 2, 15)))
+                        .keyed
+                    )
+                    .withAgg(
+                      dateHistogramAggregation("extended", TestDocument.dateField, CalendarInterval.Month)
+                        .extendedBounds(
+                          DateHistogramBounds().min(LocalDate.of(2023, 12, 1)).max(LocalDate.of(2024, 4, 30))
+                        )
+                        .orderByKeyDesc
+                    )
+                result <-
+                  Elasticsearch.execute(
+                    ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation)
+                  )
+                fixed    <- result.asDateHistogramAggregation("fixed")
+                calendar <- result.asDateHistogramAggregation("calendar")
+                extended <- result.asDateHistogramAggregation("extended")
+              } yield assert(fixed.map(_.buckets.map(bucket => (bucket.keyAsString, bucket.docCount))))(
+                isSome(
+                  equalTo(
+                    Chunk(
+                      (Some("2024-01-04T06:00:00.000Z"), 1L),
+                      (Some("2024-01-19T06:00:00.000Z"), 1L),
+                      (Some("2024-03-01T06:00:00.000Z"), 1L)
+                    )
+                  )
+                )
+              ) &&
+                assert(calendar)(
+                  isSome(
+                    equalTo(
+                      DateHistogramAggregationResult(
+                        buckets = Chunk(
+                          DateHistogramAggregationBucketResult(
+                            key = 1704063600000L,
+                            keyAsString = Some("2024-01-01"),
+                            docCount = 2,
+                            subAggregations = Map.empty
+                          )
+                        )
+                      )
+                    )
+                  )
+                ) &&
+                assert(extended.map(_.buckets.map(bucket => (bucket.keyAsString, bucket.docCount))))(
+                  isSome(
+                    equalTo(
+                      Chunk(
+                        (Some("2024-04-01T00:00:00.000Z"), 0L),
+                        (Some("2024-03-01T00:00:00.000Z"), 1L),
+                        (Some("2024-02-01T00:00:00.000Z"), 0L),
+                        (Some("2024-01-01T00:00:00.000Z"), 2L),
+                        (Some("2023-12-01T00:00:00.000Z"), 0L)
+                      )
+                    )
+                  )
+                )
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("extended stats aggregation") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument.copy(intField = 100))
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument.copy(intField = 50))
                          .refreshTrue
                      )
                 aggregation = extendedStatsAggregation(name = "aggregation", field = TestDocument.intField).sigma(3)
                 aggsRes    <-
-                  Executor
+                  Elasticsearch
                     .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
                     .asExtendedStatsAggregation("aggregation")
               } yield assert(aggsRes.head.count)(equalTo(2L)) &&
@@ -165,36 +396,35 @@ object HttpExecutorSpec extends IntegrationSpec {
                 assert(aggsRes.head.stdDeviationBoundsResult.lowerSampling)(isSome(equalTo(-31.066017177982133)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("filter aggregation with max sub aggregation") {
-          val expectedResult = (
-            "aggregation",
+          val expectedResult =
             FilterAggregationResult(
               docCount = 2,
               subAggregations = Map(
                 "subAggregation" -> MaxAggregationResult(value = Some(5.0))
-              )
+              ),
+              meta = Map("color" -> Str("blue"))
             )
-          )
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
               for {
-                _                    <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _                    <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 firstDocumentUpdated  = firstDocument.copy(stringField = "test", intField = 7)
                 secondDocumentUpdated =
                   secondDocument.copy(stringField = "filterAggregation", intField = 3)
                 thirdDocumentUpdated =
                   thirdDocument.copy(stringField = "filterAggregation", intField = 5)
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](
                          firstSearchIndex,
                          firstDocumentId,
                          firstDocumentUpdated
                        )
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](
                            firstSearchIndex,
@@ -202,7 +432,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                            secondDocumentUpdated
                          )
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](
                            firstSearchIndex,
@@ -213,19 +443,148 @@ object HttpExecutorSpec extends IntegrationSpec {
                      )
                 query       = term(field = TestDocument.stringField, value = secondDocumentUpdated.stringField.toLowerCase)
                 aggregation =
-                  filterAggregation(name = "aggregation", query = query).withSubAgg(
-                    maxAggregation("subAggregation", TestDocument.intField)
-                  )
+                  filterAggregation(name = "aggregation", query = query)
+                    .meta("color", "blue")
+                    .withSubAgg(maxAggregation("subAggregation", TestDocument.intField))
                 aggsRes <-
-                  Executor
+                  Elasticsearch
                     .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
-                    .aggregations
-
-              } yield assert(aggsRes.head)(equalTo(expectedResult))
+                    .asFilterAggregation("aggregation")
+              } yield assert(aggsRes)(isSome(equalTo(expectedResult)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("filters aggregation with named and anonymous filters") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
+              for {
+                _ <- indexHistogramDocuments(
+                       firstDocumentId  -> firstDocument,
+                       secondDocumentId -> secondDocument,
+                       thirdDocumentId  -> thirdDocument
+                     )
+                aggregation =
+                  filtersAggregation(
+                    "named",
+                    "a" -> term(TestDocument.stringField.keyword, "a"),
+                    "b" -> term(TestDocument.stringField.keyword, "b")
+                  ).otherBucketKey("rest")
+                    .withSubAgg(maxAggregation("max", TestDocument.intField))
+                    .withAgg(
+                      filtersAggregation(
+                        "anonymous",
+                        term(TestDocument.stringField.keyword, "a"),
+                        range(TestDocument.intField).gte(30)
+                      ).otherBucketKey("rest")
+                    )
+                result <-
+                  Elasticsearch.execute(
+                    ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation)
+                  )
+                named     <- result.asFiltersAggregation("named")
+                anonymous <- result.asFiltersAggregation("anonymous")
+              } yield assert(named)(
+                isSome(
+                  equalTo(
+                    FiltersAggregationResult(
+                      buckets = Chunk(
+                        FiltersAggregationBucketResult(
+                          key = Some("a"),
+                          docCount = 2,
+                          subAggregations = Map("max" -> MaxAggregationResult(value = Some(40.0)))
+                        ),
+                        FiltersAggregationBucketResult(
+                          key = Some("b"),
+                          docCount = 1,
+                          subAggregations = Map("max" -> MaxAggregationResult(value = Some(25.0)))
+                        ),
+                        FiltersAggregationBucketResult(
+                          key = Some("rest"),
+                          docCount = 0,
+                          subAggregations = Map("max" -> MaxAggregationResult(value = None))
+                        )
+                      )
+                    )
+                  )
+                )
+              ) &&
+                assert(anonymous.map(_.buckets.map(bucket => (bucket.key, bucket.docCount))))(
+                  isSome(equalTo(Chunk((None, 2L), (None, 1L), (None, 1L))))
+                )
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("histogram aggregation with bounds, offset and keyed buckets") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
+              for {
+                _ <- indexHistogramDocuments(
+                       firstDocumentId  -> firstDocument,
+                       secondDocumentId -> secondDocument,
+                       thirdDocumentId  -> thirdDocument
+                     )
+                aggregation =
+                  histogramAggregation("histogram", TestDocument.intField, 20)
+                    .withSubAgg(maxAggregation("max", TestDocument.intField))
+                    .withAgg(
+                      histogramAggregation("extended", TestDocument.intField, 20)
+                        .offset(5)
+                        .extendedBounds(HistogramBounds().min(0).max(60))
+                    )
+                    .withAgg(
+                      histogramAggregation("hard", TestDocument.intField, 20)
+                        .hardBounds(HistogramBounds().max(30))
+                        .keyed
+                    )
+                result <-
+                  Elasticsearch.execute(
+                    ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation)
+                  )
+                histogram <- result.asHistogramAggregation("histogram")
+                extended  <- result.asHistogramAggregation("extended")
+                hard      <- result.asHistogramAggregation("hard")
+              } yield assert(histogram)(
+                isSome(
+                  equalTo(
+                    HistogramAggregationResult(
+                      buckets = Chunk(
+                        HistogramAggregationBucketResult(
+                          key = 0.0,
+                          keyAsString = None,
+                          docCount = 1,
+                          subAggregations = Map("max" -> MaxAggregationResult(value = Some(10.0)))
+                        ),
+                        HistogramAggregationBucketResult(
+                          key = 20.0,
+                          keyAsString = None,
+                          docCount = 1,
+                          subAggregations = Map("max" -> MaxAggregationResult(value = Some(25.0)))
+                        ),
+                        HistogramAggregationBucketResult(
+                          key = 40.0,
+                          keyAsString = None,
+                          docCount = 1,
+                          subAggregations = Map("max" -> MaxAggregationResult(value = Some(40.0)))
+                        )
+                      )
+                    )
+                  )
+                )
+              ) &&
+                assert(extended.map(_.buckets.map(bucket => (bucket.key, bucket.docCount))))(
+                  isSome(equalTo(Chunk((-15.0, 0L), (5.0, 1L), (25.0, 2L), (45.0, 0L))))
+                ) &&
+                assert(hard.map(_.buckets.map(bucket => (bucket.key, bucket.docCount))))(
+                  isSome(equalTo(Chunk((0.0, 1L), (20.0, 1L))))
+                )
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("IP range aggregation with max sub aggregation") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
@@ -244,15 +603,15 @@ object HttpExecutorSpec extends IntegrationSpec {
                   |""".stripMargin
 
               for {
-                _ <- Executor.execute(ElasticRequest.createIndex(ipRangeIndex, indexDefinition))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.createIndex(ipRangeIndex, indexDefinition))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](
                          ipRangeIndex,
                          firstDocumentId,
                          firstDocument.copy(stringField = "10.0.0.10", intField = 7)
                        )
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](
                            ipRangeIndex,
@@ -268,7 +627,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                     range = IpRangeBound().to("10.0.0.100"),
                     ranges = IpRangeBound().from("10.0.0.100")
                   ).withSubAgg(maxAggregation("subAggregation", TestDocument.intField))
-                result <- Executor
+                result <- Elasticsearch
                             .execute(ElasticRequest.aggregate(selectors = ipRangeIndex, aggregation = aggregation))
                             .asIpRangeAggregation("aggregation")
               } yield assert(result)(
@@ -297,7 +656,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 )
               )
           }
-        } @@ after(Executor.execute(ElasticRequest.deleteIndex(ipRangeIndex)).orDie),
+        } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(ipRangeIndex)).orDie),
         test("IP range aggregation with CIDR masks") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
@@ -315,15 +674,15 @@ object HttpExecutorSpec extends IntegrationSpec {
                   |""".stripMargin
 
               for {
-                _ <- Executor.execute(ElasticRequest.createIndex(ipRangeIndex, indexDefinition))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.createIndex(ipRangeIndex, indexDefinition))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](
                          ipRangeIndex,
                          firstDocumentId,
                          firstDocument.copy(stringField = "10.0.0.10")
                        )
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](
                            ipRangeIndex,
@@ -339,81 +698,81 @@ object HttpExecutorSpec extends IntegrationSpec {
                     range = IpRangeBound().mask("10.0.0.0/25").key("low"),
                     ranges = IpRangeBound().mask("10.0.0.128/25").key("high")
                   ).keyed
-                result <- Executor
+                result <- Elasticsearch
                             .execute(ElasticRequest.aggregate(selectors = ipRangeIndex, aggregation = aggregation))
                             .asIpRangeAggregation("aggregation")
               } yield assert(result.map(_.buckets.map(bucket => (bucket.key, bucket.docCount))))(
                 isSome(hasSameElements(Chunk("low" -> 1L, "high" -> 1L)))
               )
           }
-        } @@ after(Executor.execute(ElasticRequest.deleteIndex(ipRangeIndex)).orDie),
+        } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(ipRangeIndex)).orDie),
         test("max aggregation") {
           val expectedResponse = ("aggregationInt", MaxAggregationResult(value = Some(20.0)))
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument.copy(intField = 20))
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument.copy(intField = 10))
                          .refreshTrue
                      )
                 aggregation = maxAggregation(name = "aggregationInt", field = TestDocument.intField)
                 aggsRes    <-
-                  Executor
+                  Elasticsearch
                     .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
                     .aggregations
               } yield assert(aggsRes.head)(equalTo(expectedResponse))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("min aggregation") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument.copy(intField = 200))
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument.copy(intField = 23))
                          .refreshTrue
                      )
                 aggregation = minAggregation(name = "aggregationInt", field = TestDocument.intField)
                 aggsRes    <-
-                  Executor
+                  Elasticsearch
                     .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
                     .asMinAggregation("aggregationInt")
               } yield assert(aggsRes.head.value)(isSome(equalTo(23.0)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("percentile ranks aggregation") {
           val expectedResult = Map("500.0" -> Some(55.55555555555555), "600.0" -> Some(100.0))
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument.copy(intField = 400))
                      )
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest
                       .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument.copy(intField = 500))
                   )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, thirdDocumentId, thirdDocument.copy(intField = 550))
                          .refreshTrue
@@ -421,25 +780,25 @@ object HttpExecutorSpec extends IntegrationSpec {
                 aggregation =
                   percentileRanksAggregation(name = "aggregation", field = "intField", value = 500.0, values = 600.0)
                 aggsRes <-
-                  Executor
+                  Elasticsearch
                     .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
                     .asPercentileRanksAggregation("aggregation")
               } yield assert(aggsRes.head.values)(equalTo(expectedResult))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("percentiles aggregation") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -447,33 +806,33 @@ object HttpExecutorSpec extends IntegrationSpec {
                 aggregation =
                   percentilesAggregation(name = "aggregationInt", field = TestDocument.intField).percents(25, 50, 90)
                 aggsRes <-
-                  Executor
+                  Elasticsearch
                     .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
                     .asPercentilesAggregation("aggregationInt")
               } yield assert(aggsRes.head.values.size)(equalTo(3))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("percentiles aggregation with multi index") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](secondSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
                      )
                 aggregation =
                   percentilesAggregation(name = "aggregationInt", field = TestDocument.intField).percents(25, 50, 90)
-                aggsRes <- Executor
+                aggsRes <- Elasticsearch
                              .execute(
                                ElasticRequest.aggregate(
                                  selectors = MultiIndex.names(firstSearchIndex, secondSearchIndex),
@@ -484,30 +843,30 @@ object HttpExecutorSpec extends IntegrationSpec {
               } yield assert(aggsRes.head.values.size)(equalTo(3))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ) @@ around(
-          Executor.execute(ElasticRequest.createIndex(secondSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
         ),
         test("percentiles aggregation with index pattern") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](secondSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
                      )
                 aggregation =
                   percentilesAggregation(name = "aggregationInt", field = TestDocument.intField).percents(25, 50, 90)
-                aggsRes <- Executor
+                aggsRes <- Elasticsearch
                              .execute(
                                ElasticRequest.aggregate(
                                  selectors = IndexPatternAll,
@@ -518,21 +877,21 @@ object HttpExecutorSpec extends IntegrationSpec {
               } yield assert(aggsRes.head.values.size)(equalTo(3))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ) @@ around(
-          Executor.execute(ElasticRequest.createIndex(secondSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
         ),
         test("percentiles aggregation as sub aggregation") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -541,29 +900,29 @@ object HttpExecutorSpec extends IntegrationSpec {
                   termsAggregation(name = "first", field = TestDocument.stringField.keyword)
                     .withSubAgg(percentilesAggregation(name = "second", field = TestSubDocument.intField))
                 aggsRes <-
-                  Executor
+                  Elasticsearch
                     .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
                     .aggregations
               } yield assert(aggsRes)(isNonEmpty)
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("range aggregation with max sub aggregation") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument.copy(intField = 20))
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument.copy(intField = 120))
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, thirdDocumentId, thirdDocument.copy(intField = 180))
                          .refreshTrue
@@ -575,7 +934,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                     range = RangeBound().to(100),
                     ranges = RangeBound().from(100).to(200)
                   ).withSubAgg(maxAggregation("subAggregation", TestDocument.intField))
-                result <- Executor
+                result <- Elasticsearch
                             .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
                             .asRangeAggregation("aggregation")
               } yield assert(result)(
@@ -604,19 +963,19 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("range aggregation with keyed buckets") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument.copy(intField = 20))
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument.copy(intField = 120))
                          .refreshTrue
@@ -628,7 +987,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                     range = RangeBound().to(100).key("low"),
                     ranges = RangeBound().from(100).key("high")
                   ).keyed
-                result <- Executor
+                result <- Elasticsearch
                             .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
                             .asRangeAggregation("aggregation")
               } yield assert(result.map(_.buckets.map(bucket => (bucket.key, bucket.docCount))))(
@@ -636,8 +995,8 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("sampler aggregation with sum and terms sub aggregations") {
           (
@@ -682,13 +1041,13 @@ object HttpExecutorSpec extends IntegrationSpec {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (docIdA, docA, docIdB, docB, docIdC, docC) =>
               for {
-                _        <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _        <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 documentA = docA.copy(stringField = "abc", intField = 10)
                 documentB = docB.copy(stringField = "def", intField = 20)
                 documentC = docC.copy(stringField = "ghi", intField = 15)
-                _        <- Executor.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, docIdA, documentA))
-                _        <- Executor.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, docIdB, documentB))
-                _        <- Executor.execute(
+                _        <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, docIdA, documentA))
+                _        <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, docIdB, documentB))
+                _        <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, docIdC, documentC).refreshTrue
                      )
                 aggregation = samplerAggregation(
@@ -697,7 +1056,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                               ).withSubAgg(termsAggregation("string_categories", TestDocument.stringField.keyword))
                                 .maxDocumentsPerShard(100)
                 aggsRes <-
-                  Executor
+                  Elasticsearch
                     .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
                     .aggregations
                     .map(_.head)
@@ -739,30 +1098,30 @@ object HttpExecutorSpec extends IntegrationSpec {
               } yield assert(aggsRes)(equalTo(expectedResult))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("stats aggregation") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument.copy(intField = 7))
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument.copy(intField = 6))
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, thirdDocumentId, thirdDocument.copy(intField = 10))
                          .refreshTrue
                      )
                 aggregation = statsAggregation(name = "aggregation", field = TestDocument.intField)
                 aggsRes    <-
-                  Executor
+                  Elasticsearch
                     .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
                     .asStatsAggregation("aggregation")
               } yield assert(aggsRes.head.count)(equalTo(3L)) &&
@@ -773,43 +1132,43 @@ object HttpExecutorSpec extends IntegrationSpec {
 
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("sum aggregation") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument.copy(intField = 200))
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument.copy(intField = 23))
                          .refreshTrue
                      )
                 aggregation = sumAggregation(name = "aggregationInt", field = TestDocument.intField)
                 aggsRes    <-
-                  Executor
+                  Elasticsearch
                     .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
                     .asSumAggregation("aggregationInt")
               } yield assert(aggsRes.head.value)(equalTo(223.0))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("terms aggregation with max sub aggregation") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -819,29 +1178,29 @@ object HttpExecutorSpec extends IntegrationSpec {
                     maxAggregation("subAggregation", TestDocument.intField)
                   )
                 aggsRes <-
-                  Executor
+                  Elasticsearch
                     .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
                     .aggregations
               } yield assert(aggsRes)(isNonEmpty)
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("terms aggregations on boolean and date fields") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               val date = LocalDate.of(2023, 10, 1)
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](
                          firstSearchIndex,
                          firstDocumentId,
                          firstDocument.copy(booleanField = true, dateField = date)
                        )
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](
                            firstSearchIndex,
@@ -854,7 +1213,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                                 termsAggregation(name = "aggregationBoolean", field = "booleanField"),
                                 termsAggregation(name = "aggregationDate", field = "dateField")
                               )
-                aggsRes <- Executor
+                aggsRes <- Elasticsearch
                              .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
                 booleanAgg <- aggsRes.asTermsAggregation("aggregationBoolean")
                 dateAgg    <- aggsRes.asTermsAggregation("aggregationDate")
@@ -893,18 +1252,18 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("missing aggregations") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -916,7 +1275,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                                 ),
                                 missingAggregation(name = "aggregationString", field = "stringField.keyword")
                               )
-                aggsRes <- Executor
+                aggsRes <- Elasticsearch
                              .execute(
                                ElasticRequest
                                  .aggregate(selectors = firstSearchIndex, aggregation = aggregation)
@@ -925,18 +1284,55 @@ object HttpExecutorSpec extends IntegrationSpec {
               } yield assert(aggsRes)(isNonEmpty)
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("missing aggregation with max sub aggregation") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
+              for {
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
+                       ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
+                     )
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
+                         .refreshTrue
+                     )
+                aggregation = missingAggregation(name = "aggregation", field = "nonExistingField")
+                                .withSubAgg(maxAggregation("subAggregation", TestDocument.intField))
+                aggsRes <- Elasticsearch
+                             .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                             .asMissingAggregation("aggregation")
+              } yield assert(aggsRes)(
+                isSome(
+                  equalTo(
+                    MissingAggregationResult(
+                      docCount = 2,
+                      subAggregations = Map(
+                        "subAggregation" -> MaxAggregationResult(
+                          value = Some(math.max(firstDocument.intField, secondDocument.intField).toDouble)
+                        )
+                      )
+                    )
+                  )
+                )
+              )
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("multiple terms aggregations") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -948,7 +1344,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                                 ),
                                 termsAggregation(name = "aggregationInt", field = "intField.keyword")
                               )
-                aggsRes <- Executor
+                aggsRes <- Elasticsearch
                              .execute(
                                ElasticRequest
                                  .aggregate(selectors = firstSearchIndex, aggregation = aggregation)
@@ -957,19 +1353,19 @@ object HttpExecutorSpec extends IntegrationSpec {
               } yield assert(aggsRes)(isNonEmpty)
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("terms aggregation with nested max and bucket sort") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument.copy(intField = 5))
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument.copy(intField = 2))
                          .refreshTrue
@@ -986,7 +1382,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                       )
                     )
                     .size(1)
-                aggsRes <- Executor
+                aggsRes <- Elasticsearch
                              .execute(
                                ElasticRequest
                                  .aggregate(selectors = firstSearchIndex, aggregation = aggregation)
@@ -995,16 +1391,16 @@ object HttpExecutorSpec extends IntegrationSpec {
               } yield assert(agg.map(_.buckets.size))(isSome(equalTo(1)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("value count aggregation") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest
                       .upsert[TestDocument](
                         firstSearchIndex,
@@ -1013,7 +1409,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                       )
                   )
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest
                       .upsert[TestDocument](
                         firstSearchIndex,
@@ -1024,23 +1420,23 @@ object HttpExecutorSpec extends IntegrationSpec {
                   )
                 aggregation = valueCountAggregation(name = "aggregation", field = TestDocument.stringField.keyword)
                 aggsRes    <-
-                  Executor
+                  Elasticsearch
                     .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
                     .asValueCountAggregation("aggregation")
 
               } yield assert(aggsRes.head.value)(equalTo(2L))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("weighted avg aggregation") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest
                       .upsert[TestDocument](
                         firstSearchIndex,
@@ -1049,7 +1445,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                       )
                   )
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest
                       .upsert[TestDocument](
                         firstSearchIndex,
@@ -1064,22 +1460,22 @@ object HttpExecutorSpec extends IntegrationSpec {
                                 weightField = TestDocument.intField
                               )
                 aggsRes <-
-                  Executor
+                  Elasticsearch
                     .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
                     .asWeightedAvgAggregation("weightedAggregation")
               } yield assert(aggsRes.head.value)(isSome(equalTo(8.0)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
       ),
       suite("search with aggregation")(
         test("metric aggregations over a query with no matches") {
           checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
             for {
-              _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-              _ <- Executor.execute(
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
                      ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
                    )
               aggregation =
@@ -1088,7 +1484,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                   .withAgg(
                     extendedStatsAggregation(name = "aggregationExtendedStats", field = TestDocument.doubleField)
                   )
-              res <- Executor.execute(
+              res <- Elasticsearch.execute(
                        ElasticRequest.search(
                          selectors = firstSearchIndex,
                          query = ids("non-existing-id"),
@@ -1105,18 +1501,18 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("match all with multiple terms aggregations") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -1126,7 +1522,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                                 name = "aggregationString",
                                 field = TestDocument.stringField.keyword
                               ).withAgg(termsAggregation("aggregationInt", "intField"))
-                res <- Executor.execute(
+                res <- Elasticsearch.execute(
                          ElasticRequest
                            .search(
                              selectors = firstSearchIndex,
@@ -1141,26 +1537,26 @@ object HttpExecutorSpec extends IntegrationSpec {
               } yield assert(docs.length)(equalTo(1)) && assert(aggs)(isNonEmpty)
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("match all with terms aggregations and search after") {
           checkOnce(genTestDocument) { firstDocument =>
             for {
-              _   <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
               reqs = (0 to 20).map { i =>
                        ElasticRequest.create[TestDocument](
                          firstSearchIndex,
                          firstDocument.copy(stringField = Random.alphanumeric.take(5).mkString, intField = i)
                        )
                      }
-              _          <- Executor.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              _          <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
               query       = matchAll
               aggregation = termsAggregation(
                               name = "aggregationString",
                               field = TestDocument.stringField.keyword
                             ).withAgg(termsAggregation("aggregationInt", "intField"))
-              res <- Executor
+              res <- Elasticsearch
                        .execute(
                          ElasticRequest
                            .search(selectors = firstSearchIndex, query = query, aggregation = aggregation)
@@ -1170,7 +1566,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                            )
                        )
               sa   <- res.lastSortValue
-              res2 <- Executor
+              res2 <- Elasticsearch
                         .execute(
                           ElasticRequest
                             .search(selectors = firstSearchIndex, query = query, aggregation = aggregation)
@@ -1185,8 +1581,8 @@ object HttpExecutorSpec extends IntegrationSpec {
             } yield assert(docs.length)(equalTo(10)) && assert(aggs)(isNonEmpty)
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("match all with terms aggregations and descending sort") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
@@ -1194,12 +1590,12 @@ object HttpExecutorSpec extends IntegrationSpec {
               val firstDocumentWithFixedIntField  = firstDocument.copy(intField = 25)
               val secondDocumentWithFixedIntField = secondDocument.copy(intField = 32)
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocumentWithFixedIntField)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocumentWithFixedIntField)
                          .refreshTrue
@@ -1210,7 +1606,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                     name = "aggregationString",
                     field = TestDocument.stringField.keyword
                   ).withAgg(termsAggregation("aggregationInt", "intField.keyword"))
-                res <- Executor.execute(
+                res <- Elasticsearch.execute(
                          ElasticRequest
                            .search(
                              selectors = firstSearchIndex,
@@ -1225,8 +1621,8 @@ object HttpExecutorSpec extends IntegrationSpec {
                 assert(aggs)(isNonEmpty)
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("sampler aggregation") {
           val expectedAggResult = SamplerAggregationResult(
@@ -1259,10 +1655,10 @@ object HttpExecutorSpec extends IntegrationSpec {
               val documentC          = docC.copy(stringField = "zio-elasticsearch")
               val expectedSearchDocs = Chunk(documentA, documentC)
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, docIdA, documentA))
-                _ <- Executor.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, docIdB, documentB))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, docIdA, documentA))
+                _ <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, docIdB, documentB))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, docIdC, documentC).refreshTrue
                      )
                 searchQuery = matches(TestDocument.stringField, "zio")
@@ -1271,7 +1667,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                                 termsAggregation("sampled_strings", TestDocument.stringField.keyword)
                               )
                                 .maxDocumentsPerShard(2)
-                res <- Executor.execute(
+                res <- Elasticsearch.execute(
                          ElasticRequest
                            .search(
                              selectors = firstSearchIndex,
@@ -1286,20 +1682,20 @@ object HttpExecutorSpec extends IntegrationSpec {
                 assert(samplerAgg)(isSome(equalTo(expectedAggResult)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("terms aggregations with nested max and bucketSelector") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument.copy(intField = 5))
                      )
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest
                       .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument.copy(intField = 100))
                       .refreshTrue
@@ -1317,7 +1713,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                         bucketsPath = Map("aggregation_int" -> "aggregationInt")
                       )
                     )
-                res <- Executor.execute(
+                res <- Elasticsearch.execute(
                          ElasticRequest
                            .search(
                              selectors = firstSearchIndex,
@@ -1332,38 +1728,38 @@ object HttpExecutorSpec extends IntegrationSpec {
               )(isSome(equalTo(1)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
       ) @@ shrinks(0),
       suite("counting")(
         test("count with query") {
           checkOnce(genTestDocument) { document =>
             for {
-              _ <- Executor.execute(ElasticRequest.deleteByQuery(firstCountIndex, matchAll))
-              _ <- Executor.execute(
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstCountIndex, matchAll))
+              _ <- Elasticsearch.execute(
                      ElasticRequest.create[TestDocument](firstCountIndex, document).refreshTrue
                    )
-              res <- Executor.execute(ElasticRequest.count(firstCountIndex, matchAll))
+              res <- Elasticsearch.execute(ElasticRequest.count(firstCountIndex, matchAll))
             } yield assert(res)(equalTo(1L))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstCountIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstCountIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstCountIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstCountIndex)).orDie
         ),
         test("count without query") {
           checkOnce(genTestDocument) { document =>
             for {
-              _ <- Executor.execute(ElasticRequest.deleteByQuery(secondCountIndex, matchAll))
-              _ <- Executor.execute(
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondCountIndex, matchAll))
+              _ <- Elasticsearch.execute(
                      ElasticRequest.create[TestDocument](secondCountIndex, document).refreshTrue
                    )
-              res <- Executor.execute(ElasticRequest.count(secondCountIndex))
+              res <- Elasticsearch.execute(ElasticRequest.count(secondCountIndex))
             } yield assert(res)(equalTo(1L))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(secondCountIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(secondCountIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(secondCountIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondCountIndex)).orDie
         )
       ) @@ shrinks(0),
       suite("index selectors in count, update by query and delete by query")(
@@ -1373,20 +1769,24 @@ object HttpExecutorSpec extends IntegrationSpec {
             val pattern = IndexPattern("selector-index-*")
 
             for {
-              _ <- Executor.execute(ElasticRequest.create[TestDocument](firstSelectorIndex, firstDocument).refreshTrue)
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.create[TestDocument](firstSelectorIndex, firstDocument).refreshTrue
+                   )
               _ <-
-                Executor.execute(ElasticRequest.create[TestDocument](secondSelectorIndex, secondDocument).refreshTrue)
-              countAll     <- Executor.execute(ElasticRequest.count(indices))
-              countPattern <- Executor.execute(ElasticRequest.count(pattern, matchAll))
+                Elasticsearch.execute(
+                  ElasticRequest.create[TestDocument](secondSelectorIndex, secondDocument).refreshTrue
+                )
+              countAll     <- Elasticsearch.execute(ElasticRequest.count(indices))
+              countPattern <- Elasticsearch.execute(ElasticRequest.count(pattern, matchAll))
               _            <-
-                Executor.execute(
+                Elasticsearch.execute(
                   ElasticRequest
                     .updateAllByQuery(pattern, Script("ctx._source['intField'] = params['value']").params("value" -> 7))
                     .refreshTrue
                 )
-              countUpdated <- Executor.execute(ElasticRequest.count(indices, term(TestDocument.intField, 7)))
-              _            <- Executor.execute(ElasticRequest.deleteByQuery(indices, matchAll).refreshTrue)
-              countDeleted <- Executor.execute(ElasticRequest.count(pattern))
+              countUpdated <- Elasticsearch.execute(ElasticRequest.count(indices, term(TestDocument.intField, 7)))
+              _            <- Elasticsearch.execute(ElasticRequest.deleteByQuery(indices, matchAll).refreshTrue)
+              countDeleted <- Elasticsearch.execute(ElasticRequest.count(pattern))
             } yield assert(countAll)(equalTo(2L)) &&
               assert(countPattern)(equalTo(2L)) &&
               assert(countUpdated)(equalTo(2L)) &&
@@ -1397,37 +1797,81 @@ object HttpExecutorSpec extends IntegrationSpec {
           val pattern = IndexPattern("selector-index-missing-*")
 
           for {
-            count    <- Executor.execute(ElasticRequest.count(pattern))
-            deletion <- Executor.execute(ElasticRequest.deleteByQuery(pattern, matchAll))
-          } yield assert(count)(equalTo(0L)) && assert(deletion)(equalTo(DeletionOutcome.Deleted))
+            count    <- Elasticsearch.execute(ElasticRequest.count(pattern))
+            deletion <- Elasticsearch.execute(ElasticRequest.deleteByQuery(pattern, matchAll))
+          } yield assert(count)(equalTo(0L)) && assert(deletion.deleted)(equalTo(0L))
         },
         test("multiple indices with a missing index") {
           val indices = MultiIndex.names(firstSelectorIndex, IndexName("selector-index-missing"))
 
-          for {
-            deletion <- Executor.execute(ElasticRequest.deleteByQuery(indices, matchAll))
-            count    <- Executor.execute(ElasticRequest.count(indices)).either
-          } yield assert(deletion)(equalTo(DeletionOutcome.NotFound)) &&
-            assert(count)(isLeft(assertException("index_not_found_exception")))
+          checkOnce(genDocumentId, genTestDocument) { (id, document) =>
+            val updateScript =
+              Script("ctx._source['intField'] = params['value']").params("value" -> (document.intField ^ 1))
+            val missingIndex =
+              isSubtype[ElasticHttpException](hasField("type", _.`type`, isSome(equalTo("index_not_found_exception"))))
+
+            for {
+              _        <- Elasticsearch.execute(ElasticRequest.create(firstSelectorIndex, id, document).refreshTrue)
+              deletion <- Elasticsearch.execute(ElasticRequest.deleteByQuery(indices, matchAll).refreshTrue).either
+              update   <- Elasticsearch.execute(ElasticRequest.updateAllByQuery(indices, updateScript).refreshTrue).either
+              count    <- Elasticsearch.execute(ElasticRequest.count(indices)).either
+              existing <- Elasticsearch.execute(
+                            ElasticRequest.count(firstSelectorIndex, term(TestDocument.intField, document.intField))
+                          )
+            } yield assert(deletion)(isLeft(missingIndex)) && assert(update)(isLeft(missingIndex)) &&
+              assert(count)(isLeft(missingIndex)) && assert(existing)(equalTo(1L))
+          }
         }
       ) @@ around(
         deleteSelectorIndices *>
-          Executor.execute(ElasticRequest.createIndex(firstSelectorIndex)) *>
-          Executor.execute(ElasticRequest.createIndex(secondSelectorIndex)),
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSelectorIndex)) *>
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSelectorIndex)),
         deleteSelectorIndices
       ) @@ sequential @@ shrinks(0),
+      suite("primitive types")(
+        test("range queries with Short and BigInt values on short and unsigned_long fields") {
+          val docs = Chunk(
+            NumericDocument(shortField = 1, bigField = BigInt(5)),
+            NumericDocument(shortField = 10, bigField = BigInt("18446744073709551615"))
+          )
+
+          for {
+            _ <- ZIO.foreachDiscard(docs.zipWithIndex) { case (doc, i) =>
+                   Elasticsearch.execute(ElasticRequest.upsert(primitivesIndex, DocumentId(s"doc-$i"), doc).refreshTrue)
+                 }
+            shortCount <-
+              Elasticsearch.execute(
+                ElasticRequest.count(primitivesIndex, range(NumericDocument.shortField).gte(5.toShort))
+              )
+            bigCount <- Elasticsearch.execute(
+                          ElasticRequest.count(
+                            primitivesIndex,
+                            range(NumericDocument.bigField).gt(BigInt("9223372036854775807"))
+                          )
+                        )
+          } yield assert(shortCount)(equalTo(1L)) && assert(bigCount)(equalTo(1L))
+        } @@ around(
+          Elasticsearch.execute(
+            ElasticRequest.createIndex(
+              primitivesIndex,
+              """{ "mappings": { "properties": { "shortField": { "type": "short" }, "bigField": { "type": "unsigned_long" } } } }"""
+            )
+          ),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(primitivesIndex)).orDie
+        )
+      ),
       suite("creating document")(
         test("create document") {
           checkOnce(genTestDocument) { document =>
             for {
-              docId <- Executor.execute(ElasticRequest.create[TestDocument](index, document))
-              res   <- Executor.execute(ElasticRequest.getById(index, docId)).documentAs[TestDocument]
+              docId <- Elasticsearch.execute(ElasticRequest.create[TestDocument](index, document))
+              res   <- Elasticsearch.execute(ElasticRequest.getById(index, docId)).documentAs[TestDocument]
             } yield assert(res)(isSome(equalTo(document)))
           }
         },
         test("create document with ID") {
           checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
-            assertZIO(Executor.execute(ElasticRequest.create[TestDocument](index, documentId, document)))(
+            assertZIO(Elasticsearch.execute(ElasticRequest.create[TestDocument](index, documentId, document)))(
               equalTo(CreationOutcome.Created)
             )
           }
@@ -1435,8 +1879,8 @@ object HttpExecutorSpec extends IntegrationSpec {
         test("return AlreadyExists for existing document") {
           checkOnce(genDocumentId, genTestDocument, genTestDocument) { (documentId, firstDocument, secondDocument) =>
             for {
-              _   <- Executor.execute(ElasticRequest.upsert[TestDocument](index, documentId, firstDocument))
-              res <- Executor.execute(ElasticRequest.create[TestDocument](index, documentId, secondDocument))
+              _   <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](index, documentId, firstDocument))
+              res <- Elasticsearch.execute(ElasticRequest.create[TestDocument](index, documentId, secondDocument))
             } yield assert(res)(equalTo(CreationOutcome.AlreadyExists))
           }
         }
@@ -1444,14 +1888,14 @@ object HttpExecutorSpec extends IntegrationSpec {
       suite("creating index")(
         test("create index and return AlreadyExists for existing") {
           for {
-            res1 <- Executor.execute(ElasticRequest.createIndex(createIndexTestName))
-            res2 <- Executor.execute(ElasticRequest.createIndex(createIndexTestName))
+            res1 <- Elasticsearch.execute(ElasticRequest.createIndex(createIndexTestName))
+            res2 <- Elasticsearch.execute(ElasticRequest.createIndex(createIndexTestName))
           } yield assert(res1)(equalTo(CreationOutcome.Created)) &&
             assert(res2)(equalTo(CreationOutcome.AlreadyExists))
         },
         test("fail to create index with invalid mapping") {
           assertZIO(
-            Executor
+            Elasticsearch
               .execute(
                 ElasticRequest.createIndex(
                   createIndexTestName,
@@ -1459,17 +1903,29 @@ object HttpExecutorSpec extends IntegrationSpec {
                 )
               )
               .exit
-          )(fails(isSubtype[ElasticException](assertException("mapper_parsing_exception"))))
+          )(
+            fails(
+              isSubtype[ElasticHttpException](
+                hasField[ElasticHttpException, Int]("status", _.status, equalTo(400)) &&
+                  hasField[ElasticHttpException, Option[String]](
+                    "type",
+                    _.`type`,
+                    isSome(equalTo("mapper_parsing_exception"))
+                  ) &&
+                  assertException("mapper_parsing_exception")
+              )
+            )
+          )
         }
-      ) @@ after(Executor.execute(ElasticRequest.deleteIndex(createIndexTestName)).orDie),
+      ) @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(createIndexTestName)).orDie),
       suite("upserting document")(
         test("upsert create and update") {
           checkOnce(genDocumentId, genTestDocument, genTestDocument) { (documentId, firstDocument, secondDocument) =>
             for {
-              _    <- Executor.execute(ElasticRequest.upsert[TestDocument](index, documentId, firstDocument))
-              doc1 <- Executor.execute(ElasticRequest.getById(index, documentId)).documentAs[TestDocument]
-              _    <- Executor.execute(ElasticRequest.upsert[TestDocument](index, documentId, secondDocument))
-              doc2 <- Executor.execute(ElasticRequest.getById(index, documentId)).documentAs[TestDocument]
+              _    <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](index, documentId, firstDocument))
+              doc1 <- Elasticsearch.execute(ElasticRequest.getById(index, documentId)).documentAs[TestDocument]
+              _    <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](index, documentId, secondDocument))
+              doc2 <- Elasticsearch.execute(ElasticRequest.getById(index, documentId)).documentAs[TestDocument]
             } yield assert(doc1)(isSome(equalTo(firstDocument))) &&
               assert(doc2)(isSome(equalTo(secondDocument)))
           }
@@ -1479,9 +1935,9 @@ object HttpExecutorSpec extends IntegrationSpec {
         test("delete existing and return NotFound for missing") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId) { (documentId, document, missingId) =>
             for {
-              _    <- Executor.execute(ElasticRequest.upsert[TestDocument](index, documentId, document))
-              res1 <- Executor.execute(ElasticRequest.deleteById(index, documentId))
-              res2 <- Executor.execute(ElasticRequest.deleteById(index, missingId))
+              _    <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](index, documentId, document))
+              res1 <- Elasticsearch.execute(ElasticRequest.deleteById(index, documentId))
+              res2 <- Elasticsearch.execute(ElasticRequest.deleteById(index, missingId))
             } yield assert(res1)(equalTo(DeletionOutcome.Deleted)) &&
               assert(res2)(equalTo(DeletionOutcome.NotFound))
           }
@@ -1491,9 +1947,9 @@ object HttpExecutorSpec extends IntegrationSpec {
         test("delete existing and return NotFound for missing") {
           checkOnce(genIndexName, genIndexName) { (name, missingName) =>
             for {
-              _    <- Executor.execute(ElasticRequest.createIndex(name))
-              res1 <- Executor.execute(ElasticRequest.deleteIndex(name))
-              res2 <- Executor.execute(ElasticRequest.deleteIndex(missingName))
+              _    <- Elasticsearch.execute(ElasticRequest.createIndex(name))
+              res1 <- Elasticsearch.execute(ElasticRequest.deleteIndex(name))
+              res2 <- Elasticsearch.execute(ElasticRequest.deleteIndex(missingName))
             } yield assert(res1)(equalTo(DeletionOutcome.Deleted)) &&
               assert(res2)(equalTo(DeletionOutcome.NotFound))
           }
@@ -1503,9 +1959,9 @@ object HttpExecutorSpec extends IntegrationSpec {
         test("exists and not exists") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId) { (documentId, document, missingId) =>
             for {
-              _    <- Executor.execute(ElasticRequest.upsert[TestDocument](index, documentId, document))
-              res1 <- Executor.execute(ElasticRequest.exists(index, documentId))
-              res2 <- Executor.execute(ElasticRequest.exists(index, missingId))
+              _    <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](index, documentId, document))
+              res1 <- Elasticsearch.execute(ElasticRequest.exists(index, documentId))
+              res2 <- Elasticsearch.execute(ElasticRequest.exists(index, missingId))
             } yield assert(res1)(isTrue) &&
               assert(res2)(isFalse)
           }
@@ -1515,21 +1971,39 @@ object HttpExecutorSpec extends IntegrationSpec {
         test("return document") {
           checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
             for {
-              _   <- Executor.execute(ElasticRequest.upsert[TestDocument](index, documentId, document))
-              res <- Executor.execute(ElasticRequest.getById(index, documentId)).documentAs[TestDocument]
+              _   <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](index, documentId, document))
+              res <- Elasticsearch.execute(ElasticRequest.getById(index, documentId)).documentAs[TestDocument]
             } yield assert(res)(isSome(equalTo(document)))
+          }
+        },
+        test("return document metadata") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](index, documentId, document).routing(Routing("routing"))
+                   )
+              item <-
+                Elasticsearch
+                  .execute(ElasticRequest.getById(index, documentId).routing(Routing("routing")))
+                  .flatMap(_.item)
+            } yield assert(item.map(_.index))(isSome(equalTo(IndexName.unwrap(index)))) &&
+              assert(item.map(_.id))(isSome(equalTo(documentId))) &&
+              assert(item.flatMap(_.version))(isSome(isGreaterThanEqualTo(1L))) &&
+              assert(item.flatMap(_.seqNo))(isSome(isGreaterThanEqualTo(0L))) &&
+              assert(item.flatMap(_.primaryTerm))(isSome(isGreaterThanEqualTo(1L))) &&
+              assert(item.flatMap(_.routing))(isSome(equalTo(Routing("routing"))))
           }
         },
         test("return None for missing document") {
           checkOnce(genDocumentId) { documentId =>
-            assertZIO(Executor.execute(ElasticRequest.getById(index, documentId)).documentAs[TestDocument])(isNone)
+            assertZIO(Elasticsearch.execute(ElasticRequest.getById(index, documentId)).documentAs[TestDocument])(isNone)
           }
         },
         test("fail on decoding error") {
           checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
             val result = for {
-              _   <- Executor.execute(ElasticRequest.upsert[TestDocument](index, documentId, document))
-              res <- Executor.execute(ElasticRequest.getById(index, documentId)).documentAs[TestSubDocument]
+              _   <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](index, documentId, document))
+              res <- Elasticsearch.execute(ElasticRequest.getById(index, documentId)).documentAs[TestSubDocument]
             } yield res
 
             assertZIO(result.exit)(
@@ -1540,10 +2014,10 @@ object HttpExecutorSpec extends IntegrationSpec {
         test("fail when the found document has no _source") {
           checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
             val result = for {
-              _ <- Executor.execute(
+              _ <- Elasticsearch.execute(
                      ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
                    )
-              res <- Executor.execute(ElasticRequest.getById(firstSearchIndex, documentId))
+              res <- Elasticsearch.execute(ElasticRequest.getById(firstSearchIndex, documentId))
             } yield res
 
             assertZIO(result.exit)(
@@ -1551,10 +2025,10 @@ object HttpExecutorSpec extends IntegrationSpec {
             )
           }
         } @@ around(
-          Executor.execute(
+          Elasticsearch.execute(
             ElasticRequest.createIndex(firstSearchIndex, """{ "mappings": { "_source": { "enabled": false } } }""")
           ),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
       ),
       suite("multi get")(
@@ -1562,9 +2036,9 @@ object HttpExecutorSpec extends IntegrationSpec {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, missingDocumentId) =>
               for {
-                _   <- Executor.execute(ElasticRequest.upsert[TestDocument](index, firstDocumentId, firstDocument))
-                _   <- Executor.execute(ElasticRequest.upsert[TestDocument](index, secondDocumentId, secondDocument))
-                res <- Executor.execute(
+                _   <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](index, firstDocumentId, firstDocument))
+                _   <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](index, secondDocumentId, secondDocument))
+                res <- Elasticsearch.execute(
                          ElasticRequest.multiGet(index, firstDocumentId, missingDocumentId, secondDocumentId)
                        )
                 docs    <- res.documentAs[TestDocument]
@@ -1579,25 +2053,25 @@ object HttpExecutorSpec extends IntegrationSpec {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.upsert[TestDocument](index, firstDocumentId, firstDocument))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](index, firstDocumentId, firstDocument))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                      )
                 docs <-
-                  Executor
+                  Elasticsearch
                     .execute(ElasticRequest.multiGet((index, firstDocumentId), (firstSearchIndex, secondDocumentId)))
                     .documentAs[TestDocument]
               } yield assert(docs)(equalTo(Chunk(Some(firstDocument), Some(secondDocument))))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("report failures for missing indices and fail on documentAs") {
           checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
             for {
-              _        <- Executor.execute(ElasticRequest.upsert[TestDocument](index, documentId, document))
-              res      <- Executor.execute(ElasticRequest.multiGet((index, documentId), (refreshFailIndex, documentId)))
+              _        <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](index, documentId, document))
+              res      <- Elasticsearch.execute(ElasticRequest.multiGet((index, documentId), (refreshFailIndex, documentId)))
               failures <- res.failures
               docs     <- res.documentAs[TestDocument].exit
             } yield assert(failures.map(f => (f.index, f.id, f.error.`type`)))(
@@ -1614,10 +2088,10 @@ object HttpExecutorSpec extends IntegrationSpec {
         test("report found documents without _source and fail on decoding") {
           checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
             for {
-              _ <- Executor.execute(
+              _ <- Elasticsearch.execute(
                      ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
                    )
-              res   <- Executor.execute(ElasticRequest.multiGet(firstSearchIndex, documentId))
+              res   <- Elasticsearch.execute(ElasticRequest.multiGet(firstSearchIndex, documentId))
               items <- res.items
               docs  <- res.documentAs[TestDocument].exit
             } yield assert(items)(
@@ -1627,27 +2101,27 @@ object HttpExecutorSpec extends IntegrationSpec {
             )
           }
         } @@ around(
-          Executor.execute(
+          Elasticsearch.execute(
             ElasticRequest.createIndex(firstSearchIndex, """{ "mappings": { "_source": { "enabled": false } } }""")
           ),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("apply source filtering, realtime and refresh parameters") {
           checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
             for {
-              _ <- Executor.execute(
+              _ <- Elasticsearch.execute(
                      ElasticRequest
                        .upsert[TestDocument](firstSearchIndex, documentId, document)
                        .routing(Routing("routing"))
                    )
-              notRealtime <- Executor.execute(
+              notRealtime <- Elasticsearch.execute(
                                ElasticRequest
                                  .multiGet(firstSearchIndex, documentId)
                                  .routing(Routing("routing"))
                                  .realtime(false)
                              )
               missing <- notRealtime.missing
-              res     <- Executor.execute(
+              res     <- Elasticsearch.execute(
                        ElasticRequest
                          .multiGet(firstSearchIndex, documentId)
                          .includes(TestDocument.stringField, TestDocument.intField)
@@ -1663,17 +2137,17 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(
+          Elasticsearch.execute(
             ElasticRequest
               .createIndex(firstSearchIndex, """{ "settings": { "index": { "refresh_interval": "-1" } } }""")
           ),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("fail on decoding error") {
           checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
             val result = for {
-              _   <- Executor.execute(ElasticRequest.upsert[TestDocument](index, documentId, document))
-              res <- Executor.execute(ElasticRequest.multiGet(index, documentId)).documentAs[TestSubDocument]
+              _   <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](index, documentId, document))
+              res <- Elasticsearch.execute(ElasticRequest.multiGet(index, documentId)).documentAs[TestSubDocument]
             } yield res
 
             assertZIO(result.exit)(
@@ -1690,20 +2164,20 @@ object HttpExecutorSpec extends IntegrationSpec {
               val secondDocumentUpdated = secondDocument.copy(intField = 2)
               val thirdDocumentUpdated  = thirdDocument.copy(intField = 3)
               for {
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocumentUpdated)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocumentUpdated)
                          .refreshTrue
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](secondSearchIndex, thirdDocumentId, thirdDocumentUpdated)
                          .refreshTrue
                      )
-                res <- Executor.execute(
+                res <- Elasticsearch.execute(
                          ElasticRequest
                            .multiSearch(
                              ElasticRequest
@@ -1734,18 +2208,18 @@ object HttpExecutorSpec extends IntegrationSpec {
                 assert(aggregateMax.flatMap(_.value))(isSome(equalTo(3.0)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)) *>
-            Executor.execute(ElasticRequest.createIndex(secondSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie *>
-            Executor.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)) *>
+            Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie *>
+            Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
         ),
         test("report failed searches without failing the whole request") {
           checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
             for {
-              _ <- Executor.execute(
+              _ <- Elasticsearch.execute(
                      ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
                    )
-              res <- Executor.execute(
+              res <- Elasticsearch.execute(
                        ElasticRequest.multiSearch(
                          ElasticRequest.search(firstSearchIndex, matchAll),
                          ElasticRequest.search(refreshFailIndex, matchAll)
@@ -1765,12 +2239,12 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("fail on invalid max concurrent searches") {
           assertZIO(
-            Executor
+            Elasticsearch
               .execute(ElasticRequest.multiSearch(ElasticRequest.search(index, matchAll)).maxConcurrentSearches(0))
               .exit
           )(fails(isSubtype[ElasticException](anything)))
@@ -1779,42 +2253,42 @@ object HttpExecutorSpec extends IntegrationSpec {
       suite("refreshing")(
         test("refresh single, multiple, all indices and return false for missing") {
           for {
-            res1 <- Executor.execute(ElasticRequest.refresh(index))
-            _    <- Executor.execute(ElasticRequest.createIndex(createIndexTestName))
-            res2 <- Executor.execute(ElasticRequest.refresh(MultiIndex.names(index, createIndexTestName)))
-            res3 <- Executor.execute(ElasticRequest.refresh(IndexPatternAll))
-            res4 <- Executor.execute(ElasticRequest.refresh(refreshFailIndex))
+            res1 <- Elasticsearch.execute(ElasticRequest.refresh(index))
+            _    <- Elasticsearch.execute(ElasticRequest.createIndex(createIndexTestName))
+            res2 <- Elasticsearch.execute(ElasticRequest.refresh(MultiIndex.names(index, createIndexTestName)))
+            res3 <- Elasticsearch.execute(ElasticRequest.refresh(IndexPatternAll))
+            res4 <- Elasticsearch.execute(ElasticRequest.refresh(refreshFailIndex))
           } yield assert(res1)(isTrue) &&
             assert(res2)(isTrue) &&
             assert(res3)(isTrue) &&
             assert(res4)(isFalse)
         }
-      ) @@ after(Executor.execute(ElasticRequest.deleteIndex(createIndexTestName)).orDie),
+      ) @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(createIndexTestName)).orDie),
       suite("retrieving by IDs")(
         test("find by IDs") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
                      )
                 query = ids(firstDocumentId.toString, secondDocumentId.toString)
                 res  <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest.search(firstSearchIndex, query)
                   )
                 items <- res.items
               } yield assert(items != null)(isTrue)
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
       ),
       suite("kNN search")(
@@ -1822,87 +2296,87 @@ object HttpExecutorSpec extends IntegrationSpec {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
               for {
-                _                    <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _                    <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 firstDocumentUpdated  = firstDocument.copy(vectorField = List(1, 5, -20))
                 secondDocumentUpdated = secondDocument.copy(vectorField = List(42, 8, -15))
                 thirdDocumentUpdated  = thirdDocument.copy(vectorField = List(15, 11, 23))
                 req1                  = ElasticRequest.create(firstSearchIndex, firstDocumentId, firstDocumentUpdated)
                 req2                  = ElasticRequest.create(firstSearchIndex, secondDocumentId, secondDocumentUpdated)
                 req3                  = ElasticRequest.create(firstSearchIndex, thirdDocumentId, thirdDocumentUpdated)
-                _                    <- Executor.execute(ElasticRequest.bulk(req1, req2, req3).refreshTrue)
+                _                    <- Elasticsearch.execute(ElasticRequest.bulk(req1, req2, req3).refreshTrue)
                 query                 = ElasticQuery.kNN(TestDocument.vectorField, 2, 3, Chunk(-5.0, 9.0, -12.0))
-                res                  <- Executor.execute(ElasticRequest.knnSearch(firstSearchIndex, query)).documentAs[TestDocument]
+                res                  <- Elasticsearch.execute(ElasticRequest.knnSearch(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(equalTo(Chunk(firstDocumentUpdated, thirdDocumentUpdated)))
           }
         } @@ around(
-          Executor.execute(
+          Elasticsearch.execute(
             ElasticRequest.createIndex(
               firstSearchIndex,
               """{ "mappings": { "properties": { "vectorField": { "type": "dense_vector", "dims": 3, "similarity": "l2_norm", "index": true } } } }"""
             )
           ),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
-        ),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ) @@ requiresElasticsearch(8, 4),
         test("top two results with filters") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
               for {
-                _                    <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _                    <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 firstDocumentUpdated  = firstDocument.copy(intField = 15, vectorField = List(1, 5, -20))
                 secondDocumentUpdated = secondDocument.copy(intField = 21, vectorField = List(42, 8, -15))
                 thirdDocumentUpdated  = thirdDocument.copy(intField = 4, vectorField = List(15, 11, 23))
                 req1                  = ElasticRequest.create(firstSearchIndex, firstDocumentId, firstDocumentUpdated)
                 req2                  = ElasticRequest.create(firstSearchIndex, secondDocumentId, secondDocumentUpdated)
                 req3                  = ElasticRequest.create(firstSearchIndex, thirdDocumentId, thirdDocumentUpdated)
-                _                    <- Executor.execute(ElasticRequest.bulk(req1, req2, req3).refreshTrue)
+                _                    <- Elasticsearch.execute(ElasticRequest.bulk(req1, req2, req3).refreshTrue)
                 query                 = ElasticQuery.kNN(TestDocument.vectorField, 2, 3, Chunk(-5.0, 9.0, -12.0))
                 filter                = ElasticQuery.range(TestDocument.intField).gt(10)
-                res                  <- Executor
+                res                  <- Elasticsearch
                          .execute(ElasticRequest.knnSearch(firstSearchIndex, query).filter(filter))
                          .documentAs[TestDocument]
               } yield assert(res)(equalTo(Chunk(firstDocumentUpdated, secondDocumentUpdated)))
           }
         } @@ around(
-          Executor.execute(
+          Elasticsearch.execute(
             ElasticRequest.createIndex(
               firstSearchIndex,
               """{ "mappings": { "properties": { "vectorField": { "type": "dense_vector", "dims": 3, "similarity": "l2_norm", "index": true } } } }"""
             )
           ),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
-        ),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ) @@ requiresElasticsearch(8, 4),
         test("results within similarity") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
               for {
-                _                    <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _                    <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 firstDocumentUpdated  = firstDocument.copy(vectorField = List(1, 5, -20))
                 secondDocumentUpdated = secondDocument.copy(vectorField = List(42, 8, -15))
                 thirdDocumentUpdated  = thirdDocument.copy(vectorField = List(15, 11, 23))
                 req1                  = ElasticRequest.create(firstSearchIndex, firstDocumentId, firstDocumentUpdated)
                 req2                  = ElasticRequest.create(firstSearchIndex, secondDocumentId, secondDocumentUpdated)
                 req3                  = ElasticRequest.create(firstSearchIndex, thirdDocumentId, thirdDocumentUpdated)
-                _                    <- Executor.execute(ElasticRequest.bulk(req1, req2, req3).refreshTrue)
+                _                    <- Elasticsearch.execute(ElasticRequest.bulk(req1, req2, req3).refreshTrue)
                 query                 = ElasticQuery.kNN(TestDocument.vectorField, 3, 3, Chunk(-5.0, 9.0, -12.0)).similarity(20.0)
-                res                  <- Executor.execute(ElasticRequest.knnSearch(firstSearchIndex, query)).documentAs[TestDocument]
+                res                  <- Elasticsearch.execute(ElasticRequest.knnSearch(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(equalTo(Chunk(firstDocumentUpdated)))
           }
         } @@ around(
-          Executor.execute(
+          Elasticsearch.execute(
             ElasticRequest.createIndex(
               firstSearchIndex,
               """{ "mappings": { "properties": { "vectorField": { "type": "dense_vector", "dims": 3, "similarity": "l2_norm", "index": true } } } }"""
             )
           ),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
-        )
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ) @@ requiresElasticsearch(8, 8)
       ) @@ shrinks(0),
       suite("search")(
         test("boosting query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _                   <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _                   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 firstDocumentUpdated =
                   firstDocument.copy(stringField = s"this is a ${firstDocument.stringField} test", intField = 7)
                 secondDocumentUpdated =
@@ -1911,10 +2385,10 @@ object HttpExecutorSpec extends IntegrationSpec {
                     intField = 5
                   )
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocumentUpdated)
                   )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocumentUpdated)
                          .refreshTrue
@@ -1928,22 +2402,24 @@ object HttpExecutorSpec extends IntegrationSpec {
                             value = "test"
                           )
                         )
-                res <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(equalTo(Chunk(secondDocumentUpdated, firstDocumentUpdated)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("constant score query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _       <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _       <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 document = firstDocument.copy(stringField = "this is a test")
                 _       <-
-                  Executor.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, document))
-                _ <- Executor.execute(
+                  Elasticsearch.execute(
+                    ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, document)
+                  )
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -1954,38 +2430,38 @@ object HttpExecutorSpec extends IntegrationSpec {
                             value = "test"
                           )
                         ).boost(2.1)
-                res <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(document)) && assert(res)(!Assertion.contains(secondDocument))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("range query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, thirdDocumentId, thirdDocument)
                          .refreshTrue
                      )
                 query = range(TestDocument.doubleField).gte(100.0)
-                res  <- Executor
+                res  <- Elasticsearch
                          .execute(ElasticRequest.search(firstSearchIndex, query).from(0).size(2))
                          .documentAs[TestDocument]
               } yield assert(res.length)(equalTo(2))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("range query with date format") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
@@ -1994,44 +2470,44 @@ object HttpExecutorSpec extends IntegrationSpec {
               val secondDocumentUpdated = secondDocument.copy(dateField = LocalDate.now)
               val thirdDocumentUpdated  = thirdDocument.copy(dateField = LocalDate.now.plusDays(2))
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocumentUpdated)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocumentUpdated)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, thirdDocumentId, thirdDocumentUpdated)
                          .refreshTrue
                      )
                 query = range(TestDocument.dateField).gte(LocalDate.now).format("yyyy-MM-dd").boost(1.0)
-                res  <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res  <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(equalTo(Chunk(secondDocumentUpdated, thirdDocumentUpdated)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("source filtering") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, thirdDocumentId, thirdDocument)
                          .refreshTrue
                      )
                 query = range(TestDocument.doubleField).gte(100.0)
-                res  <- Executor
+                res  <- Elasticsearch
                          .execute(ElasticRequest.search(firstSearchIndex, query).includes[PartialTestDocument])
                 items <- res.items
               } yield assert(items.map(item => Right(item.raw)))(
@@ -2046,28 +2522,28 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("fail on excluded source field decode") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
               val result =
                 for {
-                  _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                  _ <- Executor.execute(
+                  _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                  _ <- Elasticsearch.execute(
                          ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                        )
-                  _ <- Executor.execute(
+                  _ <- Elasticsearch.execute(
                          ElasticRequest.upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                        )
-                  _ <- Executor.execute(
+                  _ <- Elasticsearch.execute(
                          ElasticRequest
                            .upsert[TestDocument](firstSearchIndex, thirdDocumentId, thirdDocument)
                            .refreshTrue
                        )
                   query = range(TestDocument.doubleField).gte(100.0)
-                  _    <- Executor
+                  _    <- Elasticsearch
                          .execute(ElasticRequest.search(firstSearchIndex, query).excludes("intField"))
                          .documentAs[TestDocument]
                 } yield ()
@@ -2081,24 +2557,24 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("fail on decode error") {
           checkOnce(genDocumentId, genDocumentId, genTestDocument, genTestSubDocument) {
             (documentId, subDocumentId, document, subDocument) =>
               val result =
                 for {
-                  _ <- Executor.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
+                  _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
                   _ <-
-                    Executor.execute(ElasticRequest.upsert[TestDocument](secondSearchIndex, documentId, document))
-                  _ <- Executor.execute(
+                    Elasticsearch.execute(ElasticRequest.upsert[TestDocument](secondSearchIndex, documentId, document))
+                  _ <- Elasticsearch.execute(
                          ElasticRequest
                            .upsert[TestSubDocument](secondSearchIndex, subDocumentId, subDocument)
                            .refreshTrue
                        )
                   query = range(TestDocument.intField).gte(0)
-                  res  <- Executor.execute(ElasticRequest.search(secondSearchIndex, query)).documentAs[TestDocument]
+                  res  <- Elasticsearch.execute(ElasticRequest.search(secondSearchIndex, query)).documentAs[TestDocument]
                 } yield res
 
               assertZIO(result.exit)(
@@ -2110,18 +2586,18 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(secondSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
         ),
         test("prefix query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -2130,32 +2606,32 @@ object HttpExecutorSpec extends IntegrationSpec {
                           field = TestDocument.stringField.keyword,
                           value = firstDocument.stringField.take(3)
                         )
-                res <- Executor
+                res <- Elasticsearch
                          .execute(ElasticRequest.search(firstSearchIndex, query))
                          .documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(firstDocument))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("disjunction max query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _                   <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _                   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 firstDocumentUpdated =
                   firstDocument.copy(stringField = s"This is a ${firstDocument.stringField} test.")
                 secondDocumentUpdated =
                   secondDocument.copy(stringField =
                     s"This is a ${secondDocument.stringField} test. It should be in the list before ${firstDocument.stringField}, because it has higher relevance score than ${firstDocument.stringField}"
                   )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocumentUpdated)
                      )
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest
                       .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocumentUpdated)
                       .refreshTrue
@@ -2170,26 +2646,26 @@ object HttpExecutorSpec extends IntegrationSpec {
                             value = secondDocument.stringField
                           )
                         )
-                res <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(equalTo(Chunk(secondDocumentUpdated, firstDocumentUpdated)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("fuzzy query") {
           checkOnce(genDocumentId, genTestDocument) { (firstDocumentId, firstDocument) =>
             for {
-              _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
               _ <-
-                Executor.execute(
+                Elasticsearch.execute(
                   ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument).refreshTrue
                 )
               query = ElasticQuery.fuzzy(
                         field = TestDocument.stringField.keyword,
                         value = firstDocument.stringField.substring(1)
                       )
-              res <- Executor
+              res <- Elasticsearch
                        .execute(ElasticRequest.search(firstSearchIndex, query))
                        .documentAs[TestDocument]
             } yield {
@@ -2197,8 +2673,8 @@ object HttpExecutorSpec extends IntegrationSpec {
             }
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("simple query string query") {
           checkOnce(genDocumentId, genTestDocument, genMultiWordString(), genDocumentId, genTestDocument) {
@@ -2206,18 +2682,18 @@ object HttpExecutorSpec extends IntegrationSpec {
               val firstDoc = firstDocument.copy(stringField = multiWordString)
 
               for {
-                _ <- Executor.execute(ElasticRequest.upsert(firstSearchIndex, firstDocumentId, firstDoc))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.upsert(firstSearchIndex, firstDocumentId, firstDoc))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert(firstSearchIndex, secondDocumentId, secondDocument).refreshTrue
                      )
                 searchTerm = multiWordString.split("\\s+").head
                 query      = simpleQueryString(searchTerm).fields(Chunk(TestDocument.stringField))
-                res       <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res       <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(firstDoc))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("simple query string with empty fields") {
           checkOnce(genDocumentId, genTestDocument, genMultiWordString(), genDocumentId, genTestDocument) {
@@ -2225,33 +2701,33 @@ object HttpExecutorSpec extends IntegrationSpec {
               val firstDoc = firstDocument.copy(stringField = multiWordString)
 
               for {
-                _ <- Executor.execute(ElasticRequest.upsert(firstSearchIndex, firstDocumentId, firstDoc))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.upsert(firstSearchIndex, firstDocumentId, firstDoc))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert(firstSearchIndex, secondDocumentId, secondDocument).refreshTrue
                      )
                 searchTerm = multiWordString.split("\\s+").head
                 query      = simpleQueryString(searchTerm)
-                res       <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res       <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(firstDoc))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("simple query string with non-existent field") {
           checkOnce(genDocumentId, genTestDocument, genMultiWordString()) { (docId, doc, multiWordString) =>
             val docWithMultiWord = doc.copy(stringField = multiWordString)
 
             for {
-              _         <- Executor.execute(ElasticRequest.upsert(firstSearchIndex, docId, docWithMultiWord).refreshTrue)
+              _         <- Elasticsearch.execute(ElasticRequest.upsert(firstSearchIndex, docId, docWithMultiWord).refreshTrue)
               searchTerm = multiWordString.split("\\s+").head
               query      = simpleQueryString(searchTerm).fields("nonExistentField")
-              res       <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+              res       <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
             } yield assert(res)(Assertion.isEmpty)
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("query string query") {
           checkOnce(genDocumentId, genTestDocument, genMultiWordString(), genDocumentId, genTestDocument) {
@@ -2259,18 +2735,18 @@ object HttpExecutorSpec extends IntegrationSpec {
               val firstDoc = firstDocument.copy(stringField = multiWordString)
 
               for {
-                _ <- Executor.execute(ElasticRequest.upsert(firstSearchIndex, firstDocumentId, firstDoc))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.upsert(firstSearchIndex, firstDocumentId, firstDoc))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert(firstSearchIndex, secondDocumentId, secondDocument).refreshTrue
                      )
                 searchTerm = multiWordString.split("\\s+").head
                 query      = queryString(searchTerm).fields(Chunk(TestDocument.stringField))
-                res       <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res       <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(firstDoc))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("query string query with empty fields") {
           checkOnce(genDocumentId, genTestDocument, genMultiWordString(), genDocumentId, genTestDocument) {
@@ -2278,42 +2754,42 @@ object HttpExecutorSpec extends IntegrationSpec {
               val firstDoc = firstDocument.copy(stringField = multiWordString)
 
               for {
-                _ <- Executor.execute(ElasticRequest.upsert(firstSearchIndex, firstDocumentId, firstDoc))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.upsert(firstSearchIndex, firstDocumentId, firstDoc))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert(firstSearchIndex, secondDocumentId, secondDocument).refreshTrue
                      )
                 searchTerm = multiWordString.split("\\s+").head
                 query      = queryString(searchTerm)
-                res       <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res       <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(firstDoc))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("query string query with non-existent field") {
           checkOnce(genDocumentId, genTestDocument, genMultiWordString()) { (docId, doc, multiWordString) =>
             val docWithMultiWord = doc.copy(stringField = multiWordString)
 
             for {
-              _         <- Executor.execute(ElasticRequest.upsert(firstSearchIndex, docId, docWithMultiWord).refreshTrue)
+              _         <- Elasticsearch.execute(ElasticRequest.upsert(firstSearchIndex, docId, docWithMultiWord).refreshTrue)
               searchTerm = multiWordString.split("\\s+").head
               query      = queryString(searchTerm).fields("nonExistentField")
-              res       <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+              res       <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
             } yield assert(res)(Assertion.isEmpty)
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("wildcard contains query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -2322,23 +2798,23 @@ object HttpExecutorSpec extends IntegrationSpec {
                           field = TestDocument.stringField.keyword,
                           value = firstDocument.stringField.take(3)
                         )
-                res <- Executor
+                res <- Elasticsearch
                          .execute(ElasticRequest.search(firstSearchIndex, query))
                          .documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(firstDocument))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("wildcard startsWith query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -2347,25 +2823,25 @@ object HttpExecutorSpec extends IntegrationSpec {
                           field = TestDocument.stringField.keyword,
                           value = firstDocument.stringField.take(3)
                         )
-                res <- Executor
+                res <- Elasticsearch
                          .execute(ElasticRequest.search(firstSearchIndex, query))
                          .documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(firstDocument))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("wildcard pattern query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                   )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -2374,34 +2850,34 @@ object HttpExecutorSpec extends IntegrationSpec {
                           field = TestDocument.stringField.keyword,
                           value = s"${firstDocument.stringField.take(2)}*${firstDocument.stringField.takeRight(2)}"
                         )
-                res <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(firstDocument))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("match all with index pattern") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _                <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _                <- Executor.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
+                _                <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _                <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
                 firstDocumentCopy = firstDocument.copy(stringField = "this is test")
                 _                <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest
                       .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocumentCopy)
                       .refreshTrue
                   )
                 secondDocumentCopy = secondDocument.copy(stringField = "this is test")
-                _                 <- Executor.execute(
+                _                 <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](secondSearchIndex, secondDocumentId, secondDocumentCopy)
                          .refreshTrue
                      )
                 query = matchAll
-                res  <- Executor
+                res  <- Elasticsearch
                          .execute(ElasticRequest.search(IndexPattern("search-index*"), query))
                          .documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(firstDocumentCopy)) && assert(res)(
@@ -2409,49 +2885,51 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ) @@ around(
-          Executor.execute(ElasticRequest.createIndex(secondSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
         ),
         test("match boolean prefix query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _                <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _                <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 document          = firstDocument.copy(stringField = "test this is boolean")
                 unrelatedDocument = secondDocument.copy(stringField = "unrelated text")
                 _                <-
-                  Executor.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, document))
-                _ <- Executor.execute(
+                  Elasticsearch.execute(
+                    ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, document)
+                  )
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, unrelatedDocument)
                          .refreshTrue
                      )
                 query = matchBooleanPrefix(TestDocument.stringField, "this is test bo")
-                res  <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res  <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(equalTo(Chunk(document)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("match phrase query with multi index") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _                <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _                <- Executor.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
+                _                <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _                <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
                 firstDocumentCopy = firstDocument.copy(stringField = "this is test")
                 _                <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest
                       .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocumentCopy)
                       .refreshTrue
                   )
                 secondDocumentCopy = secondDocument.copy(stringField = "this is test")
-                _                 <- Executor.execute(
+                _                 <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](secondSearchIndex, secondDocumentId, secondDocumentCopy)
                          .refreshTrue
@@ -2461,7 +2939,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                           value = firstDocumentCopy.stringField
                         )
 
-                res <- Executor
+                res <- Elasticsearch
                          .execute(ElasticRequest.search(MultiIndex.names(firstSearchIndex, secondSearchIndex), query))
                          .documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(firstDocumentCopy)) && assert(res)(
@@ -2469,21 +2947,23 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ) @@ around(
-          Executor.execute(ElasticRequest.createIndex(secondSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
         ),
         test("match phrase query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _       <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _       <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 document = firstDocument.copy(stringField = s"this is ${firstDocument.stringField} test")
                 _       <-
-                  Executor.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, document))
-                _ <- Executor.execute(
+                  Elasticsearch.execute(
+                    ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, document)
+                  )
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -2492,22 +2972,24 @@ object HttpExecutorSpec extends IntegrationSpec {
                           field = TestDocument.stringField,
                           value = firstDocument.stringField
                         )
-                res <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(document))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("match phrase prefix query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _       <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _       <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 document = firstDocument.copy(stringField = s"${firstDocument.stringField} test")
                 _       <-
-                  Executor.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, document))
-                _ <- Executor.execute(
+                  Elasticsearch.execute(
+                    ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, document)
+                  )
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -2516,22 +2998,24 @@ object HttpExecutorSpec extends IntegrationSpec {
                           field = TestDocument.stringField,
                           value = s"${firstDocument.stringField} te"
                         )
-                res <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(document)) && assert(res)(!Assertion.contains(secondDocument))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("multi match query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _       <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _       <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 document = firstDocument.copy(stringField = "test")
                 _       <-
-                  Executor.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, document))
-                _ <- Executor.execute(
+                  Elasticsearch.execute(
+                    ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, document)
+                  )
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -2539,23 +3023,23 @@ object HttpExecutorSpec extends IntegrationSpec {
 
                 query =
                   multiMatch(value = "test").fields(TestDocument.stringField).matchingType(BestFields)
-                res <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(document)) && assert(res)(!Assertion.contains(secondDocument))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("terms query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
               for {
-                _                    <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _                    <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 firstDocumentUpdated  = firstDocument.copy(stringField = s"this is ${firstDocument.stringField} test")
                 secondDocumentUpdated =
                   secondDocument.copy(stringField = s"this is ${secondDocument.stringField} another test")
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest
                       .bulk(
                         ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocumentUpdated),
@@ -2571,18 +3055,18 @@ object HttpExecutorSpec extends IntegrationSpec {
                           values = firstDocument.stringField.toLowerCase,
                           secondDocument.stringField.toLowerCase
                         )
-                res <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(hasSameElements(List(firstDocumentUpdated, secondDocumentUpdated)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("terms set query with minimumShouldMatchField") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _                   <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _                   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 firstDocumentUpdated =
                   firstDocument.copy(stringField = s"this is ${firstDocument.stringField} test", intField = 2)
                 secondDocumentUpdated =
@@ -2592,7 +3076,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                     intField = 2
                   )
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest
                       .bulk(
                         ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocumentUpdated),
@@ -2607,18 +3091,18 @@ object HttpExecutorSpec extends IntegrationSpec {
                           terms = secondDocument.stringField.toLowerCase,
                           firstDocument.stringField.toLowerCase
                         )
-                res <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(hasSameElements(Chunk(secondDocumentUpdated)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("terms set query with minimumShouldMatchScript") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _                   <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _                   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 firstDocumentUpdated =
                   firstDocument.copy(stringField = s"this is ${firstDocument.stringField} test", intField = 2)
                 secondDocumentUpdated =
@@ -2627,7 +3111,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                     intField = 2
                   )
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest
                       .bulk(
                         ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocumentUpdated),
@@ -2642,23 +3126,23 @@ object HttpExecutorSpec extends IntegrationSpec {
                           terms = firstDocument.stringField.toLowerCase,
                           secondDocument.stringField.toLowerCase
                         )
-                res <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(hasSameElements(Chunk(secondDocumentUpdated)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("nested query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                   )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -2666,27 +3150,29 @@ object HttpExecutorSpec extends IntegrationSpec {
                 query =
                   nested(path = TestDocument.subDocumentList, query = matchAll)
                 res <-
-                  Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                  Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(hasSameElements(List(firstDocument, secondDocument)))
           }
         } @@ around(
-          Executor.execute(
+          Elasticsearch.execute(
             ElasticRequest.createIndex(
               firstSearchIndex,
               """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
             )
           ),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("nested query with multi match query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genTestSubDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, subDocument) =>
               for {
-                _       <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _       <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 document = firstDocument.copy(subDocumentList = List(subDocument.copy(stringField = "test")))
                 _       <-
-                  Executor.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, document))
-                _ <- Executor.execute(
+                  Elasticsearch.execute(
+                    ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, document)
+                  )
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -2697,27 +3183,29 @@ object HttpExecutorSpec extends IntegrationSpec {
                     query = multiMatch(value = "test").fields(TestSubDocument.stringField)
                   )
                 res <-
-                  Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                  Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(equalTo(Chunk(document)))
           }
         } @@ around(
-          Executor.execute(
+          Elasticsearch.execute(
             ElasticRequest.createIndex(
               firstSearchIndex,
               """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
             )
           ),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("nested query with query string query with fields") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genTestSubDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, subDocument) =>
               for {
-                _       <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _       <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 document = firstDocument.copy(subDocumentList = List(subDocument.copy(stringField = "test")))
                 _       <-
-                  Executor.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, document))
-                _ <- Executor.execute(
+                  Elasticsearch.execute(
+                    ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, document)
+                  )
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -2728,27 +3216,29 @@ object HttpExecutorSpec extends IntegrationSpec {
                     query = queryString(query = "test").fields(TestSubDocument.stringField)
                   )
                 res <-
-                  Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                  Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(equalTo(Chunk(document)))
           }
         } @@ around(
-          Executor.execute(
+          Elasticsearch.execute(
             ElasticRequest.createIndex(
               firstSearchIndex,
               """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
             )
           ),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("nested query with query string query with default field") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genTestSubDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, subDocument) =>
               for {
-                _       <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _       <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 document = firstDocument.copy(subDocumentList = List(subDocument.copy(stringField = "test")))
                 _       <-
-                  Executor.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, document))
-                _ <- Executor.execute(
+                  Elasticsearch.execute(
+                    ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, document)
+                  )
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -2759,27 +3249,29 @@ object HttpExecutorSpec extends IntegrationSpec {
                     query = queryString(query = "test").defaultField("stringField")
                   )
                 res <-
-                  Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                  Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(equalTo(Chunk(document)))
           }
         } @@ around(
-          Executor.execute(
+          Elasticsearch.execute(
             ElasticRequest.createIndex(
               firstSearchIndex,
               """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
             )
           ),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("nested query with simple query string query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genTestSubDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, subDocument) =>
               for {
-                _       <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _       <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 document = firstDocument.copy(subDocumentList = List(subDocument.copy(stringField = "test")))
                 _       <-
-                  Executor.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, document))
-                _ <- Executor.execute(
+                  Elasticsearch.execute(
+                    ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, document)
+                  )
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -2790,28 +3282,28 @@ object HttpExecutorSpec extends IntegrationSpec {
                     query = simpleQueryString(query = "test").fields(TestSubDocument.stringField)
                   )
                 res <-
-                  Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                  Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(equalTo(Chunk(document)))
           }
         } @@ around(
-          Executor.execute(
+          Elasticsearch.execute(
             ElasticRequest.createIndex(
               firstSearchIndex,
               """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
             )
           ),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("should with satisfying minimumShouldMatch") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                   )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -2821,68 +3313,68 @@ object HttpExecutorSpec extends IntegrationSpec {
                           matches(TestDocument.intField, firstDocument.intField),
                           matches(TestDocument.doubleField, firstDocument.doubleField + 1)
                         ).minimumShouldMatch(2)
-                res <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(firstDocument))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("script query") {
           checkN(4)(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                   )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
                      )
                 query = ElasticQuery.script(Script("doc['booleanField'].value == true"))
-                res  <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res  <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(hasSameElements(List(firstDocument, secondDocument).filter(_.booleanField == true)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("script score query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _                <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _                <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 lowScoreDocument  = firstDocument.copy(intField = 500)
                 highScoreDocument = secondDocument.copy(intField = 1500)
-                _                <- Executor.execute(
+                _                <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, lowScoreDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, highScoreDocument)
                          .refreshTrue
                      )
                 query = scriptScore(matchAll, Script("doc['intField'].value")).minScore(1000)
-                res  <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res  <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(highScoreDocument)) &&
                 assert(res)(!Assertion.contains(lowScoreDocument))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("regexp query without case insensitive") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -2893,25 +3385,25 @@ object HttpExecutorSpec extends IntegrationSpec {
                     value =
                       s"${firstDocument.stringField.take(1)}.*${firstDocument.stringField.takeRight(1)}".toUpperCase
                   )
-                res <- Executor
+                res <- Elasticsearch
                          .execute(ElasticRequest.search(firstSearchIndex, query))
                          .documentAs[TestDocument]
               } yield assert(res)(!Assertion.contains(firstDocument))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("regexp query with case insensitive") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
                 secondDocumentCopy = secondDocument.copy(stringField = "12345")
-                _                 <- Executor.execute(
+                _                 <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocumentCopy)
                          .refreshTrue
@@ -2922,7 +3414,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                             value = s"${firstDocument.stringField.take(1)}.*${firstDocument.stringField.takeRight(1)}"
                           )
                           .caseInsensitiveTrue
-                res <- Executor
+                res <- Elasticsearch
                          .execute(ElasticRequest.search(firstSearchIndex, query))
                          .documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(firstDocument)) && assert(res)(
@@ -2930,19 +3422,19 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("should with unsatisfying minimumShouldMatch") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                   )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -2952,23 +3444,23 @@ object HttpExecutorSpec extends IntegrationSpec {
                           matches(TestDocument.intField, firstDocument.intField + 1),
                           matches(TestDocument.doubleField, firstDocument.doubleField + 1)
                         ).minimumShouldMatch(2)
-                res <- Executor.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+                res <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(isEmpty)
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("should with percentage minimumShouldMatch") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                   )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -2979,7 +3471,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                           matches(TestDocument.doubleField, firstDocument.doubleField + 1)
                         )
                 // 67% of 3 clauses rounds down to 2 required clauses
-                satisfyingRes <- Executor
+                satisfyingRes <- Elasticsearch
                                    .execute(
                                      ElasticRequest.search(
                                        firstSearchIndex,
@@ -2988,7 +3480,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                                    )
                                    .documentAs[TestDocument]
                 // 100% of 3 clauses means all 3 clauses are required
-                unsatisfyingRes <- Executor
+                unsatisfyingRes <- Elasticsearch
                                      .execute(
                                        ElasticRequest.search(
                                          firstSearchIndex,
@@ -2999,19 +3491,19 @@ object HttpExecutorSpec extends IntegrationSpec {
               } yield assert(satisfyingRes)(Assertion.contains(firstDocument)) && assert(unsatisfyingRes)(isEmpty)
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("should with combination minimumShouldMatch") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                   )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -3023,7 +3515,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                         )
                 // with 3 clauses, only the condition with the highest threshold below 3 applies (3 - 1 = 2 required clauses),
                 // while the first condition would require all 3 clauses
-                satisfyingRes <- Executor
+                satisfyingRes <- Elasticsearch
                                    .execute(
                                      ElasticRequest.search(
                                        firstSearchIndex,
@@ -3038,7 +3530,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                                    )
                                    .documentAs[TestDocument]
                 // with 3 clauses, which is not above the threshold of 3, all 3 clauses are required
-                unsatisfyingRes <- Executor
+                unsatisfyingRes <- Elasticsearch
                                      .execute(
                                        ElasticRequest.search(
                                          firstSearchIndex,
@@ -3053,8 +3545,8 @@ object HttpExecutorSpec extends IntegrationSpec {
               } yield assert(satisfyingRes)(Assertion.contains(firstDocument)) && assert(unsatisfyingRes)(isEmpty)
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
       ) @@ shrinks(0),
       suite("search with inner hits")(
@@ -3062,53 +3554,136 @@ object HttpExecutorSpec extends IntegrationSpec {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                   )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
                      )
                 query =
                   nested(path = TestDocument.subDocumentList, query = matchAll).innerHits
-                result <- Executor.execute(ElasticRequest.search(firstSearchIndex, query))
+                result <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query))
                 items  <- result.items
                 res     =
                   items.map(_.innerHitAs[TestSubDocument]("subDocumentList")).collect { case Right(value) => value }
               } yield assert(res)(
                 hasSameElements(List(firstDocument.subDocumentList, secondDocument.subDocumentList))
-              )
+              ) && assert(items.map(_.id))(hasSameElements(List(firstDocumentId, secondDocumentId))) &&
+                assert(items.map(_.index))(forall(equalTo(IndexName.unwrap(firstSearchIndex)))) &&
+                assert(items.map(_.score))(forall(isSome(anything))) &&
+                assert(
+                  items.flatMap(item => item.innerHit("subDocumentList").toList.flatten.map(_.id -> item.id))
+                )(forall(assertion("inner hit has the ID of its parent document") { case (child, parent) =>
+                  child == parent
+                }))
           }
         } @@ around(
-          Executor.execute(
+          Elasticsearch.execute(
             ElasticRequest.createIndex(
               firstSearchIndex,
               """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
             )
           ),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("search + aggregate with nested query with inner hits") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              query   = nested(path = TestDocument.subDocumentList, query = matchAll).innerHits
+              result <- Elasticsearch.execute(
+                          ElasticRequest.search(firstSearchIndex, query, maxAggregation("max", TestDocument.intField))
+                        )
+              items <- result.items
+            } yield assert(items.map(_.innerHitAs[TestSubDocument]("subDocumentList").map(_.toList)))(
+              equalTo(Chunk[Either[DecodingException, List[TestSubDocument]]](Right(document.subDocumentList)))
+            )
+          }
+        } @@ around(
+          Elasticsearch.execute(
+            ElasticRequest.createIndex(
+              firstSearchIndex,
+              """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
+            )
+          ),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
+      ) @@ shrinks(0),
+      suite("search with versioning")(
+        test("return version, sequence number and primary term when requested") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              withVersioning <-
+                Elasticsearch.execute(
+                  ElasticRequest.search(firstSearchIndex, matchAll).seqNoPrimaryTerm(true).version(true)
+                )
+              withItems    <- withVersioning.items
+              withoutItems <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchAll)).flatMap(_.items)
+            } yield assert(withItems.map(item => (item.version, item.seqNo, item.primaryTerm)))(
+              forall(assertion("all present") { case (v, s, p) => v.isDefined && s.isDefined && p.isDefined })
+            ) && assert(withItems)(isNonEmpty) &&
+              assert(withoutItems.map(item => (item.version, item.seqNo, item.primaryTerm)))(
+                forall(equalTo((None, None, None)))
+              )
+          }
+        },
+        test("return version, sequence number and primary term in multi search when requested") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              res <- Elasticsearch.execute(
+                       ElasticRequest.multiSearch(
+                         ElasticRequest.search(firstSearchIndex, matchAll).seqNoPrimaryTerm(true).version(true),
+                         ElasticRequest.search(firstSearchIndex, matchAll)
+                       )
+                     )
+              results      <- res.results
+              withItems    <- results(0).items
+              withoutItems <- results(1).items
+            } yield assert(
+              withItems.map(item => (item.id, item.version.isDefined, item.seqNo.isDefined, item.primaryTerm.isDefined))
+            )(
+              equalTo(Chunk((documentId, true, true, true)))
+            ) &&
+              assert(withoutItems.map(item => (item.id, item.version, item.seqNo, item.primaryTerm)))(
+                equalTo(Chunk((documentId, Option.empty[Long], Option.empty[Long], Option.empty[Long])))
+              )
+          }
+        }
+      ) @@ around(
+        Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+        Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
       ) @@ shrinks(0),
       suite("search with highlights")(
         test("highlight") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
                      )
                 query = should(matches("stringField", firstDocument.stringField))
                 res  <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest.search(firstSearchIndex, query).highlights(highlight("stringField"))
                   )
                 items <- res.items
@@ -3117,19 +3692,19 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("inner hit highlight") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                   )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
@@ -3145,7 +3720,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                         ).innerHits(
                           InnerHits().highlights(highlight(TestSubDocument.stringField))
                         )
-                result <- Executor.execute(ElasticRequest.search(firstSearchIndex, query))
+                result <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query))
                 items  <- result.items
                 res     = items
                         .flatMap(_.innerHit("subDocumentList"))
@@ -3161,30 +3736,30 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(
+          Elasticsearch.execute(
             ElasticRequest.createIndex(
               firstSearchIndex,
               """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
             )
           ),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("highlight with field accessor") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
                      )
                 query = should(matches("stringField", firstDocument.stringField))
                 res  <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest.search(firstSearchIndex, query).highlights(highlight(TestDocument.stringField))
                   )
                 items <- res.items
@@ -3193,25 +3768,25 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("highlights map") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
                      )
                 query = should(matches("stringField", firstDocument.stringField))
                 res  <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest.search(firstSearchIndex, query).highlights(highlight("stringField"))
                   )
                 items <- res.items
@@ -3220,25 +3795,25 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("highlight with global config") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
                      )
                 query = should(matches("stringField", firstDocument.stringField))
                 res  <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest
                       .search(firstSearchIndex, query)
                       .highlights(
@@ -3253,25 +3828,25 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("highlight with local config overwriting global") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
                      )
                 query = should(matches("stringField", firstDocument.stringField))
                 res  <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest
                       .search(firstSearchIndex, query)
                       .highlights(
@@ -3289,8 +3864,8 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
       ),
       suite("search with sorting")(
@@ -3302,12 +3877,12 @@ object HttpExecutorSpec extends IntegrationSpec {
               val secondDocumentWithFixedIntField =
                 secondDocument.copy(intField = 36, dateField = LocalDate.parse("1987-12-05"))
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocumentWithFixedIntField)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](
                            firstSearchIndex,
@@ -3317,7 +3892,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                          .refreshTrue
                      )
                 query = range(TestDocument.intField).gte(20)
-                res  <- Executor
+                res  <- Elasticsearch
                          .execute(
                            ElasticRequest
                              .search(firstSearchIndex, query)
@@ -3332,8 +3907,8 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("sort by script ascending") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
@@ -3343,12 +3918,12 @@ object HttpExecutorSpec extends IntegrationSpec {
               val secondDocumentWithFixedIntField =
                 secondEmployee.copy(intField = 36, dateField = LocalDate.parse("1987-12-05"))
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocumentWithFixedIntField)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](
                            firstSearchIndex,
@@ -3359,7 +3934,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                      )
                 query = range(TestDocument.intField).gte(20)
                 res  <-
-                  Executor
+                  Elasticsearch
                     .execute(
                       ElasticRequest
                         .search(firstSearchIndex, query)
@@ -3371,8 +3946,8 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("sort descending with max mode") {
           checkOnce(genDocumentId, genTestSubDocument, genDocumentId, genTestSubDocument) {
@@ -3380,12 +3955,12 @@ object HttpExecutorSpec extends IntegrationSpec {
               val firstSubDocumentWithFixedIntList  = firstSubDocument.copy(intFieldList = List(11, 4, 37))
               val secondSubDocumentWithFixedIntList = secondSubDocument.copy(intFieldList = List(30, 29, 35))
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestSubDocument](firstSearchIndex, firstDocumentId, firstSubDocumentWithFixedIntList)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestSubDocument](
                            firstSearchIndex,
@@ -3395,7 +3970,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                          .refreshTrue
                      )
                 query = matchAll
-                res  <- Executor
+                res  <- Elasticsearch
                          .execute(
                            ElasticRequest
                              .search(firstSearchIndex, query)
@@ -3407,8 +3982,8 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
       ) @@ shrinks(0),
       suite("search with scroll API")(
@@ -3418,38 +3993,38 @@ object HttpExecutorSpec extends IntegrationSpec {
               val sink: Sink[Throwable, Item, Nothing, Chunk[Item]] = ZSink.collectAll[Item]
 
               for {
-                _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
                      )
                 query = range(TestDocument.doubleField).gte(100.0)
-                res  <- Executor.stream(ElasticRequest.search(firstSearchIndex, query)).run(sink)
+                res  <- Elasticsearch.stream(ElasticRequest.search(firstSearchIndex, query)).run(sink)
               } yield assert(res)(isNonEmpty)
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("range query with multiple pages") {
           checkOnce(genTestDocument) { document =>
             def sink: Sink[Throwable, Item, Nothing, Chunk[Item]] = ZSink.collectAll[Item]
 
             for {
-              _   <- Executor.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
               reqs = (0 to 203).map { _ =>
                        ElasticRequest.create[TestDocument](
                          secondSearchIndex,
                          document.copy(stringField = Random.alphanumeric.take(5).mkString, doubleField = 150)
                        )
                      }
-              _    <- Executor.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              _    <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
               query = range(TestDocument.doubleField).gte(100.0)
-              res  <- Executor
+              res  <- Elasticsearch
                        .stream(
                          ElasticRequest.search(secondSearchIndex, query)
                        )
@@ -3457,8 +4032,8 @@ object HttpExecutorSpec extends IntegrationSpec {
             } yield assert(res)(hasSize(equalTo(204)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(secondSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
         ),
         test("range query with multiple pages and return type") {
           checkOnce(genTestDocument) { document =>
@@ -3466,33 +4041,33 @@ object HttpExecutorSpec extends IntegrationSpec {
               ZSink.collectAll[TestDocument]
 
             for {
-              _   <- Executor.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
               reqs = (0 to 200).map { _ =>
                        ElasticRequest.create[TestDocument](
                          secondSearchIndex,
                          document.copy(stringField = Random.alphanumeric.take(5).mkString, doubleField = 150)
                        )
                      }
-              _    <- Executor.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              _    <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
               query = range(TestDocument.doubleField).gte(100.0)
-              res  <- Executor
+              res  <- Elasticsearch
                        .streamAs[TestDocument](ElasticRequest.search(secondSearchIndex, query))
                        .run(sink)
             } yield assert(res)(hasSize(equalTo(201)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(secondSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
         ),
         test("scroll stream respects source filtering and highlights") {
           checkOnce(genTestDocument) { document =>
             for {
-              _   <- Executor.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
               reqs = (0 to 24).map { _ =>
                        ElasticRequest.create[TestDocument](secondSearchIndex, document.copy(stringField = "streaming"))
                      }
-              _   <- Executor.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
-              res <- Executor
+              _   <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              res <- Elasticsearch
                        .stream(
                          ElasticRequest
                            .search(secondSearchIndex, matches(TestDocument.stringField, "streaming"))
@@ -3508,8 +4083,8 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(secondSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
         ),
         test("scroll stream releases the scroll context once completed or terminated early") {
           checkOnce(genTestDocument) { document =>
@@ -3517,13 +4092,13 @@ object HttpExecutorSpec extends IntegrationSpec {
             val config  = StreamConfig.Scroll.withPageSize(10)
 
             for {
-              _                <- Executor.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
+              _                <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
               reqs              = (0 to 24).map(_ => ElasticRequest.create[TestDocument](secondSearchIndex, document))
-              _                <- Executor.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              _                <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
               before           <- openSearchContexts
-              all              <- Executor.stream(request, config).runCollect
+              all              <- Elasticsearch.stream(request, config).runCollect
               afterCompletion  <- openSearchContexts
-              first            <- Executor.stream(request, config).take(1).runCollect
+              first            <- Elasticsearch.stream(request, config).take(1).runCollect
               afterTermination <- openSearchContexts
             } yield assert(all)(hasSize(equalTo(25))) &&
               assert(first)(hasSize(equalTo(1))) &&
@@ -3531,20 +4106,20 @@ object HttpExecutorSpec extends IntegrationSpec {
               assert(afterTermination)(isLessThanEqualTo(before))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(secondSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
         ),
         test("empty stream") {
           val sink: Sink[Throwable, Item, Nothing, Chunk[Item]] = ZSink.collectAll[Item]
 
           for {
-            _    <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+            _    <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
             query = range(TestDocument.doubleField).gte(100.0)
-            res  <- Executor.stream(ElasticRequest.search(firstSearchIndex, query)).run(sink)
+            res  <- Elasticsearch.stream(ElasticRequest.search(firstSearchIndex, query)).run(sink)
           } yield assert(res)(hasSize(equalTo(0)))
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
       ) @@ shrinks(0),
       suite("search with PIT")(
@@ -3554,23 +4129,23 @@ object HttpExecutorSpec extends IntegrationSpec {
               ZSink.collectAll[Item]
 
             for {
-              _   <- Executor.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
               reqs = (0 to 200).map { _ =>
                        ElasticRequest.create[TestDocument](
                          secondSearchIndex,
                          document.copy(stringField = Random.alphanumeric.take(5).mkString, doubleField = 150)
                        )
                      }
-              _    <- Executor.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              _    <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
               query = range(TestDocument.doubleField).gte(100.0)
-              res  <- Executor
+              res  <- Elasticsearch
                        .stream(ElasticRequest.search(secondSearchIndex, query), StreamConfig.SearchAfter)
                        .run(sink)
             } yield assert(res)(hasSize(equalTo(201)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(secondSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
         ),
         test("PIT stream with custom page size and keep alive") {
           checkOnce(genTestDocument) { document =>
@@ -3578,16 +4153,16 @@ object HttpExecutorSpec extends IntegrationSpec {
               ZSink.collectAll[Item]
 
             for {
-              _   <- Executor.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
               reqs = (0 to 200).map { _ =>
                        ElasticRequest.create[TestDocument](
                          secondSearchIndex,
                          document.copy(stringField = Random.alphanumeric.take(5).mkString, doubleField = 150)
                        )
                      }
-              _    <- Executor.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              _    <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
               query = range(TestDocument.doubleField).gte(100.0)
-              res  <- Executor
+              res  <- Elasticsearch
                        .stream(
                          ElasticRequest.search(secondSearchIndex, query),
                          StreamConfig.SearchAfter.withPageSize(40).keepAliveFor("2m")
@@ -3596,8 +4171,8 @@ object HttpExecutorSpec extends IntegrationSpec {
             } yield assert(res)(hasSize(equalTo(201)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(secondSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
         ),
         test("PIT stream as specific type") {
           checkOnce(genTestDocument) { document =>
@@ -3605,16 +4180,16 @@ object HttpExecutorSpec extends IntegrationSpec {
               ZSink.collectAll[TestDocument]
 
             for {
-              _   <- Executor.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
               reqs = (0 to 200).map { _ =>
                        ElasticRequest.create[TestDocument](
                          secondSearchIndex,
                          document.copy(stringField = Random.alphanumeric.take(5).mkString, doubleField = 150)
                        )
                      }
-              _    <- Executor.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              _    <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
               query = range(TestDocument.doubleField).gte(100.0)
-              res  <- Executor
+              res  <- Elasticsearch
                        .streamAs[TestDocument](
                          ElasticRequest.search(secondSearchIndex, query),
                          StreamConfig.SearchAfter
@@ -3623,18 +4198,18 @@ object HttpExecutorSpec extends IntegrationSpec {
             } yield assert(res)(hasSize(equalTo(201)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(secondSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
         ),
         test("PIT stream respects source filtering and highlights") {
           checkOnce(genTestDocument) { document =>
             for {
-              _   <- Executor.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
               reqs = (0 to 24).map { _ =>
                        ElasticRequest.create[TestDocument](secondSearchIndex, document.copy(stringField = "streaming"))
                      }
-              _   <- Executor.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
-              res <- Executor
+              _   <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              res <- Elasticsearch
                        .stream(
                          ElasticRequest
                            .search(secondSearchIndex, matches(TestDocument.stringField, "streaming"))
@@ -3650,8 +4225,8 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(secondSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
         ),
         test("PIT stream releases the point in time once completed or terminated early") {
           checkOnce(genTestDocument) { document =>
@@ -3659,13 +4234,13 @@ object HttpExecutorSpec extends IntegrationSpec {
             val config  = StreamConfig.SearchAfter.withPageSize(10)
 
             for {
-              _                <- Executor.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
+              _                <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
               reqs              = (0 to 24).map(_ => ElasticRequest.create[TestDocument](secondSearchIndex, document))
-              _                <- Executor.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              _                <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
               before           <- openSearchContexts
-              all              <- Executor.stream(request, config).runCollect
+              all              <- Elasticsearch.stream(request, config).runCollect
               afterCompletion  <- openSearchContexts
-              first            <- Executor.stream(request, config).take(1).runCollect
+              first            <- Elasticsearch.stream(request, config).take(1).runCollect
               afterTermination <- openSearchContexts
             } yield assert(all)(hasSize(equalTo(25))) &&
               assert(first)(hasSize(equalTo(1))) &&
@@ -3673,8 +4248,8 @@ object HttpExecutorSpec extends IntegrationSpec {
               assert(afterTermination)(isLessThanEqualTo(before))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(secondSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
         ),
         test("PIT empty stream") {
           checkOnce(genTestDocument) { document =>
@@ -3682,8 +4257,8 @@ object HttpExecutorSpec extends IntegrationSpec {
               ZSink.collectAll[Item]
 
             for {
-              _ <- Executor.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
-              _ <- Executor.execute(
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
                      ElasticRequest
                        .create[TestDocument](
                          secondSearchIndex,
@@ -3692,30 +4267,30 @@ object HttpExecutorSpec extends IntegrationSpec {
                        .refreshTrue
                    )
               query = range(TestDocument.doubleField).gte(200.0)
-              res  <- Executor
+              res  <- Elasticsearch
                        .stream(ElasticRequest.search(secondSearchIndex, query), StreamConfig.SearchAfter)
                        .run(sink)
             } yield assert(res)(isEmpty)
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(secondSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
         )
       ) @@ shrinks(0),
       suite("search with SearchAfter")(
         test("search after with ascending sort") {
           checkOnce(genTestDocument) { firstDocument =>
             for {
-              _   <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
               reqs = (0 to 100).map { i =>
                        ElasticRequest.create[TestDocument](
                          firstSearchIndex,
                          firstDocument.copy(stringField = Random.alphanumeric.take(5).mkString, intField = i)
                        )
                      }
-              _    <- Executor.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              _    <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
               query = range(TestDocument.intField).gte(10)
-              res  <- Executor
+              res  <- Elasticsearch
                        .execute(
                          ElasticRequest
                            .search(firstSearchIndex, query)
@@ -3725,7 +4300,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                            )
                        )
               sa   <- res.lastSortValue
-              res2 <- Executor
+              res2 <- Elasticsearch
                         .execute(
                           ElasticRequest
                             .search(firstSearchIndex, query)
@@ -3741,23 +4316,23 @@ object HttpExecutorSpec extends IntegrationSpec {
             )
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ) @@ shrinks(0),
         test("search after is kept when aggregation is added to search request") {
           checkOnce(genTestDocument) { firstDocument =>
             for {
-              _   <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
               reqs = (0 to 100).map { i =>
                        ElasticRequest.create[TestDocument](
                          firstSearchIndex,
                          firstDocument.copy(stringField = Random.alphanumeric.take(5).mkString, intField = i)
                        )
                      }
-              _          <- Executor.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              _          <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
               query       = range(TestDocument.intField).gte(10)
               aggregation = maxAggregation(name = "aggregationInt", field = TestDocument.intField)
-              res        <- Executor
+              res        <- Elasticsearch
                        .execute(
                          ElasticRequest
                            .search(firstSearchIndex, query)
@@ -3767,7 +4342,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                            )
                        )
               sa   <- res.lastSortValue
-              res2 <- Executor
+              res2 <- Elasticsearch
                         .execute(
                           ElasticRequest
                             .search(firstSearchIndex, query)
@@ -3785,8 +4360,8 @@ object HttpExecutorSpec extends IntegrationSpec {
             ) && assert(max.flatMap(_.value))(isSome(equalTo(100.0)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ) @@ shrinks(0)
       ),
       suite("deleting by query")(
@@ -3794,7 +4369,7 @@ object HttpExecutorSpec extends IntegrationSpec {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
               for {
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](
                            deleteByQueryIndex,
@@ -3802,7 +4377,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                            firstDocument.copy(doubleField = 150)
                          )
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](
                            deleteByQueryIndex,
@@ -3810,7 +4385,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                            secondDocument.copy(doubleField = 350)
                          )
                      )
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .upsert[TestDocument](
                            deleteByQueryIndex,
@@ -3820,21 +4395,59 @@ object HttpExecutorSpec extends IntegrationSpec {
                          .refreshTrue
                      )
                 deleteQuery = range(TestDocument.doubleField).gte(300.0)
-                _          <- Executor
+                _          <- Elasticsearch
                        .execute(ElasticRequest.deleteByQuery(deleteByQueryIndex, deleteQuery).refreshTrue)
-                res <- Executor
+                res <- Elasticsearch
                          .execute(ElasticRequest.search(deleteByQueryIndex, matchAll))
                          .documentAs[TestDocument]
               } yield assert(res)(hasSameElements(List(firstDocument.copy(doubleField = 150))))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(deleteByQueryIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(deleteByQueryIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(deleteByQueryIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(deleteByQueryIndex)).orDie
         ),
-        test("return NotFound for missing index") {
+        test("return counts of deleted documents") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
+              for {
+                _ <- Elasticsearch.execute(
+                       ElasticRequest.upsert[TestDocument](deleteByQueryIndex, firstDocumentId, firstDocument)
+                     )
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .upsert[TestDocument](deleteByQueryIndex, secondDocumentId, secondDocument)
+                         .refreshTrue
+                     )
+                res <- Elasticsearch.execute(ElasticRequest.deleteByQuery(deleteByQueryIndex, matchAll).refreshTrue)
+              } yield assert((res.total, res.deleted, res.versionConflicts))(equalTo((2L, 2L, 0L)))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(deleteByQueryIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(deleteByQueryIndex)).orDie
+        ),
+        test("fail with ElasticHttpException for missing index") {
           checkOnce(genIndexName) { missingIndex =>
-            assertZIO(Executor.execute(ElasticRequest.deleteByQuery(missingIndex, matchAll)))(
-              equalTo(DeletionOutcome.NotFound)
+            assertZIO(Elasticsearch.execute(ElasticRequest.deleteByQuery(missingIndex, matchAll)).exit)(
+              fails(
+                isSubtype[ElasticHttpException](
+                  hasField[ElasticHttpException, Int]("status", _.status, equalTo(404)) &&
+                    hasField[ElasticHttpException, Option[String]](
+                      "type",
+                      _.`type`,
+                      isSome(equalTo("index_not_found_exception"))
+                    ) &&
+                    hasField[ElasticHttpException, Option[String]](
+                      "index",
+                      _.index,
+                      isSome(equalTo(IndexName.unwrap(missingIndex)))
+                    ) &&
+                    hasField[ElasticHttpException, Chunk[String]](
+                      "rootCause",
+                      _.rootCause.map(_.`type`),
+                      equalTo(Chunk("index_not_found_exception"))
+                    )
+                )
+              )
             )
           }
         }
@@ -3844,12 +4457,12 @@ object HttpExecutorSpec extends IntegrationSpec {
           checkOnce(genDocumentId, genDocumentId, genDocumentId, genTestDocument) {
             (firstDocumentId, secondDocumentId, thirdDocumentId, document) =>
               for {
-                _ <- Executor.execute(
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .create[TestDocument](index, firstDocumentId, document.copy(stringField = "randomIdString"))
                      )
                 _ <-
-                  Executor.execute(
+                  Elasticsearch.execute(
                     ElasticRequest
                       .create[TestDocument](index, secondDocumentId, document.copy(stringField = "randomIdString2"))
                       .refreshTrue
@@ -3868,10 +4481,10 @@ object HttpExecutorSpec extends IntegrationSpec {
                   ElasticRequest
                     .update[TestDocument](index, DocumentId("invalid-document-id"), document.copy(intField = 100))
                 res <-
-                  Executor.execute(ElasticRequest.bulk(req1, req2, req3, req4, req5, req6, req7).refreshTrue)
-                doc1 <- Executor.execute(ElasticRequest.getById(index, firstDocumentId)).documentAs[TestDocument]
-                doc2 <- Executor.execute(ElasticRequest.getById(index, secondDocumentId)).documentAs[TestDocument]
-                doc3 <- Executor.execute(ElasticRequest.getById(index, thirdDocumentId)).documentAs[TestDocument]
+                  Elasticsearch.execute(ElasticRequest.bulk(req1, req2, req3, req4, req5, req6, req7).refreshTrue)
+                doc1 <- Elasticsearch.execute(ElasticRequest.getById(index, firstDocumentId)).documentAs[TestDocument]
+                doc2 <- Elasticsearch.execute(ElasticRequest.getById(index, secondDocumentId)).documentAs[TestDocument]
+                doc3 <- Elasticsearch.execute(ElasticRequest.getById(index, thirdDocumentId)).documentAs[TestDocument]
               } yield assert(res.items.size)(equalTo(7)) &&
                 assert(res.items.map(_.error.isDefined))(
                   equalTo(Chunk(false, false, false, false, false, false, true))
@@ -3888,7 +4501,7 @@ object HttpExecutorSpec extends IntegrationSpec {
           checkOnce(genDocumentId, genDocumentId, genTestDocument, genTestDocument) {
             (firstDocumentId, secondDocumentId, firstDocument, secondDocument) =>
               for {
-                res <- Executor.execute(
+                res <- Elasticsearch.execute(
                          ElasticRequest
                            .bulk(
                              ElasticRequest
@@ -3904,8 +4517,8 @@ object HttpExecutorSpec extends IntegrationSpec {
                            )
                            .refreshTrue
                        )
-                doc1 <- Executor.execute(ElasticRequest.getById(index, firstDocumentId)).documentAs[TestDocument]
-                doc2 <- Executor.execute(ElasticRequest.getById(index, secondDocumentId)).documentAs[TestDocument]
+                doc1 <- Elasticsearch.execute(ElasticRequest.getById(index, firstDocumentId)).documentAs[TestDocument]
+                doc2 <- Elasticsearch.execute(ElasticRequest.getById(index, secondDocumentId)).documentAs[TestDocument]
               } yield assert(res.items.map(_.error.isDefined))(equalTo(Chunk(false, false))) &&
                 assert(doc1)(isSome(equalTo(firstDocument))) &&
                 assert(doc2)(isSome(equalTo(secondDocument)))
@@ -3917,7 +4530,7 @@ object HttpExecutorSpec extends IntegrationSpec {
             val secondDocumentId = DocumentId("id\",\"_index\":\"other")
             val routing          = Routing("routing-with-\"quote\"-and-\\backslash")
             for {
-              res <- Executor.execute(
+              res <- Elasticsearch.execute(
                        ElasticRequest
                          .bulk(
                            ElasticRequest.create[TestDocument](index, firstDocumentId, firstDocument).routing(routing),
@@ -3925,10 +4538,10 @@ object HttpExecutorSpec extends IntegrationSpec {
                          )
                          .refreshTrue
                      )
-              doc1 <- Executor
+              doc1 <- Elasticsearch
                         .execute(ElasticRequest.getById(index, firstDocumentId).routing(routing))
                         .documentAs[TestDocument]
-              doc2 <- Executor.execute(ElasticRequest.getById(index, secondDocumentId)).documentAs[TestDocument]
+              doc2 <- Elasticsearch.execute(ElasticRequest.getById(index, secondDocumentId)).documentAs[TestDocument]
             } yield assert(res.items.map(_.error.isDefined))(equalTo(Chunk(false, false))) &&
               assert(doc1)(isSome(equalTo(firstDocument))) &&
               assert(doc2)(isSome(equalTo(secondDocument)))
@@ -3941,22 +4554,22 @@ object HttpExecutorSpec extends IntegrationSpec {
             val intField = document.intField
             val factor   = 2
             for {
-              _ <- Executor.execute(ElasticRequest.upsert[TestDocument](index, documentId, document))
-              _ <- Executor.execute(
+              _ <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](index, documentId, document))
+              _ <- Elasticsearch.execute(
                      ElasticRequest.updateByScript(
                        index,
                        documentId,
                        Script("ctx._source.intField += params['factor']").params("factor" -> factor)
                      )
                    )
-              doc <- Executor.execute(ElasticRequest.getById(index, documentId)).documentAs[TestDocument]
+              doc <- Elasticsearch.execute(ElasticRequest.getById(index, documentId)).documentAs[TestDocument]
             } yield assert(doc)(isSome(equalTo(document.copy(intField = intField + factor))))
           }
         },
         test("create if not exists") {
           checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
             for {
-              _ <- Executor.execute(
+              _ <- Elasticsearch.execute(
                      ElasticRequest
                        .updateByScript(
                          index,
@@ -3965,16 +4578,16 @@ object HttpExecutorSpec extends IntegrationSpec {
                        )
                        .orCreate(document)
                    )
-              doc <- Executor.execute(ElasticRequest.getById(index, documentId)).documentAs[TestDocument]
+              doc <- Elasticsearch.execute(ElasticRequest.getById(index, documentId)).documentAs[TestDocument]
             } yield assert(doc)(isSome(equalTo(document)))
           }
         },
         test("update with doc") {
           checkOnce(genDocumentId, genTestDocument, genTestDocument) { (documentId, firstDocument, secondDocument) =>
             for {
-              _   <- Executor.execute(ElasticRequest.upsert[TestDocument](index, documentId, firstDocument))
-              _   <- Executor.execute(ElasticRequest.update[TestDocument](index, documentId, secondDocument))
-              doc <- Executor.execute(ElasticRequest.getById(index, documentId)).documentAs[TestDocument]
+              _   <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](index, documentId, firstDocument))
+              _   <- Elasticsearch.execute(ElasticRequest.update[TestDocument](index, documentId, secondDocument))
+              doc <- Elasticsearch.execute(ElasticRequest.getById(index, documentId)).documentAs[TestDocument]
             } yield assert(doc)(isSome(equalTo(secondDocument)))
           }
         }
@@ -3984,12 +4597,12 @@ object HttpExecutorSpec extends IntegrationSpec {
           checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
             val stringField = "StringField"
             for {
-              _ <- Executor.execute(ElasticRequest.deleteByQuery(updateByQueryIndex, matchAll).refreshTrue)
-              _ <- Executor.execute(
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(updateByQueryIndex, matchAll).refreshTrue)
+              _ <- Elasticsearch.execute(
                      ElasticRequest.upsert[TestDocument](updateByQueryIndex, documentId, document).refreshTrue
                    )
               updateRes <-
-                Executor.execute(
+                Elasticsearch.execute(
                   ElasticRequest
                     .updateAllByQuery(
                       updateByQueryIndex,
@@ -3997,7 +4610,8 @@ object HttpExecutorSpec extends IntegrationSpec {
                     )
                     .refreshTrue
                 )
-              doc <- Executor.execute(ElasticRequest.getById(updateByQueryIndex, documentId)).documentAs[TestDocument]
+              doc <-
+                Elasticsearch.execute(ElasticRequest.getById(updateByQueryIndex, documentId)).documentAs[TestDocument]
             } yield assert(updateRes)(
               equalTo(
                 UpdateByQueryResult(took = updateRes.took, total = 1, updated = 1, deleted = 0, versionConflicts = 0)
@@ -4009,12 +4623,12 @@ object HttpExecutorSpec extends IntegrationSpec {
           checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
             val newDocument = document.copy(stringField = "StringField")
             for {
-              _ <- Executor.execute(ElasticRequest.deleteByQuery(updateByQueryIndex, matchAll).refreshTrue)
-              _ <- Executor.execute(
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(updateByQueryIndex, matchAll).refreshTrue)
+              _ <- Elasticsearch.execute(
                      ElasticRequest.upsert[TestDocument](updateByQueryIndex, documentId, newDocument).refreshTrue
                    )
               updateRes <-
-                Executor.execute(
+                Elasticsearch.execute(
                   ElasticRequest
                     .updateByQuery(
                       index = updateByQueryIndex,
@@ -4023,7 +4637,8 @@ object HttpExecutorSpec extends IntegrationSpec {
                     )
                     .refreshTrue
                 )
-              doc <- Executor.execute(ElasticRequest.getById(updateByQueryIndex, documentId)).documentAs[TestDocument]
+              doc <-
+                Elasticsearch.execute(ElasticRequest.getById(updateByQueryIndex, documentId)).documentAs[TestDocument]
             } yield assert(updateRes)(
               equalTo(
                 UpdateByQueryResult(took = updateRes.took, total = 1, updated = 1, deleted = 0, versionConflicts = 0)
@@ -4031,6 +4646,9 @@ object HttpExecutorSpec extends IntegrationSpec {
             ) && assert(doc)(isSome(equalTo(newDocument.copy(intField = newDocument.intField + 1))))
           }
         }
+      ) @@ around(
+        Elasticsearch.execute(ElasticRequest.createIndex(updateByQueryIndex)),
+        Elasticsearch.execute(ElasticRequest.deleteIndex(updateByQueryIndex)).orDie
       ),
       suite("geo-bounding-box")(
         test("geo-bounding-box query") {
@@ -4049,12 +4667,12 @@ object HttpExecutorSpec extends IntegrationSpec {
                 |""".stripMargin
 
             for {
-              _ <- Executor.execute(ElasticRequest.createIndex(geoBoundingBoxIndex, indexDefinition))
-              _ <- Executor.execute(ElasticRequest.deleteByQuery(geoBoundingBoxIndex, matchAll))
-              _ <- Executor.execute(
+              _ <- Elasticsearch.execute(ElasticRequest.createIndex(geoBoundingBoxIndex, indexDefinition))
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(geoBoundingBoxIndex, matchAll))
+              _ <- Elasticsearch.execute(
                      ElasticRequest.create[TestDocument](geoBoundingBoxIndex, document).refreshTrue
                    )
-              result <- Executor
+              result <- Elasticsearch
                           .execute(
                             ElasticRequest.search(
                               geoBoundingBoxIndex,
@@ -4074,7 +4692,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                           .documentAs[TestDocument]
             } yield assert(result)(equalTo(Chunk(document)))
           }
-        } @@ after(Executor.execute(ElasticRequest.deleteIndex(geoBoundingBoxIndex)).orDie)
+        } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(geoBoundingBoxIndex)).orDie)
       ),
       suite("geo-distance")(
         test("geo-distance query") {
@@ -4093,12 +4711,12 @@ object HttpExecutorSpec extends IntegrationSpec {
                 |""".stripMargin
 
             for {
-              _ <- Executor.execute(ElasticRequest.createIndex(geoDistanceIndex, indexDefinition))
-              _ <- Executor.execute(ElasticRequest.deleteByQuery(geoDistanceIndex, matchAll))
-              _ <- Executor.execute(
+              _ <- Elasticsearch.execute(ElasticRequest.createIndex(geoDistanceIndex, indexDefinition))
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(geoDistanceIndex, matchAll))
+              _ <- Elasticsearch.execute(
                      ElasticRequest.create[TestDocument](geoDistanceIndex, document).refreshTrue
                    )
-              result <- Executor
+              result <- Elasticsearch
                           .execute(
                             ElasticRequest.search(
                               geoDistanceIndex,
@@ -4113,7 +4731,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                           .documentAs[TestDocument]
             } yield assert(result)(equalTo(Chunk(document)))
           }
-        } @@ after(Executor.execute(ElasticRequest.deleteIndex(geoDistanceIndex)).orDie)
+        } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(geoDistanceIndex)).orDie)
       ),
       suite("geo-polygon")(
         test("geo-polygon query") {
@@ -4132,13 +4750,13 @@ object HttpExecutorSpec extends IntegrationSpec {
                 |""".stripMargin
 
             for {
-              _ <- Executor.execute(ElasticRequest.createIndex(geoPolygonIndex, indexDefinition))
-              _ <- Executor.execute(ElasticRequest.deleteByQuery(geoPolygonIndex, matchAll))
-              _ <- Executor.execute(
+              _ <- Elasticsearch.execute(ElasticRequest.createIndex(geoPolygonIndex, indexDefinition))
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(geoPolygonIndex, matchAll))
+              _ <- Elasticsearch.execute(
                      ElasticRequest.create[TestDocument](geoPolygonIndex, document).refreshTrue
                    )
 
-              r1 <- Executor
+              r1 <- Elasticsearch
                       .execute(
                         ElasticRequest.search(
                           geoPolygonIndex,
@@ -4149,7 +4767,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                       .documentAs[TestDocument]
             } yield assert(r1)(equalTo(Chunk(document)))
           }
-        } @@ after(Executor.execute(ElasticRequest.deleteIndex(geoPolygonIndex)).orDie)
+        } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(geoPolygonIndex)).orDie)
       ),
       suite("intervals query")(
         test("intervalMatch query returns only matching document") {
@@ -4158,9 +4776,9 @@ object HttpExecutorSpec extends IntegrationSpec {
               val docShouldMatch = docMatch.copy(stringField = s"prefix $targetWord suffix")
 
               for {
-                _   <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                _   <- Executor.execute(ElasticRequest.upsert(firstSearchIndex, idMatch, docShouldMatch).refreshTrue)
-                res <- Executor
+                _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _   <- Elasticsearch.execute(ElasticRequest.upsert(firstSearchIndex, idMatch, docShouldMatch).refreshTrue)
+                res <- Elasticsearch
                          .execute(
                            ElasticRequest.search(
                              firstSearchIndex,
@@ -4171,8 +4789,8 @@ object HttpExecutorSpec extends IntegrationSpec {
               } yield assert(res)(Assertion.hasSameElements(Chunk(docShouldMatch)))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("intervalMatch query finds document with exact matching term") {
           checkOnce(genDocumentId, genTestDocument) { (docId, doc) =>
@@ -4180,9 +4798,9 @@ object HttpExecutorSpec extends IntegrationSpec {
             val docWithTerm = doc.copy(stringField = s"$term banana orange")
 
             for {
-              _   <- Executor.execute(ElasticRequest.upsert(firstSearchIndex, docId, docWithTerm))
-              _   <- Executor.execute(ElasticRequest.refresh(firstSearchIndex))
-              res <- Executor
+              _   <- Elasticsearch.execute(ElasticRequest.upsert(firstSearchIndex, docId, docWithTerm))
+              _   <- Elasticsearch.execute(ElasticRequest.refresh(firstSearchIndex))
+              res <- Elasticsearch
                        .execute(
                          ElasticRequest.search(
                            firstSearchIndex,
@@ -4196,15 +4814,15 @@ object HttpExecutorSpec extends IntegrationSpec {
             } yield assert(res)(Assertion.contains(docWithTerm))
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("intervalMatch query does not find document if term is absent") {
           checkOnce(genDocumentId, genTestDocument) { (docId, doc) =>
             for {
-              _   <- Executor.execute(ElasticRequest.upsert(firstSearchIndex, docId, doc))
-              _   <- Executor.execute(ElasticRequest.refresh(firstSearchIndex))
-              res <- Executor
+              _   <- Elasticsearch.execute(ElasticRequest.upsert(firstSearchIndex, docId, doc))
+              _   <- Elasticsearch.execute(ElasticRequest.refresh(firstSearchIndex))
+              res <- Elasticsearch
                        .execute(
                          ElasticRequest.search(
                            firstSearchIndex,
@@ -4218,8 +4836,8 @@ object HttpExecutorSpec extends IntegrationSpec {
             } yield assert(res)(Assertion.isEmpty)
           }
         } @@ around(
-          Executor.execute(ElasticRequest.createIndex(firstSearchIndex)),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
       ),
       suite("search with FunctionScore")(
@@ -4227,11 +4845,11 @@ object HttpExecutorSpec extends IntegrationSpec {
           checkOnce(genTestDocument, genTestDocument) { (firstDocument, secondDocument) =>
             val secondDocumentUpdated = secondDocument.copy(stringField = firstDocument.stringField)
             for {
-              _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-              _ <- Executor.execute(
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
                      ElasticRequest.create[TestDocument](firstSearchIndex, firstDocument).refreshTrue
                    )
-              _ <- Executor.execute(
+              _ <- Elasticsearch.execute(
                      ElasticRequest
                        .create[TestDocument](
                          firstSearchIndex,
@@ -4239,7 +4857,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                        )
                        .refreshTrue
                    )
-              r1 <- Executor
+              r1 <- Elasticsearch
                       .execute(
                         ElasticRequest.search(
                           firstSearchIndex,
@@ -4254,23 +4872,23 @@ object HttpExecutorSpec extends IntegrationSpec {
             )
           }
         } @@ around(
-          Executor.execute(
+          Elasticsearch.execute(
             ElasticRequest.createIndex(
               firstSearchIndex,
               """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
             )
           ),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("randomScore and weight functions") {
           checkOnce(genTestDocument, genTestDocument) { (firstDocument, secondDocument) =>
             val secondDocumentUpdated = secondDocument.copy(stringField = firstDocument.stringField)
             for {
-              _ <- Executor.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-              _ <- Executor.execute(
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
                      ElasticRequest.create[TestDocument](firstSearchIndex, firstDocument).refreshTrue
                    )
-              _ <- Executor.execute(
+              _ <- Elasticsearch.execute(
                      ElasticRequest
                        .create[TestDocument](
                          firstSearchIndex,
@@ -4278,7 +4896,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                        )
                        .refreshTrue
                    )
-              r1 <- Executor
+              r1 <- Elasticsearch
                       .execute(
                         ElasticRequest.search(
                           firstSearchIndex,
@@ -4298,19 +4916,44 @@ object HttpExecutorSpec extends IntegrationSpec {
             )
           }
         } @@ around(
-          Executor.execute(
+          Elasticsearch.execute(
             ElasticRequest.createIndex(
               firstSearchIndex,
               """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
             )
           ),
-          Executor.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
       )
     ) @@ nondeterministic @@ sequential @@ prepareElasticsearchIndexForTests @@ afterAll(
-      Executor.execute(ElasticRequest.deleteIndex(index)).orDie
-    )).provideShared(
+      Elasticsearch.execute(ElasticRequest.deleteIndex(index)).orDie
+    )).provideSomeShared[Annotations](
       elasticsearchLayer
     )
+  }
+
+  /**
+   * Indexes the given documents for the histogram, pipeline and filters aggregation tests, as the documents
+   * `("a", 2024-01-05, 10)`, `("b", 2024-01-20, 25)` and `("a", 2024-03-02, 40)` (string field, date field and int
+   * field).
+   */
+  private def indexHistogramDocuments(
+    first: (DocumentId, TestDocument),
+    second: (DocumentId, TestDocument),
+    third: (DocumentId, TestDocument)
+  ): ZIO[Elasticsearch, Throwable, Unit] = {
+    val documents = Chunk(
+      first._1  -> first._2.copy(stringField = "a", dateField = LocalDate.of(2024, 1, 5), intField = 10),
+      second._1 -> second._2.copy(stringField = "b", dateField = LocalDate.of(2024, 1, 20), intField = 25),
+      third._1  -> third._2.copy(stringField = "a", dateField = LocalDate.of(2024, 3, 2), intField = 40)
+    )
+
+    for {
+      _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+      _ <- ZIO.foreachDiscard(documents) { case (id, document) =>
+             Elasticsearch.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, id, document))
+           }
+      _ <- Elasticsearch.execute(ElasticRequest.refresh(firstSearchIndex))
+    } yield ()
   }
 }

@@ -22,7 +22,7 @@ import zio.elasticsearch.executor.{Executor, HttpExecutor}
 
 object ElasticExecutor {
   lazy val live: URLayer[ElasticConfig & SttpClient, Executor] =
-    ZLayer.fromFunction(HttpExecutor.apply _)
+    ZLayer.fromFunction((config: ElasticConfig, client: SttpClient) => new Executor(HttpExecutor(config, client)))
 
   lazy val local: URLayer[SttpClient, Executor] =
     ZLayer.succeed(ElasticConfig.Default) >>> live

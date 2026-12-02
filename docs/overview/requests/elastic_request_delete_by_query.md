@@ -5,7 +5,7 @@ title: "Delete By Query Request"
 
 The `DeleteByQuery` request deletes documents that match the specified query.
 
-To create a `DeleteById` request do the following:
+To create a `DeleteByQuery` request, use an index name, index pattern, or list of indices.
 ```scala
 import zio.elasticsearch.ElasticRequest.DeleteByQueryRequest
 import zio.elasticsearch.ElasticRequest.deleteByQuery
@@ -14,6 +14,13 @@ import zio.elasticsearch._
 import zio.elasticsearch.ElasticQuery._
 
 val request: DeleteByQueryRequest = deleteByQuery(index = IndexName("index"), query = contains(field = Document.name, value = "test"))
+```
+
+If you want to change the `conflicts`, you can use the `conflicts` method. By default, Elasticsearch aborts the request on the first version conflict; with `Proceed`, it deletes the remaining documents and counts the conflicts in the result:
+```scala
+import zio.elasticsearch.request.UpdateConflicts.Proceed
+
+val requestWithConflicts: DeleteByQueryRequest = deleteByQuery(index = IndexName("index"), query = contains(field = Document.name, value = "test")).conflicts(Proceed)
 ```
 
 If you want to change the `refresh`, you can use `refresh`, `refreshFalse` or `refreshTrue` method:
@@ -42,6 +49,15 @@ val requestWithMultiIndex: DeleteByQueryRequest = deleteByQuery(index = MultiInd
 ```
 
 A `MultiIndex` or an `IndexPattern` deletes the matching documents in every index it targets, so be careful with broad patterns such as `IndexPattern("*")`: Elasticsearch's `action.destructive_requires_name` setting does not apply to delete by query.
-The result also depends on the target: a missing `IndexName`, or a `MultiIndex` that names a missing index, returns `DeletionOutcome.NotFound` (and with a `MultiIndex`, nothing is deleted from the indices that do exist), while a pattern that matches no index returns `DeletionOutcome.Deleted` without deleting anything.
+
+Executing a `DeleteByQuery` request returns a `DeleteByQueryResult` with the number of documents that matched the query (`total`), that were deleted (`deleted`) and that could not be deleted because of a version conflict (`versionConflicts`).
+If version conflicts abort the request, it fails with a `VersionConflictException`. A missing index name in a single-index request or a `MultiIndex` fails with an `ElasticHttpException` of type `index_not_found_exception` and leaves existing indices untouched. A pattern that matches no index succeeds with zero deletions.
+```scala
+import zio._
+import zio.elasticsearch.result.DeleteByQueryResult
+
+val deleted: RIO[Elasticsearch, Long] =
+  Elasticsearch.execute(deleteByQuery(index = IndexName("index"), query = contains(field = Document.name, value = "test"))).map(_.deleted)
+```
 
 You can find more information about `DeleteByQuery` request [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/docs-delete-by-query.html).

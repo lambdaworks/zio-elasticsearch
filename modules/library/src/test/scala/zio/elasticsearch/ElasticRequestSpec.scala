@@ -15,7 +15,7 @@ import zio.elasticsearch.request.UpdateConflicts.Abort
 import zio.elasticsearch.request.{Document, Executable}
 import zio.elasticsearch.script.Script
 import zio.elasticsearch.utils.RichString
-import zio.json.ast.Json.{Arr, Str}
+import zio.json.ast.Json.{Arr, Bool, Obj, Str}
 import zio.test.Assertion.equalTo
 import zio.test._
 
@@ -316,7 +316,9 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           assert(count(Indices))(equalTo(Count(selectors = "index,index2", query = None, routing = None))) &&
           assert(count(pattern, Query))(equalTo(Count(selectors = "index*", query = Some(Query), routing = None))) &&
           assert(deleteByQuery(index = Indices, query = Query))(
-            equalTo(DeleteByQuery(selectors = "index,index2", query = Query, refresh = None, routing = None))
+            equalTo(
+              DeleteByQuery(selectors = "index,index2", query = Query, conflicts = None, refresh = None, routing = None)
+            )
           ) &&
           assert(updateAllByQuery(index = pattern, script = Script1))(
             equalTo(
@@ -465,24 +467,58 @@ object ElasticRequestSpec extends ZIOSpecDefault {
         },
         test("deleteByQuery") {
           val deleteByQueryRequest              = deleteByQuery(index = Index, query = Query)
+          val deleteByQueryRequestWithConflicts = deleteByQuery(index = Index, query = Query).conflicts(Abort)
           val deleteByQueryRequestWithRefresh   = deleteByQuery(index = Index, query = Query).refreshTrue
           val deleteByQueryRequestWithRouting   = deleteByQuery(index = Index, query = Query).routing(RoutingValue)
           val deleteByQueryRequestWithAllParams =
-            deleteByQuery(index = Index, query = Query).refreshTrue.routing(RoutingValue)
+            deleteByQuery(index = Index, query = Query).conflicts(Abort).refreshTrue.routing(RoutingValue)
 
           assert(deleteByQueryRequest)(
-            equalTo(DeleteByQuery(selectors = Index.toSelector, query = Query, refresh = None, routing = None))
+            equalTo(
+              DeleteByQuery(
+                selectors = Index.toSelector,
+                query = Query,
+                conflicts = None,
+                refresh = None,
+                routing = None
+              )
+            )
+          ) && assert(deleteByQueryRequestWithConflicts)(
+            equalTo(
+              DeleteByQuery(
+                selectors = Index.toSelector,
+                query = Query,
+                conflicts = Some(Abort),
+                refresh = None,
+                routing = None
+              )
+            )
           ) && assert(deleteByQueryRequestWithRefresh)(
-            equalTo(DeleteByQuery(selectors = Index.toSelector, query = Query, refresh = Some(true), routing = None))
+            equalTo(
+              DeleteByQuery(
+                selectors = Index.toSelector,
+                query = Query,
+                conflicts = None,
+                refresh = Some(true),
+                routing = None
+              )
+            )
           ) && assert(deleteByQueryRequestWithRouting)(
             equalTo(
-              DeleteByQuery(selectors = Index.toSelector, query = Query, refresh = None, routing = Some(RoutingValue))
+              DeleteByQuery(
+                selectors = Index.toSelector,
+                query = Query,
+                conflicts = None,
+                refresh = None,
+                routing = Some(RoutingValue)
+              )
             )
           ) && assert(deleteByQueryRequestWithAllParams)(
             equalTo(
               DeleteByQuery(
                 selectors = Index.toSelector,
                 query = Query,
+                conflicts = Some(Abort),
                 refresh = Some(true),
                 routing = Some(RoutingValue)
               )
@@ -646,161 +682,102 @@ object ElasticRequestSpec extends ZIOSpecDefault {
 
           assert(searchRequest)(
             equalTo(
-              Search(
-                excluded = Chunk(),
-                included = Chunk(),
-                selectors = Index.toSelector,
-                query = Query,
-                sortBy = Chunk.empty,
-                from = None,
-                highlights = None,
-                routing = None,
-                searchAfter = None,
-                size = None
-              )
+              Search(params = SearchParams(selectors = Index.toSelector, query = Query))
             )
           ) && assert(searchRequestWithSort)(
             equalTo(
-              Search(
-                excluded = Chunk(),
-                included = Chunk(),
-                selectors = Index.toSelector,
-                query = Query,
-                sortBy = Chunk(
-                  SortByFieldOptions(
-                    field = "intField",
-                    format = None,
-                    missing = None,
-                    mode = None,
-                    numericType = None,
-                    order = None,
-                    unmappedType = None
+              Search(params =
+                SearchParams(
+                  selectors = Index.toSelector,
+                  query = Query,
+                  sortBy = Chunk(
+                    SortByFieldOptions(
+                      field = "intField",
+                      format = None,
+                      missing = None,
+                      mode = None,
+                      numericType = None,
+                      order = None,
+                      unmappedType = None
+                    )
                   )
-                ),
-                from = None,
-                highlights = None,
-                routing = None,
-                searchAfter = None,
-                size = None
+                )
               )
             )
           ) && assert(searchRequestWithSourceFiltering)(
             equalTo(
-              Search(
-                excluded = Chunk("booleanField"),
-                included = Chunk("stringField", "doubleField"),
-                selectors = Index.toSelector,
-                query = Query,
-                sortBy = Chunk.empty,
-                from = None,
-                highlights = None,
-                routing = None,
-                searchAfter = None,
-                size = None
+              Search(params =
+                SearchParams(
+                  selectors = Index.toSelector,
+                  query = Query,
+                  excluded = Chunk("booleanField"),
+                  included = Chunk("stringField", "doubleField")
+                )
               )
             )
           ) && assert(searchRequestWithFrom)(
             equalTo(
-              Search(
-                excluded = Chunk(),
-                included = Chunk(),
-                selectors = Index.toSelector,
-                query = Query,
-                sortBy = Chunk.empty,
-                from = Some(5),
-                highlights = None,
-                routing = None,
-                searchAfter = None,
-                size = None
-              )
+              Search(params = SearchParams(selectors = Index.toSelector, query = Query, from = Some(5)))
             )
           ) && assert(searchRequestWithHighlights)(
             equalTo(
-              Search(
-                excluded = Chunk(),
-                included = Chunk(),
-                selectors = Index.toSelector,
-                query = Query,
-                sortBy = Chunk.empty,
-                from = None,
-                highlights = Some(
-                  Highlights(fields = Chunk(HighlightField(field = "intField", config = Map.empty)), config = Map.empty)
-                ),
-                routing = None,
-                searchAfter = None,
-                size = None
+              Search(params =
+                SearchParams(
+                  selectors = Index.toSelector,
+                  query = Query,
+                  highlights = Some(
+                    Highlights(
+                      fields = Chunk(HighlightField(field = "intField", config = Map.empty)),
+                      config = Map.empty
+                    )
+                  )
+                )
               )
             )
           ) && assert(searchRequestWithRouting)(
             equalTo(
-              Search(
-                excluded = Chunk(),
-                included = Chunk(),
-                selectors = Index.toSelector,
-                query = Query,
-                sortBy = Chunk.empty,
-                from = None,
-                highlights = None,
-                routing = Some(RoutingValue),
-                searchAfter = None,
-                size = None
-              )
+              Search(params = SearchParams(selectors = Index.toSelector, query = Query, routing = Some(RoutingValue)))
             )
           ) && assert(searchRequestWithSearchAfter)(
             equalTo(
-              Search(
-                excluded = Chunk(),
-                included = Chunk(),
-                selectors = Index.toSelector,
-                query = Query,
-                sortBy = Chunk.empty,
-                from = None,
-                highlights = None,
-                routing = None,
-                searchAfter = Some(Arr(Str("12345"))),
-                size = None
+              Search(params =
+                SearchParams(selectors = Index.toSelector, query = Query, searchAfter = Some(Arr(Str("12345"))))
               )
             )
           ) && assert(searchRequestWithSize)(
             equalTo(
-              Search(
-                excluded = Chunk(),
-                included = Chunk(),
-                selectors = Index.toSelector,
-                query = Query,
-                sortBy = Chunk.empty,
-                from = None,
-                highlights = None,
-                routing = None,
-                searchAfter = None,
-                size = Some(5)
-              )
+              Search(params = SearchParams(selectors = Index.toSelector, query = Query, size = Some(5)))
             )
           ) && assert(searchRequestWithAllParams)(
             equalTo(
-              Search(
-                excluded = Chunk("booleanField"),
-                included = Chunk("stringField", "doubleField"),
-                selectors = Index.toSelector,
-                query = Query,
-                sortBy = Chunk(
-                  SortByFieldOptions(
-                    field = "intField",
-                    format = None,
-                    missing = None,
-                    mode = None,
-                    numericType = None,
-                    order = None,
-                    unmappedType = None
-                  )
-                ),
-                from = Some(5),
-                highlights = Some(
-                  Highlights(fields = Chunk(HighlightField(field = "intField", config = Map.empty)), config = Map.empty)
-                ),
-                routing = Some(RoutingValue),
-                searchAfter = Some(Arr(Str("12345"))),
-                size = Some(5)
+              Search(params =
+                SearchParams(
+                  selectors = Index.toSelector,
+                  query = Query,
+                  excluded = Chunk("booleanField"),
+                  included = Chunk("stringField", "doubleField"),
+                  sortBy = Chunk(
+                    SortByFieldOptions(
+                      field = "intField",
+                      format = None,
+                      missing = None,
+                      mode = None,
+                      numericType = None,
+                      order = None,
+                      unmappedType = None
+                    )
+                  ),
+                  from = Some(5),
+                  highlights = Some(
+                    Highlights(
+                      fields = Chunk(HighlightField(field = "intField", config = Map.empty)),
+                      config = Map.empty
+                    )
+                  ),
+                  routing = Some(RoutingValue),
+                  searchAfter = Some(Arr(Str("12345"))),
+                  size = Some(5)
+                )
               )
             )
           )
@@ -839,168 +816,118 @@ object ElasticRequestSpec extends ZIOSpecDefault {
             equalTo(
               SearchAndAggregate(
                 aggregation = MaxAggregation,
-                excluded = Chunk(),
-                included = Chunk(),
-                selectors = Index.toSelector,
-                query = Query,
-                sortBy = Chunk.empty,
-                from = None,
-                highlights = None,
-                routing = None,
-                searchAfter = None,
-                size = None
+                params = SearchParams(selectors = Index.toSelector, query = Query)
               )
             )
           ) && assert(searchAndAggRequestWithSort)(
             equalTo(
               SearchAndAggregate(
                 aggregation = MaxAggregation,
-                excluded = Chunk(),
-                included = Chunk(),
-                selectors = Index.toSelector,
-                query = Query,
-                sortBy = Chunk(
-                  SortByFieldOptions(
-                    field = "intField",
-                    format = None,
-                    missing = None,
-                    mode = None,
-                    numericType = None,
-                    order = None,
-                    unmappedType = None
+                params = SearchParams(
+                  selectors = Index.toSelector,
+                  query = Query,
+                  sortBy = Chunk(
+                    SortByFieldOptions(
+                      field = "intField",
+                      format = None,
+                      missing = None,
+                      mode = None,
+                      numericType = None,
+                      order = None,
+                      unmappedType = None
+                    )
                   )
-                ),
-                from = None,
-                highlights = None,
-                routing = None,
-                searchAfter = None,
-                size = None
+                )
               )
             )
           ) && assert(searchAndAggRequestWithSourceFiltering)(
             equalTo(
               SearchAndAggregate(
                 aggregation = MaxAggregation,
-                excluded = Chunk("booleanField"),
-                included = Chunk("stringField", "doubleField"),
-                selectors = Index.toSelector,
-                query = Query,
-                sortBy = Chunk.empty,
-                from = None,
-                highlights = None,
-                routing = None,
-                searchAfter = None,
-                size = None
+                params = SearchParams(
+                  selectors = Index.toSelector,
+                  query = Query,
+                  excluded = Chunk("booleanField"),
+                  included = Chunk("stringField", "doubleField")
+                )
               )
             )
           ) && assert(searchAndAggRequestWithFrom)(
             equalTo(
               SearchAndAggregate(
                 aggregation = MaxAggregation,
-                excluded = Chunk(),
-                included = Chunk(),
-                selectors = Index.toSelector,
-                query = Query,
-                sortBy = Chunk.empty,
-                from = Some(5),
-                highlights = None,
-                routing = None,
-                searchAfter = None,
-                size = None
+                params = SearchParams(selectors = Index.toSelector, query = Query, from = Some(5))
               )
             )
           ) && assert(searchAndAggRequestWithHighlights)(
             equalTo(
               SearchAndAggregate(
                 aggregation = MaxAggregation,
-                excluded = Chunk(),
-                included = Chunk(),
-                selectors = Index.toSelector,
-                query = Query,
-                sortBy = Chunk.empty,
-                from = None,
-                highlights = Some(
-                  Highlights(fields = Chunk(HighlightField(field = "intField", config = Map.empty)), config = Map.empty)
-                ),
-                routing = None,
-                searchAfter = None,
-                size = None
+                params = SearchParams(
+                  selectors = Index.toSelector,
+                  query = Query,
+                  highlights = Some(
+                    Highlights(
+                      fields = Chunk(HighlightField(field = "intField", config = Map.empty)),
+                      config = Map.empty
+                    )
+                  )
+                )
               )
             )
           ) && assert(searchAndAggRequestWithRouting)(
             equalTo(
               SearchAndAggregate(
                 aggregation = MaxAggregation,
-                excluded = Chunk(),
-                included = Chunk(),
-                selectors = Index.toSelector,
-                query = Query,
-                sortBy = Chunk.empty,
-                from = None,
-                highlights = None,
-                routing = Some(RoutingValue),
-                searchAfter = None,
-                size = None
+                params = SearchParams(selectors = Index.toSelector, query = Query, routing = Some(RoutingValue))
               )
             )
           ) && assert(searchAndAggRequestWithSearchAfter)(
             equalTo(
               SearchAndAggregate(
                 aggregation = MaxAggregation,
-                excluded = Chunk(),
-                included = Chunk(),
-                selectors = Index.toSelector,
-                query = Query,
-                sortBy = Chunk.empty,
-                from = None,
-                highlights = None,
-                routing = None,
-                searchAfter = Some(Arr(Str("12345"))),
-                size = None
+                params =
+                  SearchParams(selectors = Index.toSelector, query = Query, searchAfter = Some(Arr(Str("12345"))))
               )
             )
           ) && assert(searchAndAggRequestWithSize)(
             equalTo(
               SearchAndAggregate(
                 aggregation = MaxAggregation,
-                excluded = Chunk(),
-                included = Chunk(),
-                selectors = Index.toSelector,
-                query = Query,
-                sortBy = Chunk.empty,
-                from = None,
-                highlights = None,
-                routing = None,
-                searchAfter = None,
-                size = Some(5)
+                params = SearchParams(selectors = Index.toSelector, query = Query, size = Some(5))
               )
             )
           ) && assert(searchAndAggRequestWithAllParams)(
             equalTo(
               SearchAndAggregate(
                 aggregation = MaxAggregation,
-                excluded = Chunk("booleanField"),
-                included = Chunk("stringField", "doubleField"),
-                selectors = Index.toSelector,
-                query = Query,
-                sortBy = Chunk(
-                  SortByFieldOptions(
-                    field = "intField",
-                    format = None,
-                    missing = None,
-                    mode = None,
-                    numericType = None,
-                    order = None,
-                    unmappedType = None
-                  )
-                ),
-                from = Some(5),
-                highlights = Some(
-                  Highlights(fields = Chunk(HighlightField(field = "intField", config = Map.empty)), config = Map.empty)
-                ),
-                routing = Some(RoutingValue),
-                searchAfter = Some(Arr(Str("12345"))),
-                size = Some(5)
+                params = SearchParams(
+                  selectors = Index.toSelector,
+                  query = Query,
+                  excluded = Chunk("booleanField"),
+                  included = Chunk("stringField", "doubleField"),
+                  sortBy = Chunk(
+                    SortByFieldOptions(
+                      field = "intField",
+                      format = None,
+                      missing = None,
+                      mode = None,
+                      numericType = None,
+                      order = None,
+                      unmappedType = None
+                    )
+                  ),
+                  from = Some(5),
+                  highlights = Some(
+                    Highlights(
+                      fields = Chunk(HighlightField(field = "intField", config = Map.empty)),
+                      config = Map.empty
+                    )
+                  ),
+                  routing = Some(RoutingValue),
+                  searchAfter = Some(Arr(Str("12345"))),
+                  size = Some(5)
+                )
               )
             )
           )
@@ -1021,30 +948,60 @@ object ElasticRequestSpec extends ZIOSpecDefault {
             equalTo(
               SearchAndAggregate(
                 aggregation = MaxAggregation,
-                excluded = Chunk("booleanField"),
-                included = Chunk("stringField", "doubleField"),
-                selectors = Index.toSelector,
-                query = Query,
-                sortBy = Chunk(
-                  SortByFieldOptions(
-                    field = "intField",
-                    format = None,
-                    missing = None,
-                    mode = None,
-                    numericType = None,
-                    order = None,
-                    unmappedType = None
-                  )
-                ),
-                from = Some(5),
-                highlights = Some(
-                  Highlights(fields = Chunk(HighlightField(field = "intField", config = Map.empty)), config = Map.empty)
-                ),
-                routing = Some(RoutingValue),
-                searchAfter = Some(Arr(Str("12345"))),
-                size = Some(5)
+                params = SearchParams(
+                  selectors = Index.toSelector,
+                  query = Query,
+                  excluded = Chunk("booleanField"),
+                  included = Chunk("stringField", "doubleField"),
+                  sortBy = Chunk(
+                    SortByFieldOptions(
+                      field = "intField",
+                      format = None,
+                      missing = None,
+                      mode = None,
+                      numericType = None,
+                      order = None,
+                      unmappedType = None
+                    )
+                  ),
+                  from = Some(5),
+                  highlights = Some(
+                    Highlights(
+                      fields = Chunk(HighlightField(field = "intField", config = Map.empty)),
+                      config = Map.empty
+                    )
+                  ),
+                  routing = Some(RoutingValue),
+                  searchAfter = Some(Arr(Str("12345"))),
+                  size = Some(5)
+                )
               )
             )
+          )
+        },
+        test("search and search + aggregate share the same parameters") {
+          val searchReq =
+            search(selectors = Index, query = Query)
+              .sort(sortBy("intField"))
+              .includes("stringField", "doubleField")
+              .excludes("booleanField")
+              .from(5)
+              .highlights(highlight("intField"))
+              .routing(RoutingValue)
+              .searchAfter(Arr(Str("12345")))
+              .size(5)
+
+          (searchReq, searchReq.aggregate(MaxAggregation)) match {
+            case (searchReq: Search, searchAndAggReq: SearchAndAggregate) =>
+              assert(searchAndAggReq.params)(equalTo(searchReq.params)) &&
+              assert(searchAndAggReq.toJson)(equalTo(searchReq.toJson.merge(Obj("aggs" -> MaxAggregation.toJson))))
+            case (searchReq, searchAndAggReq) =>
+              assertNever(s"Unexpected request types: ${searchReq.getClass}, ${searchAndAggReq.getClass}")
+          }
+        },
+        test("search + aggregate built from search matches search with aggregation") {
+          assert(search(selectors = Index, query = Query).from(5).aggregate(MaxAggregation))(
+            equalTo(search(selectors = Index, query = Query, aggregation = MaxAggregation).from(5))
           )
         },
         test("update") {
@@ -1923,6 +1880,18 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           assert(jsonRequestWithIncludes)(equalTo(expectedWithIncludes.toJson)) &&
           assert(jsonRequestWithInclSchema)(equalTo(expectedWithInclSchema.toJson)) &&
           assert(jsonRequestWithAllParams)(equalTo(expectedWithAllParams.toJson))
+        },
+        test("search and search + aggregate with version and seq_no_primary_term") {
+          val expectedVersioning = Obj("seq_no_primary_term" -> Bool(true), "version" -> Bool(false))
+
+          assert(search(Index, Query).seqNoPrimaryTerm(true).version(false).toJson)(
+            equalTo(Obj("query" -> Query.toJson(fieldPath = None)).merge(expectedVersioning))
+          ) &&
+          assert(search(Index, Query).seqNoPrimaryTerm(true).version(false).aggregate(MaxAggregation).toJson)(
+            equalTo(
+              Obj("query" -> Query.toJson(fieldPath = None), "aggs" -> MaxAggregation.toJson).merge(expectedVersioning)
+            )
+          )
         },
         test("search + aggregate") {
           val jsonRequest = search(selectors = Index, query = Query, aggregation = TermsAggregation) match {
