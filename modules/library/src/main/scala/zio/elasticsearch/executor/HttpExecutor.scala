@@ -132,7 +132,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
 
   private def executeCount(r: Count): Task[Long] = {
     val req = baseRequest
-      .get(withQueryParams(uri"${esConfig.uri}/${r.index}/$Count", RoutingParam -> r.routing))
+      .get(withQueryParams(uri"${esConfig.uri}/${r.selectors}/$Count", RoutingParam -> r.routing))
       .contentType(ApplicationJson)
 
     send(r.query.fold(req)(_ => req.body(asJson(r.toJson)))) { case (HttpOk, body) =>
@@ -222,7 +222,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     send(
       jsonRequest(
         post(
-          uri"${esConfig.uri}/${r.index}/$DeleteByQuery",
+          uri"${esConfig.uri}/${r.selectors}/$DeleteByQuery",
           "conflicts"  -> r.conflicts,
           RefreshParam -> r.refresh,
           RoutingParam -> r.routing
@@ -457,7 +457,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     send(
       jsonRequest(
         post(
-          uri"${esConfig.uri}/${r.index}/$UpdateByQuery",
+          uri"${esConfig.uri}/${r.selectors}/$UpdateByQuery",
           "conflicts"  -> r.conflicts,
           RefreshParam -> r.refresh,
           RoutingParam -> r.routing

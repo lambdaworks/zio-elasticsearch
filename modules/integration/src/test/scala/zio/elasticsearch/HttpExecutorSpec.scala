@@ -78,12 +78,16 @@ import zio.stream.{Sink, ZSink}
 import zio.test.Assertion._
 import zio.test.TestAspect._
 import zio.test._
-import zio.{Chunk, ZIO}
+import zio.{Chunk, URIO, ZIO}
 
 import java.time.{Duration, LocalDate, ZoneOffset}
 import scala.util.Random
 
 object HttpExecutorSpec extends IntegrationSpec {
+
+  private val deleteSelectorIndices: URIO[Elasticsearch, Unit] =
+    Elasticsearch.execute(ElasticRequest.deleteIndex(firstSelectorIndex)).ignore *>
+      Elasticsearch.execute(ElasticRequest.deleteIndex(secondSelectorIndex)).ignore
 
   def spec: Spec[TestEnvironment, Any] = {
     (suite("Executor")(
@@ -1758,6 +1762,72 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.deleteIndex(secondCountIndex)).orDie
         )
       ) @@ shrinks(0),
+      suite("index selectors in count, update by query and delete by query")(
+        test("count, update by query and delete by query across multiple indices and index patterns") {
+          checkOnce(genTestDocument, genTestDocument) { (firstDocument, secondDocument) =>
+            val indices = MultiIndex.names(firstSelectorIndex, secondSelectorIndex)
+            val pattern = IndexPattern("selector-index-*")
+
+            for {
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.create[TestDocument](firstSelectorIndex, firstDocument).refreshTrue
+                   )
+              _ <-
+                Elasticsearch.execute(
+                  ElasticRequest.create[TestDocument](secondSelectorIndex, secondDocument).refreshTrue
+                )
+              countAll     <- Elasticsearch.execute(ElasticRequest.count(indices))
+              countPattern <- Elasticsearch.execute(ElasticRequest.count(pattern, matchAll))
+              _            <-
+                Elasticsearch.execute(
+                  ElasticRequest
+                    .updateAllByQuery(pattern, Script("ctx._source['intField'] = params['value']").params("value" -> 7))
+                    .refreshTrue
+                )
+              countUpdated <- Elasticsearch.execute(ElasticRequest.count(indices, term(TestDocument.intField, 7)))
+              _            <- Elasticsearch.execute(ElasticRequest.deleteByQuery(indices, matchAll).refreshTrue)
+              countDeleted <- Elasticsearch.execute(ElasticRequest.count(pattern))
+            } yield assert(countAll)(equalTo(2L)) &&
+              assert(countPattern)(equalTo(2L)) &&
+              assert(countUpdated)(equalTo(2L)) &&
+              assert(countDeleted)(equalTo(0L))
+          }
+        },
+        test("pattern that matches no index") {
+          val pattern = IndexPattern("selector-index-missing-*")
+
+          for {
+            count    <- Elasticsearch.execute(ElasticRequest.count(pattern))
+            deletion <- Elasticsearch.execute(ElasticRequest.deleteByQuery(pattern, matchAll))
+          } yield assert(count)(equalTo(0L)) && assert(deletion.deleted)(equalTo(0L))
+        },
+        test("multiple indices with a missing index") {
+          val indices = MultiIndex.names(firstSelectorIndex, IndexName("selector-index-missing"))
+
+          checkOnce(genDocumentId, genTestDocument) { (id, document) =>
+            val updateScript =
+              Script("ctx._source['intField'] = params['value']").params("value" -> (document.intField ^ 1))
+            val missingIndex =
+              isSubtype[ElasticHttpException](hasField("type", _.`type`, isSome(equalTo("index_not_found_exception"))))
+
+            for {
+              _        <- Elasticsearch.execute(ElasticRequest.create(firstSelectorIndex, id, document).refreshTrue)
+              deletion <- Elasticsearch.execute(ElasticRequest.deleteByQuery(indices, matchAll).refreshTrue).either
+              update   <- Elasticsearch.execute(ElasticRequest.updateAllByQuery(indices, updateScript).refreshTrue).either
+              count    <- Elasticsearch.execute(ElasticRequest.count(indices)).either
+              existing <- Elasticsearch.execute(
+                            ElasticRequest.count(firstSelectorIndex, term(TestDocument.intField, document.intField))
+                          )
+            } yield assert(deletion)(isLeft(missingIndex)) && assert(update)(isLeft(missingIndex)) &&
+              assert(count)(isLeft(missingIndex)) && assert(existing)(equalTo(1L))
+          }
+        }
+      ) @@ around(
+        deleteSelectorIndices *>
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSelectorIndex)) *>
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSelectorIndex)),
+        deleteSelectorIndices
+      ) @@ sequential @@ shrinks(0),
       suite("primitive types")(
         test("range queries with Short and BigInt values on short and unsigned_long fields") {
           val docs = Chunk(

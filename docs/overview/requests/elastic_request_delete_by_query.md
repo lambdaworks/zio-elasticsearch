@@ -5,11 +5,11 @@ title: "Delete By Query Request"
 
 The `DeleteByQuery` request deletes documents that match the specified query.
 
-To create a `DeleteById` request do the following:
+To create a `DeleteByQuery` request, use an index name, index pattern, or list of indices.
 ```scala
 import zio.elasticsearch.ElasticRequest.DeleteByQueryRequest
 import zio.elasticsearch.ElasticRequest.deleteByQuery
-// this import is required for using `IndexName`
+// this import is required for using `IndexName`, `IndexPattern` and `MultiIndex`
 import zio.elasticsearch._
 import zio.elasticsearch.ElasticQuery._
 
@@ -38,8 +38,20 @@ import zio.elasticsearch._
 val requestWithRouting: DeleteByQueryRequest = deleteByQuery(index = IndexName("index"), query = contains(field = Document.name, value = "test")).routing(Routing("routing"))
 ```
 
+If you want to create `DeleteByQuery` request with `IndexPattern`, do the following:
+```scala
+val requestWithIndexPattern: DeleteByQueryRequest = deleteByQuery(index = IndexPattern("index*"), query = contains(field = Document.name, value = "test"))
+```
+
+If you want to create `DeleteByQuery` request with `MultiIndex`, do the following:
+```scala
+val requestWithMultiIndex: DeleteByQueryRequest = deleteByQuery(index = MultiIndex.names(IndexName("index1"), IndexName("index2")), query = contains(field = Document.name, value = "test"))
+```
+
+A `MultiIndex` or an `IndexPattern` deletes the matching documents in every index it targets, so be careful with broad patterns such as `IndexPattern("*")`: Elasticsearch's `action.destructive_requires_name` setting does not apply to delete by query.
+
 Executing a `DeleteByQuery` request returns a `DeleteByQueryResult` with the number of documents that matched the query (`total`), that were deleted (`deleted`) and that could not be deleted because of a version conflict (`versionConflicts`).
-If the request is aborted because of version conflicts (the default `conflicts` mode), it fails with a `VersionConflictException`, and if the index does not exist, it fails with an `ElasticHttpException` with the `index_not_found_exception` type:
+If version conflicts abort the request, it fails with a `VersionConflictException`. A missing index name in a single-index request or a `MultiIndex` fails with an `ElasticHttpException` of type `index_not_found_exception` and leaves existing indices untouched. A pattern that matches no index succeeds with zero deletions.
 ```scala
 import zio._
 import zio.elasticsearch.result.DeleteByQueryResult

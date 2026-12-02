@@ -97,28 +97,32 @@ object ElasticRequest {
     Bulk(requests = Chunk.fromIterable(requests), index = Some(index), refresh = None, routing = None)
 
   /**
-   * Constructs an instance of [[CountRequest]] for whole specified index.
+   * Constructs an instance of [[CountRequest]] for counting all documents in the specified indices. If an index named
+   * in a `MultiIndex` does not exist, the request fails with an `index_not_found_exception`, while a pattern that
+   * matches no index returns 0.
    *
    * @param index
-   *   the name of the index to count documents from
+   *   the index, indices or index pattern to count documents from
    * @return
    *   an instance of [[CountRequest]] that represents the count operation to be performed.
    */
-  final def count(index: IndexName): CountRequest =
-    Count(index = index, query = None, routing = None)
+  final def count[I: IndexSelector](index: I): CountRequest =
+    Count(selectors = index.toSelector, query = None, routing = None)
 
   /**
-   * Constructs an instance of [[CountRequest]] for counting documents satisfy the query.
+   * Constructs an instance of [[CountRequest]] for counting documents in the specified indices that satisfy the query.
+   * If an index named in a `MultiIndex` does not exist, the request fails with an `index_not_found_exception`, while a
+   * pattern that matches no index returns 0.
    *
    * @param index
-   *   the name of the Elasticsearch index to count documents from
+   *   the index, indices or index pattern to count documents from
    * @param query
    *   the [[ElasticQuery]] object to query documents that will be counted
    * @return
    *   an instance of [[CountRequest]] that represents the count operation to be performed.
    */
-  final def count(index: IndexName, query: ElasticQuery[_]): CountRequest =
-    Count(index = index, query = Some(query), routing = None)
+  final def count[I: IndexSelector](index: I, query: ElasticQuery[_]): CountRequest =
+    Count(selectors = index.toSelector, query = Some(query), routing = None)
 
   /**
    * Constructs an instance of [[CreateRequest]] used for creating a document in the specified index.
@@ -237,18 +241,21 @@ object ElasticRequest {
     DeleteById(index = None, id = id, refresh = None, routing = None)
 
   /**
-   * Constructs an instance of [[DeleteByQueryRequest]] used for deleting documents from the specified index that
-   * satisfy specified query.
+   * Constructs an instance of [[DeleteByQueryRequest]] used for deleting documents from the specified indices that
+   * satisfy specified query. Note that a pattern or `MultiIndex` targets every matching index, and that a pattern that
+   * matches no index succeeds without changing anything. If an index named in a `MultiIndex` does not exist, nothing is
+   * deleted from any of the indices and the request fails with an [[zio.elasticsearch.result.ElasticHttpException]] of
+   * type `index_not_found_exception`.
    *
    * @param index
-   *   the name of the index to delete documents from
+   *   the index, indices or index pattern to delete documents from
    * @param query
    *   the [[ElasticQuery]] object to query documents which will be deleted
    * @return
    *   an instance of [[DeleteByQueryRequest]] that represents delete by query operation to be performed.
    */
-  final def deleteByQuery(index: IndexName, query: ElasticQuery[_]): DeleteByQueryRequest =
-    DeleteByQuery(index = index, query = query, conflicts = None, refresh = None, routing = None)
+  final def deleteByQuery[I: IndexSelector](index: I, query: ElasticQuery[_]): DeleteByQueryRequest =
+    DeleteByQuery(selectors = index.toSelector, query = query, conflicts = None, refresh = None, routing = None)
 
   /**
    * Constructs an instance of [[DeleteIndexRequest]] used for deleting an index by specified name.
@@ -458,24 +465,36 @@ object ElasticRequest {
     )
 
   /**
-   * Constructs an instance of [[UpdateByQueryRequest]] used for updating all documents in the specified index.
+   * Constructs an instance of [[UpdateByQueryRequest]] used for updating all documents in the specified indices. Note
+   * that a pattern or `MultiIndex` targets every matching index, and that a pattern that matches no index succeeds
+   * without changing anything. If an index named in a `MultiIndex` does not exist, the request fails with an
+   * `index_not_found_exception` and nothing is updated in any of the indices.
    *
    * @param index
-   *   the name of the index to update documents in
+   *   the index, indices or index pattern to update documents in
    * @param script
    *   a script containing the update logic to apply
    * @return
    *   an instance of [[UpdateByQueryRequest]] that represents update all operation to be performed.
    */
-  final def updateAllByQuery(index: IndexName, script: Script): UpdateByQueryRequest =
-    UpdateByQuery(index = index, script = script, conflicts = None, query = None, refresh = None, routing = None)
+  final def updateAllByQuery[I: IndexSelector](index: I, script: Script): UpdateByQueryRequest =
+    UpdateByQuery(
+      selectors = index.toSelector,
+      script = script,
+      conflicts = None,
+      query = None,
+      refresh = None,
+      routing = None
+    )
 
   /**
-   * Constructs an instance of [[UpdateByQueryRequest]] used for satisfying documents matching specified query in the
-   * specified index.
+   * Constructs an instance of [[UpdateByQueryRequest]] used for updating documents matching specified query in the
+   * specified indices. Note that a pattern or `MultiIndex` targets every matching index, and that a pattern that
+   * matches no index succeeds without changing anything. If an index named in a `MultiIndex` does not exist, the
+   * request fails with an `index_not_found_exception` and nothing is updated in any of the indices.
    *
    * @param index
-   *   the name of the index to update documents in
+   *   the index, indices or index pattern to update documents in
    * @param query
    *   an [[ElasticQuery]] object representing a search query used to find documents to update
    * @param script
@@ -483,9 +502,9 @@ object ElasticRequest {
    * @return
    *   an instance of [[UpdateByQueryRequest]] that represents update by query operation to be performed.
    */
-  final def updateByQuery(index: IndexName, query: ElasticQuery[_], script: Script): UpdateByQueryRequest =
+  final def updateByQuery[I: IndexSelector](index: I, query: ElasticQuery[_], script: Script): UpdateByQueryRequest =
     UpdateByQuery(
-      index = index,
+      selectors = index.toSelector,
       script = script,
       conflicts = None,
       query = Some(query),
@@ -639,7 +658,7 @@ object ElasticRequest {
   sealed trait CountRequest extends ElasticRequest[Long, Executable] with HasRouting[CountRequest]
 
   private[elasticsearch] final case class Count(
-    index: IndexName,
+    selectors: String,
     query: Option[ElasticQuery[_]],
     routing: Option[Routing]
   ) extends CountRequest { self =>
@@ -778,7 +797,7 @@ object ElasticRequest {
   }
 
   private[elasticsearch] final case class DeleteByQuery(
-    index: IndexName,
+    selectors: String,
     query: ElasticQuery[_],
     conflicts: Option[UpdateConflicts],
     refresh: Option[Boolean],
@@ -1198,7 +1217,7 @@ object ElasticRequest {
   }
 
   private[elasticsearch] final case class UpdateByQuery(
-    index: IndexName,
+    selectors: String,
     script: Script,
     conflicts: Option[UpdateConflicts],
     query: Option[ElasticQuery[_]],
