@@ -9,6 +9,7 @@ inThisBuild(
     organization     := "io.lambdaworks",
     organizationName := "LambdaWorks",
     startYear        := Some(2022),
+    versionScheme    := Some("early-semver"),
     developers       := List(
       Developer(
         "lambdaworks",
@@ -26,6 +27,12 @@ addCommandAlias("fixCheck", "scalafixAll --check")
 addCommandAlias("fmt", "all scalafmtSbt scalafmtAll")
 addCommandAlias("fmtCheck", "all scalafmtSbtCheck scalafmtCheckAll")
 addCommandAlias("prepare", "fix; fmt; headerCreate")
+
+/**
+ * The minor release series under development. MiMa starts comparing against its latest tag after the first release in
+ * this series. Bump this when starting work on a minor release with breaking changes.
+ */
+lazy val mimaSeries: String = "0.7"
 
 lazy val root =
   project
@@ -52,7 +59,11 @@ lazy val library =
         "dev.zio"                       %% "zio-test"        % "2.1.27" % Test,
         "dev.zio"                       %% "zio-test-sbt"    % "2.1.27" % Test
       ),
-      testFrameworks := List(new TestFramework("zio.test.sbt.ZTestFramework"))
+      testFrameworks        := List(new TestFramework("zio.test.sbt.ZTestFramework")),
+      mimaPreviousArtifacts := previousStableVersion.value
+        .filter(_.startsWith(s"$mimaSeries."))
+        .map(version => organization.value %% moduleName.value % version)
+        .toSet
     )
 
 lazy val integration =

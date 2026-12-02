@@ -77,6 +77,26 @@ jobs:
       - name: Run integration tests
         run: ./sbt ++${{ matrix.scala }}! integration/test
 
+  mima:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    needs: lint
+    steps:
+      - name: Checkout current branch
+        uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Setup Java
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+          check-latest: true
+      - name: Cache Scala dependencies
+        uses: coursier/cache-action@v9
+      - name: Check binary compatibility
+        run: ./sbt +library/mimaReportBinaryIssues
+
   website:
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -113,7 +133,7 @@ jobs:
 
   ci:
     runs-on: ubuntu-26.04
-    needs: [ test, website, publish-local ]
+    needs: [ test, mima, website, publish-local ]
     steps:
       - name: Aggregate outcomes
         run: echo "build succeeded"
