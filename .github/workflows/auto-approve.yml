@@ -16,3 +16,7 @@ jobs:
         uses: hmarr/auto-approve-action@v4.0.0
         with:
           github-token: "${{ secrets.AUTO_APPROVE_GITHUB_ACCESS_TOKEN_1 }}"
+      - name: Auto approve 2
+        uses: hmarr/auto-approve-action@v4.0.0
+        with:
+          github-token: "${{ secrets.AUTO_APPROVE_GITHUB_ACCESS_TOKEN_2 }}"
