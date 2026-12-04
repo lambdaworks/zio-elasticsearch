@@ -25,19 +25,43 @@ It works with **Elasticsearch 7.x, 8.x and 9.x**.
 
 ### Configuration
 
-The configuration is in [`src/main/resources/application.conf`](src/main/resources/application.conf):
+The configuration is in [`src/main/resources/application.conf`](src/main/resources/application.conf). The defaults
+match the local Docker setup above.
 
 - `http.port`: the port of the HTTP service (`9000`).
-- `elasticsearch.host` and `elasticsearch.port`: the Elasticsearch node (`localhost:9200`).
+- `elasticsearch`: the connection to Elasticsearch, turned into the library's `ElasticConfig`:
+  - `nodes`: the nodes of the cluster (`host`, `port` and `useSSL`). Requests are spread over them, and sent to the
+    next node if one cannot be connected to.
+  - `index`: the index the repositories are stored in (`repositories`), validated with `IndexName.make`.
+  - `username` and `password` (from `ELASTICSEARCH_USERNAME` and `ELASTICSEARCH_PASSWORD`), or `apiKey` (from
+    `ELASTICSEARCH_API_KEY`): optional credentials.
+  - `pathPrefix` (from `ELASTICSEARCH_PATH_PREFIX`): optional path under which Elasticsearch is available, e.g. `es`
+    when it runs behind a reverse proxy at `https://host/es`.
+  - `requestTimeout`: the maximum time to wait for a response from a node (`30 seconds`).
+- `github.organization`: the GitHub organization whose repositories are indexed (`zio`).
 - `github.token`: an optional GitHub token, read from the `GITHUB_TOKEN` environment variable. Without it, the GitHub
   API allows 60 requests per hour, which is enough to start the application a few times. If GitHub cannot be reached
   or responds with an error (e.g. when the rate limit is exceeded), the application fails to start and logs the reason.
 
+### Code structure
+
+- [`GitHubRepo`](src/main/scala/example/GitHubRepo.scala): the stored document. Its type-safe field accessors
+  (`GitHubRepo.stars`, `GitHubRepo.lastCommitAt`, ...) are derived with `makeAccessors`, and used to build queries.
+- [`RepositoriesElasticsearch`](src/main/scala/example/RepositoriesElasticsearch.scala): the requests sent to
+  Elasticsearch through the `Elasticsearch` service.
+- [`api/Repositories`](src/main/scala/example/api/Repositories.scala): the routes. Each handler is a single
+  for-comprehension that fails with the error response to return; the helpers in
+  [`api/package.scala`](src/main/scala/example/api/package.scala) decode the request and map failures.
+- [`api/ErrorMapping`](src/main/scala/example/api/ErrorMapping.scala): maps the structured exceptions of the library
+  (`VersionConflictException`, `UnauthorizedException`, `ElasticHttpException`, ...) to status codes.
+- [`config`](src/main/scala/example/config): the configuration.
+
 ### Description
 
-On startup, the **"repositories"** index is deleted and created again with the mapping in
-[`src/main/resources/mapping.json`](src/main/resources/mapping.json). The repositories are then fetched from GitHub
-(following all pages of the response) and stored with a single bulk request, routed by organization. The request waits
+On startup, the repositories are fetched from GitHub (following all pages of the response). The **"repositories"**
+index is then deleted and created again with the mapping in
+[`src/main/resources/mapping.json`](src/main/resources/mapping.json), and the repositories are stored with a single
+bulk request, routed by organization. The request waits
 for a refresh, so the repositories can be searched as soon as the application has started.
 
 ### Endpoints
@@ -56,5 +80,23 @@ for a refresh, so the repositories can be searched as soon as the application ha
 `offset` + `limit` cannot be greater than 10,000, the default `index.max_result_window` of Elasticsearch.
 
 Errors are returned as JSON, e.g. `{"errors":{"body":["Repository 1 does not exist."]}}`. When a request to
-Elasticsearch fails, the details are logged and the response is a generic `500`. A bulk upsert in which some
-repositories could not be stored responds with `500` and the IDs of those repositories.
+Elasticsearch fails, the details are logged, and the response only says what went wrong:
+
+| Failure                                                       | Status |
+|---------------------------------------------------------------|--------|
+| Version conflict (`VersionConflictException`)                 | `409`  |
+| Elasticsearch responded with `429 Too Many Requests`          | `503`  |
+| Wrong credentials or missing privileges                       | `502`  |
+| Any other error response (`ElasticHttpException`)             | `502`  |
+| Elasticsearch cannot be connected to                          | `503`  |
+| Elasticsearch did not respond within `requestTimeout`         | `504`  |
+| Anything else, or some repositories of a bulk upsert failed   | `500`  |
+
+### Tests
+
+The tests send requests to the routes, which use an Elasticsearch running on `localhost:9200` (see
+[Running](#running)), and an `example-test-repositories` index:
+
+```shell
+./sbt example/test
+```
