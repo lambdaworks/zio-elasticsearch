@@ -1,6 +1,7 @@
 ---
 id: elastic_query_simple_query_string
 title: "Simple Query String Query"
+description: "How to search across fields with a forgiving, simple query syntax using the Elasticsearch Simple Query String query in ZIO Elasticsearch."
 ---
 
 The `SimpleQueryString` query provides a simple query syntax for performing searches across multiple fields.

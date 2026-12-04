@@ -1,6 +1,7 @@
 ---
 id: elastic_query_terms_set
 title: "Terms Set Query"
+description: "How to require a minimum number of exact terms to match in a field with the Elasticsearch Terms Set query in ZIO Elasticsearch."
 ---
 
 The `TermsSet` query returns documents that contain the minimum amount of exact terms in a provided field. The Terms set query is the same as [[zio.elasticsearch.query.TermsQuery]], except you can define the number of matching terms required to return a document.

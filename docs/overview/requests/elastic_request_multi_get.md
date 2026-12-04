@@ -1,6 +1,7 @@
 ---
 id: elastic_request_multi_get
 title: "Multi Get Request"
+description: "How to retrieve several documents by their IDs in a single request with the Elasticsearch MultiGet request in ZIO Elasticsearch."
 ---
 
 The `MultiGet` request retrieves multiple JSON documents by their IDs in a single request.

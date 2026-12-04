@@ -1,6 +1,7 @@
 ---
 id: elastic_query_nested
 title: "Nested Query"
+description: "How to search nested objects as separate documents and return their root documents with the Elasticsearch Nested query in ZIO Elasticsearch."
 ---
 
 The `Nested` query searches nested field objects as if they were indexed as separate documents. If an object matches the search, the Nested query returns the root parent document.

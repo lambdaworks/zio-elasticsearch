@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_cardinality
 title: "Cardinality Aggregation"
+description: "How to count approximate distinct values of a field with the Elasticsearch Cardinality aggregation in ZIO Elasticsearch."
 ---
 
 The `Cardinality` aggregation is a single-value metrics aggregation that calculates an approximate count of distinct values.

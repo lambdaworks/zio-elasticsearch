@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_bucket_script
 title: "Bucket Script Aggregation"
+description: "How to compute a new per-bucket metric with a script using the Elasticsearch Bucket Script pipeline aggregation in ZIO Elasticsearch."
 ---
 
 The `BucketScript` aggregation is a parent pipeline aggregation which executes a script for each bucket of its parent multi-bucket aggregation, using metrics of the bucket as script variables, and returns the result as a new metric of the bucket.

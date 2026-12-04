@@ -1,6 +1,7 @@
 ---
 id: elastic_query_query_string
 title: "Query String Query"
+description: "How to search with Lucene query string syntax using the Elasticsearch Query String query in ZIO Elasticsearch."
 ---
 
 The `QueryString` query returns documents based on a provided query string, using a parser with a strict syntax.
