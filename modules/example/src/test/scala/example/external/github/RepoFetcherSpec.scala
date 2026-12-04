@@ -29,7 +29,7 @@ import java.time.LocalDateTime
 object RepoFetcherSpec extends ZIOSpecDefault {
 
   private def repo(id: Int, pushedAt: String = "\"2026-01-02T03:04:05Z\""): String =
-    s"""{"id":$id,"name":"repo-$id","description":null,"html_url":"https://github.com/zio/repo-$id",
+    s"""{"id":$id,"name":"repo-$id","description":null,"language":"Scala","archived":false,"html_url":"https://github.com/zio/repo-$id",
        |"pushed_at":$pushedAt,"updated_at":"2026-06-01T00:00:00Z","stargazers_count":$id,"forks":1,
        |"owner":{"login":"zio"}}""".stripMargin
 
@@ -67,6 +67,8 @@ object RepoFetcherSpec extends ZIOSpecDefault {
             name = "repo-1",
             url = "https://github.com/zio/repo-1",
             description = "",
+            language = "Scala",
+            archived = false,
             lastCommitAt = LocalDateTime.of(2026, 1, 2, 3, 4, 5),
             stars = 1,
             forks = 1

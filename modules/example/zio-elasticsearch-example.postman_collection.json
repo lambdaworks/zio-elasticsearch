@@ -122,6 +122,64 @@
 					"response": []
 				},
 				{
+					"name": "Checking whether a repository exists",
+					"request": {
+						"method": "HEAD",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/zio/134079884",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"zio",
+								"134079884"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Retrieving several repositories at once",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/zio/multi-get",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"zio",
+								"multi-get"
+							]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "[\n  \"134079884\",\n  \"276946584\",\n  \"1\"\n]\n",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": []
+				},
+				{
 					"name": "Creating a repository",
 					"request": {
 						"method": "POST",
@@ -145,7 +203,7 @@
 						},
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"id\": \"1000000001\",\n  \"organization\": \"zio\",\n  \"name\": \"zio-example-repository\",\n  \"url\": \"https://github.com/zio/zio-example-repository\",\n  \"description\": \"A repository created through the example app.\",\n  \"lastCommitAt\": \"2026-01-15T10:00:00\",\n  \"stars\": 42,\n  \"forks\": 7\n}\n",
+							"raw": "{\n  \"id\": \"1000000001\",\n  \"organization\": \"zio\",\n  \"name\": \"zio-example-repository\",\n  \"url\": \"https://github.com/zio/zio-example-repository\",\n  \"description\": \"A repository created through the example app.\",\n  \"language\": \"Scala\",\n  \"archived\": false,\n  \"lastCommitAt\": \"2026-01-15T10:00:00\",\n  \"stars\": 42,\n  \"forks\": 7\n}\n",
 							"options": {
 								"raw": {
 									"language": "json"
@@ -179,7 +237,7 @@
 						},
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"id\": \"1000000001\",\n  \"organization\": \"zio\",\n  \"name\": \"zio-example-repository\",\n  \"url\": \"https://github.com/zio/zio-example-repository\",\n  \"description\": \"A repository created through the example app.\",\n  \"lastCommitAt\": \"2026-01-15T10:00:00\",\n  \"stars\": 42,\n  \"forks\": 7\n}\n",
+							"raw": "{\n  \"id\": \"1000000001\",\n  \"organization\": \"zio\",\n  \"name\": \"zio-example-repository\",\n  \"url\": \"https://github.com/zio/zio-example-repository\",\n  \"description\": \"A repository created through the example app.\",\n  \"language\": \"Scala\",\n  \"archived\": false,\n  \"lastCommitAt\": \"2026-01-15T10:00:00\",\n  \"stars\": 42,\n  \"forks\": 7\n}\n",
 							"options": {
 								"raw": {
 									"language": "json"
@@ -249,7 +307,7 @@
 						},
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"id\": \"276946584\",\n  \"organization\": \"zio\",\n  \"name\": \"zio-json\",\n  \"url\": \"https://github.com/zio/zio-json\",\n  \"description\": \"Fast, secure JSON library with tight ZIO integration.\",\n  \"lastCommitAt\": \"2026-12-03T15:34:46\",\n  \"stars\": 450,\n  \"forks\": 160\n}\n",
+							"raw": "{\n  \"id\": \"276946584\",\n  \"organization\": \"zio\",\n  \"name\": \"zio-json\",\n  \"url\": \"https://github.com/zio/zio-json\",\n  \"description\": \"Fast, secure JSON library with tight ZIO integration.\",\n  \"language\": \"Scala\",\n  \"archived\": false,\n  \"lastCommitAt\": \"2026-12-03T15:34:46\",\n  \"stars\": 450,\n  \"forks\": 160\n}\n",
 							"options": {
 								"raw": {
 									"language": "json"
@@ -285,7 +343,7 @@
 						},
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"id\": \"276946584\",\n  \"organization\": \"zio\",\n  \"name\": \"zio-json\",\n  \"url\": \"https://github.com/zio/zio-json\",\n  \"description\": \"Fast, secure JSON library with tight ZIO integration.\",\n  \"lastCommitAt\": \"2026-12-03T15:34:46\",\n  \"stars\": 450,\n  \"forks\": 160\n}\n",
+							"raw": "{\n  \"id\": \"276946584\",\n  \"organization\": \"zio\",\n  \"name\": \"zio-json\",\n  \"url\": \"https://github.com/zio/zio-json\",\n  \"description\": \"Fast, secure JSON library with tight ZIO integration.\",\n  \"language\": \"Scala\",\n  \"archived\": false,\n  \"lastCommitAt\": \"2026-12-03T15:34:46\",\n  \"stars\": 450,\n  \"forks\": 160\n}\n",
 							"options": {
 								"raw": {
 									"language": "json"
@@ -321,7 +379,7 @@
 						},
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"id\": \"276946584\",\n  \"organization\": \"zio\",\n  \"name\": \"zio-json\",\n  \"url\": \"https://github.com/zio/zio-json\",\n  \"description\": \"Fast, secure JSON library with tight ZIO integration.\",\n  \"lastCommitAt\": \"2026-12-03T15:34:46\",\n  \"stars\": 450,\n  \"forks\": 160\n}\n",
+							"raw": "{\n  \"id\": \"276946584\",\n  \"organization\": \"zio\",\n  \"name\": \"zio-json\",\n  \"url\": \"https://github.com/zio/zio-json\",\n  \"description\": \"Fast, secure JSON library with tight ZIO integration.\",\n  \"language\": \"Scala\",\n  \"archived\": false,\n  \"lastCommitAt\": \"2026-12-03T15:34:46\",\n  \"stars\": 450,\n  \"forks\": 160\n}\n",
 							"options": {
 								"raw": {
 									"language": "json"
@@ -357,7 +415,7 @@
 						},
 						"body": {
 							"mode": "raw",
-							"raw": "[\n  {\n    \"id\": \"1000000002\",\n    \"organization\": \"zio\",\n    \"name\": \"zio-bulk-one\",\n    \"url\": \"https://github.com/zio/zio-bulk-one\",\n    \"description\": \"A repository created through the example app.\",\n    \"lastCommitAt\": \"2026-01-15T10:00:00\",\n    \"stars\": 42,\n    \"forks\": 7\n  },\n  {\n    \"id\": \"1000000003\",\n    \"organization\": \"zio\",\n    \"name\": \"zio-bulk-two\",\n    \"url\": \"https://github.com/zio/zio-bulk-two\",\n    \"description\": \"A repository created through the example app.\",\n    \"lastCommitAt\": \"2026-01-15T10:00:00\",\n    \"stars\": 42,\n    \"forks\": 7\n  }\n]\n",
+							"raw": "[\n  {\n    \"id\": \"1000000002\",\n    \"organization\": \"zio\",\n    \"name\": \"zio-bulk-one\",\n    \"url\": \"https://github.com/zio/zio-bulk-one\",\n    \"description\": \"A repository created through the example app.\",\n    \"language\": \"Scala\",\n    \"archived\": false,\n    \"lastCommitAt\": \"2026-01-15T10:00:00\",\n    \"stars\": 42,\n    \"forks\": 7\n  },\n  {\n    \"id\": \"1000000003\",\n    \"organization\": \"zio\",\n    \"name\": \"zio-bulk-two\",\n    \"url\": \"https://github.com/zio/zio-bulk-two\",\n    \"description\": \"A repository created through the example app.\",\n    \"language\": \"Scala\",\n    \"archived\": false,\n    \"lastCommitAt\": \"2026-01-15T10:00:00\",\n    \"stars\": 42,\n    \"forks\": 7\n  }\n]\n",
 							"options": {
 								"raw": {
 									"language": "json"
@@ -393,12 +451,78 @@
 						},
 						"body": {
 							"mode": "raw",
-							"raw": "[\n  {\n    \"id\": \"1000000004\",\n    \"organization\": \"lambdaworks\",\n    \"name\": \"zio-example-repository\",\n    \"url\": \"https://github.com/zio/zio-example-repository\",\n    \"description\": \"A repository created through the example app.\",\n    \"lastCommitAt\": \"2026-01-15T10:00:00\",\n    \"stars\": 42,\n    \"forks\": 7\n  }\n]\n",
+							"raw": "[\n  {\n    \"id\": \"1000000004\",\n    \"organization\": \"lambdaworks\",\n    \"name\": \"zio-example-repository\",\n    \"url\": \"https://github.com/zio/zio-example-repository\",\n    \"description\": \"A repository created through the example app.\",\n    \"language\": \"Scala\",\n    \"archived\": false,\n    \"lastCommitAt\": \"2026-01-15T10:00:00\",\n    \"stars\": 42,\n    \"forks\": 7\n  }\n]\n",
 							"options": {
 								"raw": {
 									"language": "json"
 								}
 							}
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Archiving a repository (partial update)",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/zio/1000000001/archived",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"zio",
+								"1000000001",
+								"archived"
+							]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"archived\": true\n}\n",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Adding 5 stars to a repository (update by script)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/zio/276946584/stars?count=5",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"zio",
+								"276946584",
+								"stars"
+							],
+							"query": [
+								{
+									"key": "count",
+									"value": "5"
+								}
+							]
 						}
 					},
 					"response": []
@@ -566,6 +690,425 @@
 						}
 					},
 					"response": []
+				},
+				{
+					"name": "Scala repositories",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/search",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"search"
+							]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"StringCriteria\": {\n    \"field\": \"Language\",\n    \"operator\": \"Pattern\",\n    \"value\": \"Scala\"\n  }\n}\n",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Full-text search for 'json'",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/full-text?q=json",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"full-text"
+							],
+							"query": [
+								{
+									"key": "q",
+									"value": "json"
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Full-text search with a typo ('jsno')",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/full-text?q=jsno&size=3",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"full-text"
+							],
+							"query": [
+								{
+									"key": "q",
+									"value": "jsno"
+								},
+								{
+									"key": "size",
+									"value": "3"
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Simple query string ('json | yaml')",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/query-string?q=json | yaml",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"query-string"
+							],
+							"query": [
+								{
+									"key": "q",
+									"value": "json | yaml"
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "The 5 most starred repositories (use 'next' as 'after' for the next page)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/sorted?by=stars&size=5",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"sorted"
+							],
+							"query": [
+								{
+									"key": "by",
+									"value": "stars"
+								},
+								{
+									"key": "size",
+									"value": "5"
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "The 5 most recently pushed repositories",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/sorted?by=lastCommitAt&size=5",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"sorted"
+							],
+							"query": [
+								{
+									"key": "by",
+									"value": "lastCommitAt"
+								},
+								{
+									"key": "size",
+									"value": "5"
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Exporting all repositories with scroll",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/export?mode=scroll&pageSize=20",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"export"
+							],
+							"query": [
+								{
+									"key": "mode",
+									"value": "scroll"
+								},
+								{
+									"key": "pageSize",
+									"value": "20"
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Exporting all repositories with search_after",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/export?mode=search-after&pageSize=20",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"export"
+							],
+							"query": [
+								{
+									"key": "mode",
+									"value": "search-after"
+								},
+								{
+									"key": "pageSize",
+									"value": "20"
+								}
+							]
+						}
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Aggregations",
+			"item": [
+				{
+					"name": "Statistics",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/statistics",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"statistics"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Counting all repositories",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/count",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"count"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Counting the Scala repositories",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/count?language=Scala",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"count"
+							],
+							"query": [
+								{
+									"key": "language",
+									"value": "Scala"
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Overview (multi search)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/overview?size=3",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"overview"
+							],
+							"query": [
+								{
+									"key": "size",
+									"value": "3"
+								}
+							]
+						}
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Maintenance",
+			"item": [
+				{
+					"name": "Archiving repositories without a commit since 2025-01-01 (update by query)",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/archive-inactive?before=2025-01-01T00:00:00",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"archive-inactive"
+							],
+							"query": [
+								{
+									"key": "before",
+									"value": "2025-01-01T00:00:00"
+								}
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Deleting the archived repositories (delete by query)",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/archived",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"archived"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Refreshing the index",
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/refresh",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"refresh"
+							]
+						}
+					},
+					"response": []
 				}
 			]
 		},
@@ -595,7 +1138,7 @@
 						},
 						"body": {
 							"mode": "raw",
-							"raw": "{\n  \"settings\": {\n    \"index\": {\n      \"number_of_shards\": 1\n    }\n  },\n  \"mappings\": {\n    \"_routing\": {\n      \"required\": true\n    },\n    \"properties\": {\n      \"id\": {\n        \"type\": \"keyword\"\n      },\n      \"organization\": {\n        \"type\": \"keyword\"\n      },\n      \"name\": {\n        \"type\": \"keyword\"\n      },\n      \"url\": {\n        \"type\": \"keyword\"\n      },\n      \"description\": {\n        \"type\": \"text\"\n      },\n      \"lastCommitAt\": {\n        \"type\": \"date\"\n      },\n      \"stars\": {\n        \"type\": \"integer\"\n      },\n      \"forks\": {\n        \"type\": \"integer\"\n      }\n    }\n  }\n}\n",
+							"raw": "{\n  \"settings\": {\n    \"index\": {\n      \"number_of_shards\": 1\n    }\n  },\n  \"mappings\": {\n    \"_routing\": {\n      \"required\": true\n    },\n    \"properties\": {\n      \"id\": {\n        \"type\": \"keyword\"\n      },\n      \"organization\": {\n        \"type\": \"keyword\"\n      },\n      \"name\": {\n        \"type\": \"keyword\",\n        \"fields\": {\n          \"text\": {\n            \"type\": \"text\"\n          }\n        }\n      },\n      \"url\": {\n        \"type\": \"keyword\"\n      },\n      \"description\": {\n        \"type\": \"text\"\n      },\n      \"language\": {\n        \"type\": \"keyword\"\n      },\n      \"archived\": {\n        \"type\": \"boolean\"\n      },\n      \"lastCommitAt\": {\n        \"type\": \"date\"\n      },\n      \"stars\": {\n        \"type\": \"integer\"\n      },\n      \"forks\": {\n        \"type\": \"integer\"\n      }\n    }\n  }\n}\n",
 							"options": {
 								"raw": {
 									"language": "json"

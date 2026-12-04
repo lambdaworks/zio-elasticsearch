@@ -56,25 +56,37 @@ package object api {
      * Reads the `offset` (default 0) and `limit` (default 10) query parameters, or fails with `400 Bad Request`.
      */
     def page: IO[Response, Page] =
+      for {
+        offset <- intParam("offset", default = 0, max = MaxResultWindow)
+        limit  <- intParam("limit", default = 10, max = MaxResultWindow)
+        _      <- ZIO
+               .fail(badRequest(s"'offset' + 'limit' must not be greater than $MaxResultWindow."))
+               .when(offset + limit > MaxResultWindow)
+      } yield Page(offset, limit)
+
+    /**
+     * Reads an integer query parameter between 0 and `max`, or fails with `400 Bad Request`.
+     */
+    def intParam(name: String, default: Int, max: Int): IO[Response, Int] =
       ZIO.fromEither {
-        for {
-          offset <- intParam("offset", default = 0)
-          limit  <- intParam("limit", default = 10)
-          _      <- Either.cond(offset >= 0, (), "'offset' must not be negative.")
-          _      <- Either.cond(limit >= 0, (), "'limit' must not be negative.")
-          _      <- Either.cond(
-                 offset.toLong + limit <= MaxResultWindow,
-                 (),
-                 s"'offset' + 'limit' must not be greater than $MaxResultWindow."
-               )
-        } yield Page(offset, limit)
+        param(name) match {
+          case None        => Right(default)
+          case Some(value) =>
+            value.toIntOption
+              .toRight(s"'$name' must be an integer, but was '$value'.")
+              .filterOrElse(_ >= 0, s"'$name' must not be negative.")
+              .filterOrElse(_ <= max, s"'$name' must not be greater than $max.")
+        }
       }.mapError(badRequest)
 
-    private def intParam(name: String, default: Int): Either[String, Int] =
-      req.url.queryParams.map.get(name).flatMap(_.headOption) match {
-        case None        => Right(default)
-        case Some(value) => value.toIntOption.toRight(s"'$name' must be an integer, but was '$value'.")
-      }
+    /**
+     * Reads a required query parameter, or fails with `400 Bad Request`.
+     */
+    def requiredParam(name: String): IO[Response, String] =
+      ZIO.fromOption(param(name).filter(_.nonEmpty)).orElseFail(badRequest(s"The '$name' query parameter is required."))
+
+    def param(name: String): Option[String] =
+      req.url.queryParams.map.get(name).flatMap(_.headOption)
   }
 
   implicit final class RepositoryIOOps[A](private val io: IO[RepositoryError, A]) extends AnyVal {
