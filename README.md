@@ -61,6 +61,8 @@ object ZIOElasticsearchExample extends ZIOAppDefault {
 The library uses ZIO Prelude's Newtype for `IndexName`, `DocumentId` and `Routing` in order to preserve type-safety.
 
 ```scala
+import zio.elasticsearch._
+
 val indexName: IndexName   = IndexName("index")
 val documentId: DocumentId = DocumentId("documentId")
 ```
@@ -68,9 +70,18 @@ val documentId: DocumentId = DocumentId("documentId")
 
 ### Usage of ZIO Schema and its accessors for type-safety
 
-To provide type-safety in your Elasticsearch requests, ZIO Elasticsearch uses ZIO Schema. Here is an example of creating a schema for the custom type `User` and using an implicit schema to create accessors that result in type-safe requests.
+To provide type-safety in your Elasticsearch requests, ZIO Elasticsearch uses ZIO Schema. Here is an example of creating a schema for the custom type `User` and using an implicit schema to create accessors that result in type-safe requests. The rest of the examples use this `User` model.
 
 ```scala
+import zio._
+import zio.elasticsearch._
+import zio.elasticsearch.ElasticRequest.{SearchAndAggregateRequest, SearchRequest}
+import zio.elasticsearch.aggregation.TermsAggregation
+import zio.elasticsearch.query.BoolQuery
+import zio.elasticsearch.result.{Item, SearchAndAggregateResult}
+import zio.schema.{DeriveSchema, Schema}
+import zio.stream.ZStream
+
 final case class Address(street: String, number: Int)
 
 object Address {
@@ -80,15 +91,17 @@ object Address {
   val (street, number) = schema.makeAccessors(FieldAccessorBuilder)
 }
 
-final case class User(id: Int, address: Address)
+final case class User(id: Int, name: String, age: Int, address: Address)
 
 object User {
-  implicit val schema: Schema.CaseClass2[String, Address, User] =
+  implicit val schema: Schema.CaseClass4[Int, String, Int, Address, User] =
     DeriveSchema.gen[User]
 
-  val (id, address) = schema.makeAccessors(FieldAccessorBuilder)
+  val (id, name, age, address) = schema.makeAccessors(FieldAccessorBuilder)
 }
+```
 
+```scala
 val query: BoolQuery[User] =
   ElasticQuery
     .must(ElasticQuery.range(User.id).gte(7).lt(10))
@@ -103,7 +116,7 @@ val request: SearchAndAggregateRequest =
     .search(IndexName("index"), query)
     .aggregate(aggregation)
 
-val result: RIO[Elasticsearch, SearchResult] = Elasticsearch.execute(request)
+val result: RIO[Elasticsearch, SearchAndAggregateResult] = Elasticsearch.execute(request)
 ```
 
 ### Fluent API
@@ -115,16 +128,16 @@ For example, if we wanted to add routing and refresh parameters to a `deleteById
 ElasticRequest.deleteById(IndexName("index"), DocumentId("documentId")).routing(Routing("routing")).refreshTrue
 ```
 
-Creating complex queries can be created in the following manner:
+Complex queries can be created in the following manner:
 
 ```scala
-ElasticQuery.must(ElasticQuery.range("version").gte(7).lt(10)).should(ElasticQuery.startsWith("name", "ZIO"))
+ElasticQuery.must(ElasticQuery.range(User.age).gte(18).lt(100)).should(ElasticQuery.startsWith(User.name, "J"))
 ```
 
-If we want to specify lower and upper bounds for a `range` query, we can do the following:
+Fields can also be given as plain strings, though you lose the compile-time checks that accessors provide:
 
 ```scala
-ElasticQuery.range(User.age).gte(18).lt(100)
+ElasticQuery.must(ElasticQuery.range("age").gte(18).lt(100)).should(ElasticQuery.startsWith("name", "J"))
 ```
 
 ### Bulkable
@@ -139,28 +152,32 @@ within that same bulk request also explicitly defines its own index, the individ
 that specific request.
 
 ```scala
-val indexName: IndexName = IndexName("users-index")
+val indexName: IndexName         = IndexName("users-index")
 val specificIndexName: IndexName = IndexName("specific-users-index")
 
+val john    = User(1, "John Doe", 34, Address("Main Street", 12))
+val jane    = User(2, "Jane Doe", 31, Address("Main Street", 12))
+val richard = User(3, "Richard Roe", 45, Address("Elm Street", 7))
+
 ElasticRequest.bulk(
-  ElasticRequest.create[User](index = indexName, doc = User(1, "John Doe")),
-  ElasticRequest.create[User](index = indexName, id = DocumentId("documentId2"), doc = User(2, "Jane Doe")),
-  ElasticRequest.upsert[User](index = indexName, id = DocumentId("documentId3"), doc = User(3, "Richard Roe")),
+  ElasticRequest.create[User](index = indexName, doc = john),
+  ElasticRequest.create[User](index = indexName, id = DocumentId("documentId2"), doc = jane),
+  ElasticRequest.upsert[User](index = indexName, id = DocumentId("documentId3"), doc = richard),
   ElasticRequest.deleteById(index = indexName, id = DocumentId("documentId2"))
 )
 
 ElasticRequest.bulk(
   index = indexName,
-  ElasticRequest.create[User](doc = User(1, "John Doe")),
-  ElasticRequest.upsert[User](id = DocumentId("documentId2"), doc = User(2, "Jane Doe")),
+  ElasticRequest.create[User](doc = john),
+  ElasticRequest.upsert[User](id = DocumentId("documentId2"), doc = jane),
   ElasticRequest.deleteById(id = DocumentId("documentId3"))
 )
 
 ElasticRequest.bulk(
-  index = indexName, 
-  ElasticRequest.create[User](doc = User(20, "Eve")), 
-  ElasticRequest.upsert[User](index = specificIndexName, id = DocumentId("docId4"), doc = User(21, "Charlie")), 
-  ElasticRequest.deleteById(id = DocumentId("docId5"))
+  index = indexName,
+  ElasticRequest.create[User](doc = john),
+  ElasticRequest.upsert[User](index = specificIndexName, id = DocumentId("documentId4"), doc = richard),
+  ElasticRequest.deleteById(id = DocumentId("documentId5"))
 )
 ```
 
