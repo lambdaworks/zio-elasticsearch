@@ -30,6 +30,10 @@ import java.time.{Instant, LocalDateTime, ZoneOffset}
  * @param description
  *   the description of the repository, empty if it has none. It is not an `Option`, so that queries can use its
  *   type-safe accessor (`GitHubRepo.description`), which only exists for non-optional fields.
+ * @param language
+ *   the main language of the repository, empty if GitHub did not detect one (not an `Option`, for the same reason)
+ * @param archived
+ *   whether the repository is archived
  * @param lastCommitAt
  *   the time of the last push to the repository, in UTC
  */
@@ -40,6 +44,10 @@ final case class GitHubRepo(
   url: String,
   @fieldDefaultValue("")
   description: String,
+  @fieldDefaultValue("")
+  language: String,
+  @fieldDefaultValue(false)
+  archived: Boolean,
   lastCommitAt: LocalDateTime,
   stars: Int,
   forks: Int
@@ -53,17 +61,20 @@ object GitHubRepo {
       name = response.name,
       url = response.htmlUrl,
       description = response.description.getOrElse(""),
+      language = response.language.getOrElse(""),
+      archived = response.archived,
       lastCommitAt =
         LocalDateTime.ofInstant(Instant.parse(response.pushedAt.getOrElse(response.updatedAt)), ZoneOffset.UTC),
       stars = response.stars,
       forks = response.forks
     )
 
-  implicit val schema: Schema.CaseClass8[String, String, String, String, String, LocalDateTime, Int, Int, GitHubRepo] =
+  implicit val schema
+    : Schema.CaseClass10[String, String, String, String, String, String, Boolean, LocalDateTime, Int, Int, GitHubRepo] =
     DeriveSchema.gen[GitHubRepo]
 
   // Type-safe accessors for the fields, used to build queries, e.g. `ElasticQuery.range(GitHubRepo.stars).gt(100)`.
-  val (id, organization, name, url, description, lastCommitAt, stars, forks) =
+  val (id, organization, name, url, description, language, archived, lastCommitAt, stars, forks) =
     schema.makeAccessors(FieldAccessorBuilder)
 
   implicit val encoder: JsonEncoder[GitHubRepo] = DeriveJsonEncoder.gen[GitHubRepo]
