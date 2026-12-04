@@ -109,8 +109,11 @@ lazy val example =
         "dev.zio" %% "zio-http"            % "3.12.0",
         "dev.zio" %% "zio-json"            % "1.1.3",
         "dev.zio" %% "zio-schema"          % "1.9.2",
-        "dev.zio" %% "zio-schema-json"     % "1.9.2"
-      )
+        "dev.zio" %% "zio-schema-json"     % "1.9.2",
+        "dev.zio" %% "zio-test"            % "2.1.27" % Test,
+        "dev.zio" %% "zio-test-sbt"        % "2.1.27" % Test
+      ),
+      testFrameworks := List(new TestFramework("zio.test.sbt.ZTestFramework"))
     )
     .dependsOn(library)
     .settings(

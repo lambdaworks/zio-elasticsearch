@@ -61,42 +61,26 @@ object StringFilterOperator {
 
 sealed trait DateFilter
 
-case object LastCommitAt extends DateFilter {
-  override def toString: String = "lastCommitAt"
-}
+case object LastCommitAt extends DateFilter
 
 sealed trait IntFilter
 
 object IntFilter {
-  case object Stars extends IntFilter {
-    override def toString: String = "stars"
-  }
+  case object Stars extends IntFilter
 
-  case object Forks extends IntFilter {
-    override def toString: String = "forks"
-  }
+  case object Forks extends IntFilter
 }
 
 sealed trait StringFilter
 
 object StringFilter {
-  case object Id extends StringFilter {
-    override def toString: String = "id"
-  }
+  case object Id extends StringFilter
 
-  case object Organization extends StringFilter {
-    override def toString: String = "organization"
-  }
+  case object Organization extends StringFilter
 
-  case object Name extends StringFilter {
-    override def toString: String = "name"
-  }
+  case object Name extends StringFilter
 
-  case object Url extends StringFilter {
-    override def toString: String = "url"
-  }
+  case object Url extends StringFilter
 
-  case object Description extends StringFilter {
-    override def toString: String = "description"
-  }
+  case object Description extends StringFilter
 }

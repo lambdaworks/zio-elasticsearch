@@ -21,8 +21,11 @@ import zio.json.{DeriveJsonDecoder, JsonDecoder, jsonField}
 final case class RepoResponse(
   id: Int,
   name: String,
-  url: String,
   description: Option[String],
+  @jsonField("html_url")
+  htmlUrl: String,
+  @jsonField("pushed_at")
+  pushedAt: Option[String],
   @jsonField("updated_at")
   updatedAt: String,
   @jsonField("stargazers_count")

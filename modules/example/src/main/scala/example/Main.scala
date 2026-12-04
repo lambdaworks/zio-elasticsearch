@@ -17,72 +17,52 @@
 package example
 
 import example.api.{HealthCheck, Repositories}
-import example.config.{AppConfig, ElasticsearchConfig, GitHubConfig, HttpConfig}
+import example.config.{AppConfig, GitHubConfig, HttpConfig}
 import example.external.github.RepoFetcher
 import sttp.client4.httpclient.zio.{HttpClientZioBackend, SttpClient}
 import zio._
 import zio.config.typesafe.TypesafeConfigProvider
-import zio.elasticsearch.{ElasticConfig, ElasticExecutor, ElasticRequest, Elasticsearch}
+import zio.elasticsearch.{ElasticExecutor, Elasticsearch}
 import zio.http.Server
-
-import scala.io.Source
-import scala.util.Using
 
 object Main extends ZIOAppDefault {
 
   override val bootstrap: ULayer[Unit] =
     Runtime.setConfigProvider(TypesafeConfigProvider.fromResourcePath())
 
-  def run: Task[ExitCode] = {
-    val elasticConfigLive = ZLayer(ZIO.serviceWith[ElasticsearchConfig](es => ElasticConfig(es.host, es.port)))
-
+  def run: Task[Unit] =
     (prepare *> runServer).provide(
       AppConfig.live,
-      elasticConfigLive,
+      AppConfig.elastic,
       ElasticExecutor.live,
       Elasticsearch.layer,
-      HttpClientZioBackend.layer()
-    )
-  }
-
-  private[this] def prepare: RIO[SttpClient & GitHubConfig & Elasticsearch, Unit] = {
-    val deleteIndex: RIO[Elasticsearch, Unit] =
-      for {
-        _ <- ZIO.logInfo(s"Deleting index '$Index'...")
-        _ <- Elasticsearch.execute(ElasticRequest.deleteIndex(Index))
-      } yield ()
-
-    val createIndex: RIO[Elasticsearch, Unit] =
-      for {
-        _       <- ZIO.logInfo(s"Creating index '$Index'...")
-        mapping <- ZIO.fromTry(Using(Source.fromURL(getClass.getResource("/mapping.json")))(_.mkString))
-        _       <- Elasticsearch.execute(ElasticRequest.createIndex(Index, mapping))
-      } yield ()
-
-    val populate: RIO[SttpClient & GitHubConfig & Elasticsearch, Unit] =
-      (for {
-        _            <- ZIO.logInfo(s"Fetching GitHub repositories of '$organization'...")
-        repositories <- RepoFetcher.fetchAllByOrganization(organization)
-        _            <- ZIO.logInfo(s"Adding ${repositories.size} GitHub repositories...")
-        _            <- RepositoriesElasticsearch.createAll(organization, repositories)
-      } yield ()).provideSome[SttpClient & GitHubConfig & Elasticsearch](RepositoriesElasticsearch.live)
-
-    deleteIndex *> createIndex *> populate
-  }
-
-  private[this] def runServer: RIO[HttpConfig & Elasticsearch, ExitCode] = {
-    val serverConfigLive = ZLayer.fromFunction((http: HttpConfig) => Server.Config.default.port(http.port))
-
-    (for {
-      http  <- ZIO.service[HttpConfig]
-      _     <- ZIO.logInfo(s"Starting an HTTP service on port: ${http.port}")
-      routes = HealthCheck.health ++ Repositories.routes
-      _     <- Server.serve(routes)
-    } yield ExitCode.success).provideSome(
+      HttpClientZioBackend.layer(),
       RepositoriesElasticsearch.live,
-      Server.live,
-      serverConfigLive
+      ZLayer.fromFunction((http: HttpConfig) => Server.Config.default.port(http.port)),
+      Server.live
     )
-  }
 
+  /**
+   * Fetches the repositories of the configured GitHub organization, and stores them in a newly created index. They are
+   * fetched first, so that the index is left as it is if GitHub cannot be reached.
+   */
+  private[this] def prepare: RIO[SttpClient & GitHubConfig & RepositoriesElasticsearch, Unit] =
+    for {
+      organization <- ZIO.serviceWith[GitHubConfig](_.organization)
+      repositories <- ZIO.service[RepositoriesElasticsearch]
+      _            <- ZIO.logInfo(s"Fetching the GitHub repositories of '$organization'...")
+      fetched      <- RepoFetcher.fetchAllByOrganization(organization)
+      _            <- ZIO.logInfo(s"Creating the '${repositories.index}' index...")
+      _            <- repositories.recreateIndex
+      _            <- ZIO.logInfo(s"Adding ${fetched.size} GitHub repositories...")
+      _            <- repositories.createAll(organization, fetched)
+    } yield ()
+
+  private[this] def runServer: RIO[HttpConfig & RepositoriesElasticsearch & Server, Nothing] =
+    for {
+      port         <- ZIO.serviceWith[HttpConfig](_.port)
+      repositories <- ZIO.service[RepositoriesElasticsearch]
+      _            <- ZIO.logInfo(s"Starting an HTTP service on port: $port")
+      nothing      <- Server.serve(HealthCheck.health ++ Repositories.routes(repositories))
+    } yield nothing
 }
