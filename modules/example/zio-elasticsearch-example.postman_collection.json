@@ -122,28 +122,6 @@
 					"response": []
 				},
 				{
-					"name": "Retrieving a non-existing repository (wrong organization)",
-					"request": {
-						"method": "GET",
-						"header": [],
-						"url": {
-							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/lambdaworks/134079884",
-							"protocol": "http",
-							"host": [
-								"localhost"
-							],
-							"port": "{{HTTP_PORT}}",
-							"path": [
-								"api",
-								"repositories",
-								"lambdaworks",
-								"134079884"
-							]
-						}
-					},
-					"response": []
-				},
-				{
 					"name": "Creating a repository",
 					"request": {
 						"method": "POST",
