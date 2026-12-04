@@ -73,6 +73,73 @@ The following versions are supported:
 - Elasticsearch: 7, 8 and 9 (kNN search requires 8.4+)
 - JVM 17+
 
+## Quickstart
+
+You can try ZIO Elasticsearch without setting up a project, using [Docker](https://www.docker.com) and [scala-cli](https://scala-cli.virtuslab.org).
+
+Start a local single-node Elasticsearch with security disabled (for local development only):
+
+```shell
+docker run --rm -p 9200:9200 -e discovery.type=single-node -e xpack.security.enabled=false -e ES_JAVA_OPTS="-Xms512m -Xmx512m" elasticsearch:9.5.7
+```
+
+Save this script as `Quickstart.scala`:
+
+```scala
+//> using scala 3
+//> using dep io.lambdaworks::zio-elasticsearch:0.6.0
+
+import sttp.client4.httpclient.zio.HttpClientZioBackend
+import zio._
+import zio.elasticsearch._
+import zio.schema.{DeriveSchema, Schema}
+
+final case class Address(street: String, number: Int)
+
+object Address {
+  implicit val schema: Schema.CaseClass2[String, Int, Address] =
+    DeriveSchema.gen[Address]
+
+  val (street, number) = schema.makeAccessors(FieldAccessorBuilder)
+}
+
+final case class User(id: Int, name: String, age: Int, address: Address)
+
+object User {
+  implicit val schema: Schema.CaseClass4[Int, String, Int, Address, User] =
+    DeriveSchema.gen[User]
+
+  val (id, name, age, address) = schema.makeAccessors(FieldAccessorBuilder)
+}
+
+object Quickstart extends ZIOAppDefault {
+  val index: IndexName = IndexName("quickstart-users")
+
+  val program: RIO[Elasticsearch, Unit] =
+    for {
+      _ <- Elasticsearch.execute(ElasticRequest.createIndex(index))
+      _ <- Elasticsearch.execute(
+             ElasticRequest.upsert[User](index, DocumentId("1"), User(1, "John Doe", 34, Address("Main Street", 12))).refreshTrue
+           )
+      users <- Elasticsearch
+                 .execute(ElasticRequest.search(index, ElasticQuery.matches(User.name, "john")))
+                 .documentAs[User]
+      _ <- Console.printLine(s"Found: ${users.mkString(", ")}")
+    } yield ()
+
+  override def run =
+    program.provide(ElasticExecutor.local, Elasticsearch.layer, HttpClientZioBackend.layer())
+}
+```
+
+Run it with:
+
+```shell
+scala-cli run Quickstart.scala
+```
+
+It prints `Found: User(1,John Doe,34,Address(Main Street,12))`. The script also runs on Scala 2.13: change the first line to `//> using scala 2.13`.
+
 ## Usage
 
 You run requests with the `Elasticsearch` service and its `execute` method, which accepts an `ElasticRequest`. The `Elasticsearch.layer` needs:
