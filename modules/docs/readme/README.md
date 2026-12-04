@@ -82,55 +82,22 @@ The following versions are supported:
 
 ## Usage
 
-To execute an Elasticsearch request, use the `Elasticsearch` layer, which offers an `execute` method accepting an `ElasticRequest`. To build the `Elasticsearch` layer, provide the following layers:
+You run requests with the `Elasticsearch` service and its `execute` method, which accepts an `ElasticRequest`. The `Elasticsearch.layer` needs:
 
-- `ElasticExecutor`: `ElasticExecutor.local` connects to `localhost:9200`. `ElasticExecutor.live` also needs an `ElasticConfig`.
-- `SttpClient`: use `HttpClientZioBackend.layer()` from sttp.
+- an `ElasticExecutor`: `ElasticExecutor.live` with an `ElasticConfig` that points to your cluster (host, port, credentials, SSL, [several nodes](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_elastic_executor/)), or `ElasticExecutor.local` to connect to `localhost:9200` while developing;
+- an sttp backend, such as `HttpClientZioBackend.layer()`.
 
-```scala mdoc:compile-only
-import sttp.client4.httpclient.zio.HttpClientZioBackend
-import zio.elasticsearch._
-import zio.elasticsearch.request.CreationOutcome
-import zio._
+### End-to-end example
 
-object ZIOElasticsearchExample extends ZIOAppDefault {
-  val indexName = IndexName("index")
-  val result: RIO[Elasticsearch, CreationOutcome] = 
-    Elasticsearch.execute(ElasticRequest.createIndex(indexName))
-
-  override def run =
-    result.provide(
-      ElasticExecutor.local,
-      Elasticsearch.layer,
-      HttpClientZioBackend.layer()
-    )
-}
-```
-
-
-### Type-safety with ZIO Prelude's Newtype
-
-The library uses ZIO Prelude's Newtype for `IndexName`, `DocumentId` and `Routing` to preserve type-safety.
-
-```scala mdoc:compile-only
-import zio.elasticsearch._
-
-val indexName: IndexName   = IndexName("index")
-val documentId: DocumentId = DocumentId("documentId")
-```
-
-
-### Usage of ZIO Schema and its accessors for type-safety
-
-ZIO Elasticsearch uses ZIO Schema to make your requests type-safe. The example below creates a schema for a custom type `User`, and uses it to create accessors for type-safe requests. The rest of the examples use this `User` model.
+Define your document type, its ZIO Schema and its accessors. The rest of the examples use this `User` model.
 
 ```scala mdoc:silent
+import sttp.client4.httpclient.zio.HttpClientZioBackend
 import zio._
 import zio.elasticsearch._
-import zio.elasticsearch.ElasticRequest.{SearchAndAggregateRequest, SearchRequest}
-import zio.elasticsearch.aggregation.TermsAggregation
+import zio.elasticsearch.ElasticRequest.SearchRequest
 import zio.elasticsearch.query.BoolQuery
-import zio.elasticsearch.result.{Item, SearchAndAggregateResult}
+import zio.elasticsearch.result.{AggregationResult, Item, TermsAggregationResult}
 import zio.schema.{DeriveSchema, Schema}
 import zio.stream.ZStream
 
@@ -153,101 +120,157 @@ object User {
 }
 ```
 
+Then create an index, add a few users with a bulk request, search for the adults and read the hits back as `User`s:
+
+```scala mdoc:compile-only
+object UsersApp extends ZIOAppDefault {
+  val index: IndexName = IndexName("users")
+
+  val program: RIO[Elasticsearch, Unit] =
+    for {
+      _ <- Elasticsearch.execute(ElasticRequest.createIndex(index))
+      _ <- Elasticsearch.execute(
+             ElasticRequest
+               .bulk(
+                 index,
+                 ElasticRequest.create[User](DocumentId("1"), User(1, "John Doe", 34, Address("Main Street", 12))),
+                 ElasticRequest.create[User](DocumentId("2"), User(2, "Jane Doe", 31, Address("Main Street", 12))),
+                 ElasticRequest.create[User](DocumentId("3"), User(3, "Richard Roe", 17, Address("Elm Street", 7)))
+               )
+               .refreshTrue
+           )
+      adults <- Elasticsearch
+                  .execute(ElasticRequest.search(index, ElasticQuery.range(User.age).gte(18)))
+                  .documentAs[User]
+      _ <- ZIO.foreachDiscard(adults)(user => Console.printLine(s"${user.name} (${user.age})"))
+    } yield ()
+
+  override def run =
+    program.provide(
+      ElasticExecutor.live,
+      ZLayer.succeed(ElasticConfig(host = "localhost", port = 9200)),
+      Elasticsearch.layer,
+      HttpClientZioBackend.layer()
+    )
+}
+```
+
+`refreshTrue` makes the new documents searchable right away, so the search finds them.
+
+### Type-safe queries
+
+Accessors are typed fields: `User.age` is a `Field[User, Int]`, so a query on it only accepts `Int` values. Use `/` to reach nested fields, and `keyword` (or `suffix`) for multi-fields. Fields can also be plain strings, without the compile-time checks.
+
 ```scala mdoc:compile-only
 val query: BoolQuery[User] =
   ElasticQuery
-    .must(ElasticQuery.range(User.id).gte(7).lt(10))
-    .should(ElasticQuery.startsWith(User.address / Address.street, "ZIO"))
+    .must(ElasticQuery.range(User.age).gte(18).lt(65))
+    .should(ElasticQuery.startsWith(User.address / Address.street, "Main"))
+    .filter(ElasticQuery.term(User.name.keyword, "John Doe"))
 
-val aggregation: TermsAggregation =
-  ElasticAggregation
-    .termsAggregation("termsAgg", User.address / Address.street)
-
-val request: SearchAndAggregateRequest =
-  ElasticRequest
-    .search(IndexName("index"), query)
-    .aggregate(aggregation)
-
-val result: RIO[Elasticsearch, SearchAndAggregateResult] = Elasticsearch.execute(request)
+val untyped = ElasticQuery.range("age").gte(18)
 ```
+
+`IndexName`, `DocumentId` and `Routing` are [ZIO Prelude newtypes](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_zio_prelude_schema/), so you can't mix them up with each other or with plain strings.
 
 ### Fluent API
 
-ZIO Elasticsearch requests and queries offer a fluent API, so you can provide optional parameters in chained method calls.
-For example, to add routing and refresh parameters to a `deleteById` request:
+Requests and queries take optional parameters as chained method calls. For example, to add routing and refresh parameters to a `deleteById` request:
 
 ```scala mdoc:compile-only
-ElasticRequest.deleteById(IndexName("index"), DocumentId("documentId")).routing(Routing("routing")).refreshTrue
+ElasticRequest.deleteById(IndexName("users"), DocumentId("1")).routing(Routing("routing")).refreshTrue
 ```
 
-You can combine queries like this:
+See [Fluent API](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_fluent_api/) for more.
+
+### Bulk requests
+
+`create`, `upsert`, `update` and `deleteById` requests can be combined into one `bulk` request:
 
 ```scala mdoc:compile-only
-ElasticQuery.must(ElasticQuery.range(User.age).gte(18).lt(100)).should(ElasticQuery.startsWith(User.name, "J"))
-```
-
-Fields can also be given as plain strings, though you lose the compile-time checks that accessors provide:
-
-```scala mdoc:compile-only
-ElasticQuery.must(ElasticQuery.range("age").gte(18).lt(100)).should(ElasticQuery.startsWith("name", "J"))
-```
-
-### Bulkable
-
-ZIO Elasticsearch requests like `Create`, `CreateOrUpdate`, `CreateWithId` and `DeleteById` are bulkable.
-You can combine them with the `bulk` API, which accepts any request that inherits the `Bulkable` trait.
-
-You can give each operation its own target index, or set one index for the whole bulk request.
-If you do both, an operation's own index takes precedence over the bulk request's index for that operation.
-
-```scala mdoc:compile-only
-val indexName: IndexName         = IndexName("users-index")
-val specificIndexName: IndexName = IndexName("specific-users-index")
-
-val john    = User(1, "John Doe", 34, Address("Main Street", 12))
-val jane    = User(2, "Jane Doe", 31, Address("Main Street", 12))
-val richard = User(3, "Richard Roe", 45, Address("Elm Street", 7))
-
 ElasticRequest.bulk(
-  ElasticRequest.create[User](index = indexName, doc = john),
-  ElasticRequest.create[User](index = indexName, id = DocumentId("documentId2"), doc = jane),
-  ElasticRequest.upsert[User](index = indexName, id = DocumentId("documentId3"), doc = richard),
-  ElasticRequest.deleteById(index = indexName, id = DocumentId("documentId2"))
-)
-
-ElasticRequest.bulk(
-  index = indexName,
-  ElasticRequest.create[User](doc = john),
-  ElasticRequest.upsert[User](id = DocumentId("documentId2"), doc = jane),
-  ElasticRequest.deleteById(id = DocumentId("documentId3"))
-)
-
-ElasticRequest.bulk(
-  index = indexName,
-  ElasticRequest.create[User](doc = john),
-  ElasticRequest.upsert[User](index = specificIndexName, id = DocumentId("documentId4"), doc = richard),
-  ElasticRequest.deleteById(id = DocumentId("documentId5"))
+  IndexName("users"),
+  ElasticRequest.upsert[User](DocumentId("1"), User(1, "John Doe", 35, Address("Main Street", 12))),
+  ElasticRequest.deleteById(DocumentId("3"))
 )
 ```
 
+Each operation can also target its own index. See [Bulk](https://lambdaworks.github.io/zio-elasticsearch/overview/requests/elastic_request_bulk/) for details.
 
 ### Streaming
 
-ZIO Elasticsearch can run a search as a ZIO stream. `stream` emits an `Item` per hit, whose `raw` field holds the document as raw JSON, and `streamAs[A]` decodes each hit into your type. You can pass a `StreamConfig` to customize the stream; without one, `StreamConfig.Default` is used.
+`streamAs[A]` runs a search as a `ZStream` that fetches pages as you consume it, and decodes each hit into your type:
 
 ```scala mdoc:compile-only
 val request: SearchRequest =
-  ElasticRequest.search(IndexName("index"), ElasticQuery.range(User.id).gte(5))
+  ElasticRequest.search(IndexName("users"), ElasticQuery.range(User.age).gte(18))
 
-val defaultStream: ZStream[Elasticsearch, Throwable, Item] =
-  Elasticsearch.stream(request)
-
-val scrollStream: ZStream[Elasticsearch, Throwable, Item]  =
-  Elasticsearch.stream(request, StreamConfig.Scroll)
-
-val searchAfterStream: ZStream[Elasticsearch, Throwable, User] =
-  Elasticsearch.streamAs[User](request, StreamConfig.SearchAfter)
+val users: ZStream[Elasticsearch, Throwable, User] =
+  Elasticsearch.streamAs[User](request)
 ```
+
+`Elasticsearch.stream(request)` gives you the raw hits as `Item`s instead. Both take an optional `StreamConfig`: the default uses the scroll API, and `StreamConfig.SearchAfter` uses `search_after` with a point in time. See [Streaming](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_streaming/) for the options.
+
+```scala mdoc:compile-only
+val items: ZStream[Elasticsearch, Throwable, Item] =
+  Elasticsearch.stream(ElasticRequest.search(IndexName("users"), ElasticQuery.matchAll), StreamConfig.SearchAfter)
+```
+
+### Aggregations
+
+Run an aggregation with `aggregate` (or add one to a search with `.aggregate`), and read its result by name:
+
+```scala mdoc:compile-only
+val result =
+  Elasticsearch.execute(
+    ElasticRequest.aggregate(
+      IndexName("users"),
+      ElasticAggregation.termsAggregation("streets", User.address / Address.street.keyword)
+    )
+  )
+
+val streets: RIO[Elasticsearch, Option[AggregationResult]] = result.aggregation("streets")
+
+val typedStreets: RIO[Elasticsearch, Option[TermsAggregationResult]] = result.asTermsAggregation("streets")
+```
+
+See [Aggregations](https://lambdaworks.github.io/zio-elasticsearch/overview/elastic_aggregation/) for all supported aggregations.
+
+### kNN search
+
+Find the documents whose `dense_vector` field is closest to a query vector (Elasticsearch 8.4+):
+
+```scala mdoc:compile-only
+val similar: RIO[Elasticsearch, Chunk[User]] =
+  Elasticsearch
+    .execute(
+      ElasticRequest.knnSearch(
+        IndexName("users"),
+        ElasticQuery.kNN("embedding", k = 5, numCandidates = 50, queryVector = Chunk(0.12, -0.4, 0.87))
+      )
+    )
+    .documentAs[User]
+```
+
+See [kNN query](https://lambdaworks.github.io/zio-elasticsearch/overview/queries/elastic_query_knn/) and [kNN search](https://lambdaworks.github.io/zio-elasticsearch/overview/requests/elastic_request_knn_search/).
+
+### Highlights
+
+Ask for highlighted fragments of the matching fields, and read them from each hit:
+
+```scala mdoc:compile-only
+import zio.elasticsearch.ElasticHighlight.highlight
+
+val fragments: RIO[Elasticsearch, Chunk[Option[Chunk[String]]]] =
+  Elasticsearch
+    .execute(
+      ElasticRequest.search(IndexName("users"), ElasticQuery.matches(User.name, "john")).highlights(highlight(User.name))
+    )
+    .flatMap(_.items)
+    .map(_.map(_.highlight(User.name)))
+```
+
+See [Highlights](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_elastic_highlight/).
 
 ## Example
 
