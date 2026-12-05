@@ -1,6 +1,7 @@
 ---
 id: elastic_query_geo_bounding_box
 title: "Geo-bounding-box Query"
+description: "How to match geo points inside a rectangular bounding box with the Elasticsearch Geo-bounding-box query in ZIO Elasticsearch."
 ---
 
 The `GeoBoundingBox` query matches documents containing geo points that fall within a defined rectangular bounding box, specified by the `top-left` and `bottom-right` corners.

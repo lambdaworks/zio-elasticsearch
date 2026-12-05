@@ -1,6 +1,7 @@
 ---
 id: elastic_query_knn
 title: "kNN Query"
+description: "How to define a k-nearest neighbor (kNN) vector query on dense_vector fields with ZIO Elasticsearch."
 ---
 
 The `kNN` query finds the `k` nearest vectors to a query vector, as measured by a similarity metric. It is used for performing k-nearest neighbor (kNN) search on fields of type `dense_vector`.

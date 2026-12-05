@@ -1,6 +1,7 @@
 ---
 id: elastic_query_match_boolean_prefix
 title: "Match Boolean Prefix Query"
+description: "How to match analyzed terms with the last term treated as a prefix using the Elasticsearch Match Boolean Prefix query in ZIO Elasticsearch."
 ---
 
 The `MatchBooleanPrefix` query analyzes its input and constructs a `bool` query from the terms. Each term except the last is used in a `term` query. 

@@ -1,6 +1,7 @@
 ---
 id: elastic_request_refresh
 title: "Refresh Request"
+description: "How to refresh an Elasticsearch index so recent changes become searchable with the Refresh request in ZIO Elasticsearch."
 ---
 
 This request is used for refreshing Elasticsearch index.

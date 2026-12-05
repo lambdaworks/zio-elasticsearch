@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_sum_bucket
 title: "Sum Bucket Aggregation"
+description: "How to sum a metric across the buckets of a sibling aggregation with the Elasticsearch Sum Bucket pipeline aggregation in ZIO Elasticsearch."
 ---
 
 The `SumBucket` aggregation is a sibling pipeline aggregation which calculates the sum of a metric across the buckets of a sibling multi-bucket aggregation.

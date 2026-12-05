@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_filters
 title: "Filters Aggregation"
+description: "How to create one bucket per query with the Elasticsearch Filters aggregation in ZIO Elasticsearch."
 ---
 
 The `Filters` aggregation is a multi-bucket aggregation that creates a bucket for each of the given [queries](https://lambdaworks.github.io/zio-elasticsearch/overview/elastic_query), with the documents that match it.

@@ -1,6 +1,7 @@
 ---
 id: elastic_request_delete_by_query
 title: "Delete By Query Request"
+description: "How to delete all documents that match a query with the Elasticsearch DeleteByQuery request in ZIO Elasticsearch."
 ---
 
 The `DeleteByQuery` request deletes documents that match the specified query.

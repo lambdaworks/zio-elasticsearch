@@ -1,6 +1,7 @@
 ---
 id: elastic_request_multi_search
 title: "Multi Search Request"
+description: "How to execute several search and aggregation requests in one call with the Elasticsearch MultiSearch request in ZIO Elasticsearch."
 ---
 
 The `MultiSearch` request executes several search and aggregation requests in a single request.

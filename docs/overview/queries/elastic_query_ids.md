@@ -1,6 +1,7 @@
 ---
 id: elastic_query_ids
 title: "IDs Query"
+description: "How to find documents by their IDs with the Elasticsearch IDs query in ZIO Elasticsearch."
 ---
 
 The `IDs` returns documents based on their IDs. This query uses document IDs stored in the _id field. 

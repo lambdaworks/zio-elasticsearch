@@ -1,6 +1,7 @@
 ---
 id: elastic_query_script_score
 title: "Script Score Query"
+description: "How to compute a custom relevance score with a script using the Elasticsearch Script Score query in ZIO Elasticsearch."
 ---
 
 The `ScriptScore` query uses a script to compute a custom relevance score for the documents matched by a wrapped query.

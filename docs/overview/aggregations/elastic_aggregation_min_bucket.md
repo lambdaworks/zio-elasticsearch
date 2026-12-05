@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_min_bucket
 title: "Min Bucket Aggregation"
+description: "How to find the buckets with the lowest metric value in a sibling aggregation with the Elasticsearch Min Bucket pipeline aggregation in ZIO Elasticsearch."
 ---
 
 The `MinBucket` aggregation is a sibling pipeline aggregation which finds the buckets of a sibling multi-bucket aggregation with the minimum value of a metric.
