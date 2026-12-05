@@ -17,7 +17,7 @@
 package example
 
 import example.api.{HealthCheck, Repositories}
-import example.config.{AppConfig, ElasticsearchConfig, HttpConfig}
+import example.config.{AppConfig, ElasticsearchConfig, GitHubConfig, HttpConfig}
 import example.external.github.RepoFetcher
 import sttp.client4.httpclient.zio.{HttpClientZioBackend, SttpClient}
 import zio._
@@ -45,7 +45,7 @@ object Main extends ZIOAppDefault {
     )
   }
 
-  private[this] def prepare: RIO[SttpClient & Elasticsearch, Unit] = {
+  private[this] def prepare: RIO[SttpClient & GitHubConfig & Elasticsearch, Unit] = {
     val deleteIndex: RIO[Elasticsearch, Unit] =
       for {
         _ <- ZIO.logInfo(s"Deleting index '$Index'...")
@@ -59,12 +59,13 @@ object Main extends ZIOAppDefault {
         _       <- Elasticsearch.execute(ElasticRequest.createIndex(Index, mapping))
       } yield ()
 
-    val populate: RIO[SttpClient & Elasticsearch, Unit] =
+    val populate: RIO[SttpClient & GitHubConfig & Elasticsearch, Unit] =
       (for {
+        _            <- ZIO.logInfo(s"Fetching GitHub repositories of '$organization'...")
         repositories <- RepoFetcher.fetchAllByOrganization(organization)
-        _            <- ZIO.logInfo("Adding GitHub repositories...")
-        _            <- RepositoriesElasticsearch.createAll(repositories).orDie
-      } yield ()).provideSome(RepositoriesElasticsearch.live)
+        _            <- ZIO.logInfo(s"Adding ${repositories.size} GitHub repositories...")
+        _            <- RepositoriesElasticsearch.createAll(organization, repositories)
+      } yield ()).provideSome[SttpClient & GitHubConfig & Elasticsearch](RepositoriesElasticsearch.live)
 
     deleteIndex *> createIndex *> populate
   }

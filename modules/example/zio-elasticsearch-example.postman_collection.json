@@ -6,94 +6,6 @@
 	},
 	"item": [
 		{
-			"name": "es",
-			"item": [
-				{
-					"name": "Create \"repositories\" index",
-					"request": {
-						"method": "PUT",
-						"header": [],
-						"body": {
-							"mode": "raw",
-							"raw": "{\n  \"settings\": {\n    \"index\": {\n      \"number_of_shards\": 1\n    }\n  },\n  \"mappings\": {\n    \"_routing\": {\n      \"required\": true\n    },\n    \"properties\": {\n      \"id\": {\n        \"type\": \"keyword\"\n      },\n      \"organization\": {\n        \"type\": \"keyword\"\n      },\n      \"name\": {\n        \"type\": \"keyword\"\n      },\n      \"url\": {\n        \"type\": \"keyword\"\n      },\n      \"description\": {\n        \"type\": \"text\"\n      },\n      \"lastCommitAt\": {\n        \"type\": \"date\"\n      },\n      \"stars\": {\n        \"type\": \"integer\"\n      },\n      \"forks\": {\n        \"type\": \"integer\"\n      }\n    }\n  }\n}\n",
-							"options": {
-								"raw": {
-									"language": "json"
-								}
-							}
-						},
-						"url": {
-							"raw": "http://{{ELASTICSEARCH_HOST}}:{{ELASTICSEARCH_PORT}}/repositories",
-							"protocol": "http",
-							"host": [
-								"{{ELASTICSEARCH_HOST}}"
-							],
-							"port": "{{ELASTICSEARCH_PORT}}",
-							"path": [
-								"repositories"
-							]
-						}
-					},
-					"response": []
-				},
-				{
-					"name": "Delete \"repositories\" index",
-					"request": {
-						"method": "DELETE",
-						"header": [],
-						"url": {
-							"raw": "http://{{ELASTICSEARCH_HOST}}:{{ELASTICSEARCH_PORT}}/repositories",
-							"protocol": "http",
-							"host": [
-								"{{ELASTICSEARCH_HOST}}"
-							],
-							"port": "{{ELASTICSEARCH_PORT}}",
-							"path": [
-								"repositories"
-							]
-						}
-					},
-					"response": []
-				}
-			]
-		},
-		{
-			"name": "Bulk Upsert Repositories",
-			"request": {
-				"method": "POST",
-				"header": [
-					{
-						"key": "Content-Type",
-						"value": "application/json"
-					}
-				],
-				"body": {
-					"mode": "raw",
-					"raw": "[\n    {\n        \"id\": \"repo-bulk-1\",\n        \"organization\": \"lambdaworks\",\n        \"name\": \"bulk-repo-one\",\n        \"url\": \"https://github.com/lambdaworks/bulk-repo-one\",\n        \"description\": \"First repository added via bulk upsert.\",\n        \"lastCommitAt\": \"2023-01-01T10:00:00.000\",\n        \"stars\": 100,\n        \"forks\": 10\n    },\n    {\n        \"id\": \"repo-bulk-2\",\n        \"organization\": \"lambdaworks\",\n        \"name\": \"bulk-repo-two\",\n        \"url\": \"https://github.com/lambdaworks/bulk-repo-two\",\n        \"description\": \"Second repository added via bulk upsert.\",\n        \"lastCommitAt\": \"2023-01-02T11:00:00.000\",\n        \"stars\": 200,\n        \"forks\": 20\n    },\n    {\n        \"id\": \"1234567\",\n        \"organization\": \"lambdaworks\",\n        \"name\": \"scurl-detector-updated\",\n        \"url\": \"https://github.com/lambdaworks/scurl-detector\",\n        \"description\": \"Scala library that detects and extracts URLs from text (UPDATED via bulk).\",\n        \"lastCommitAt\": \"2023-01-03T12:00:00.000\",\n        \"stars\": 150,\n        \"forks\": 15\n    }\n]",
-					"options": {
-						"raw": {
-							"language": "json"
-						}
-					}
-				},
-				"url": {
-					"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/lambdaworks/bulk-upsert",
-					"protocol": "http",
-					"host": [
-						"localhost"
-					],
-					"port": "{{HTTP_PORT}}",
-					"path": [
-						"api",
-						"repositories",
-						"lambdaworks",
-						"bulk-upsert"
-					]
-				}
-			},
-			"response": []
-		},
-		{
 			"name": "Checking app health",
 			"request": {
 				"method": "GET",
@@ -113,416 +25,606 @@
 			"response": []
 		},
 		{
-			"name": "Creating a repository (scurl-detector)",
-			"request": {
-				"method": "POST",
-				"header": [],
-				"body": {
-					"mode": "raw",
-					"raw": "{\n    \"id\": \"1234567\",\n    \"organization\": \"lambdaworks\",\n    \"name\": \"scurl-detector\",\n    \"url\": \"https://github.com/lambdaworks/scurl-detector\",\n    \"description\": \"Scala library that detects and extracts URLs from text.\",\n    \"lastCommitAt\": \"2022-12-01T14:27:11.436\",\n    \"stars\": 14,\n    \"forks\": 1\n}",
-					"options": {
-						"raw": {
-							"language": "json"
+			"name": "Repositories",
+			"item": [
+				{
+					"name": "Retrieving the first 10 repositories",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories"
+							]
 						}
-					}
+					},
+					"response": []
 				},
-				"url": {
-					"raw": "http://localhost:{{HTTP_PORT}}/api/repositories",
-					"protocol": "http",
-					"host": [
-						"localhost"
-					],
-					"port": "{{HTTP_PORT}}",
-					"path": [
-						"api",
-						"repositories"
-					]
-				}
-			},
-			"response": []
-		},
-		{
-			"name": "Creating a repository with invalid body",
-			"request": {
-				"method": "POST",
-				"header": [],
-				"body": {
-					"mode": "raw",
-					"raw": "{\n    \"organization\": \"lambdaworks\",\n    \"name\": \"We build awesome digital products\",\n    \"url\": \"https://lambdaworks.io\",\n    \"lastCommitAt\": \"No commit date!\",\n    \"stars\": 9999\n}",
-					"options": {
-						"raw": {
-							"language": "json"
+				{
+					"name": "Retrieving the next 20 repositories",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories?offset=10&limit=20",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories"
+							],
+							"query": [
+								{
+									"key": "offset",
+									"value": "10"
+								},
+								{
+									"key": "limit",
+									"value": "20"
+								}
+							]
 						}
-					}
+					},
+					"response": []
 				},
-				"url": {
-					"raw": "http://localhost:{{HTTP_PORT}}/api/repositories",
-					"protocol": "http",
-					"host": [
-						"localhost"
-					],
-					"port": "{{HTTP_PORT}}",
-					"path": [
-						"api",
-						"repositories"
-					]
-				}
-			},
-			"response": []
-		},
-		{
-			"name": "Creating a repository (scountries)",
-			"request": {
-				"method": "POST",
-				"header": [],
-				"body": {
-					"mode": "raw",
-					"raw": "{\n    \"id\": \"12345679\",\n    \"organization\": \"lambdaworks\",\n    \"name\": \"scountries\",\n    \"url\": \"https://github.com/lambdaworks/scountries\",\n    \"description\": \"Scala library that provides an enumeration of ISO 3166 codes for countries, along with their subdivisions.\",\n    \"lastCommitAt\": \"2022-12-08T19:10:46.016\",\n    \"stars\": 16,\n    \"forks\": 1\n}",
-					"options": {
-						"raw": {
-							"language": "json"
+				{
+					"name": "Retrieving an existing repository (zio/zio)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/zio/134079884",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"zio",
+								"134079884"
+							]
 						}
-					}
+					},
+					"response": []
 				},
-				"url": {
-					"raw": "http://localhost:{{HTTP_PORT}}/api/repositories",
-					"protocol": "http",
-					"host": [
-						"localhost"
-					],
-					"port": "{{HTTP_PORT}}",
-					"path": [
-						"api",
-						"repositories"
-					]
-				}
-			},
-			"response": []
-		},
-		{
-			"name": "Retrieving all repositories",
-			"request": {
-				"method": "GET",
-				"header": [],
-				"url": {
-					"raw": "http://localhost:{{HTTP_PORT}}/api/repositories",
-					"protocol": "http",
-					"host": [
-						"localhost"
-					],
-					"port": "{{HTTP_PORT}}",
-					"path": [
-						"api",
-						"repositories"
-					]
-				}
-			},
-			"response": []
-		},
-		{
-			"name": "Retrieving an existing repository",
-			"request": {
-				"method": "GET",
-				"header": [],
-				"url": {
-					"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/lambdaworks/1234567",
-					"protocol": "http",
-					"host": [
-						"localhost"
-					],
-					"port": "{{HTTP_PORT}}",
-					"path": [
-						"api",
-						"repositories",
-						"lambdaworks",
-						"1234567"
-					]
-				}
-			},
-			"response": []
-		},
-		{
-			"name": "Retrieving a non-existing repository (wrong ID)",
-			"request": {
-				"method": "GET",
-				"header": [],
-				"url": {
-					"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/lambdaworks/lw-scurl-detector",
-					"protocol": "http",
-					"host": [
-						"localhost"
-					],
-					"port": "{{HTTP_PORT}}",
-					"path": [
-						"api",
-						"repositories",
-						"lambdaworks",
-						"lw-scurl-detector"
-					]
-				}
-			},
-			"response": []
-		},
-		{
-			"name": "Retrieving a non-existing repository (wrong organization)",
-			"request": {
-				"method": "GET",
-				"header": [],
-				"url": {
-					"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/zio/lw-zio-elasticsearch",
-					"protocol": "http",
-					"host": [
-						"localhost"
-					],
-					"port": "{{HTTP_PORT}}",
-					"path": [
-						"api",
-						"repositories",
-						"zio",
-						"lw-zio-elasticsearch"
-					]
-				}
-			},
-			"response": []
-		},
-		{
-			"name": "Deleting an existing repository",
-			"request": {
-				"method": "DELETE",
-				"header": [],
-				"url": {
-					"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/lambdaworks/1234567",
-					"protocol": "http",
-					"host": [
-						"localhost"
-					],
-					"port": "{{HTTP_PORT}}",
-					"path": [
-						"api",
-						"repositories",
-						"lambdaworks",
-						"1234567"
-					]
-				}
-			},
-			"response": []
-		},
-		{
-			"name": "Deleting a non-existing repository",
-			"request": {
-				"method": "DELETE",
-				"header": [],
-				"url": {
-					"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/lambdaworks/lw-scurl-detector",
-					"protocol": "http",
-					"host": [
-						"localhost"
-					],
-					"port": "{{HTTP_PORT}}",
-					"path": [
-						"api",
-						"repositories",
-						"lambdaworks",
-						"lw-scurl-detector"
-					]
-				}
-			},
-			"response": []
-		},
-		{
-			"name": "Creating/updating a repository",
-			"request": {
-				"method": "PUT",
-				"header": [],
-				"body": {
-					"mode": "raw",
-					"raw": "{\n    \"id\": \"1234567\",\n    \"organization\": \"lambdaworks\",\n    \"name\": \"zio-elasticsearch\",\n    \"url\": \"https://github.com/lambdaworks/zio-elasticsearch\",\n    \"description\": \"ZIO Elasticsearch is a type-safe, testable and streaming-friendly ZIO native Elasticsearch client.\",\n    \"lastCommitAt\": \"2022-12-27T15:58:30.996\",\n    \"stars\": 21,\n    \"forks\": 5\n}",
-					"options": {
-						"raw": {
-							"language": "json"
+				{
+					"name": "Retrieving a non-existing repository (wrong ID)",
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/zio/1",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"zio",
+								"1"
+							]
 						}
-					}
+					},
+					"response": []
 				},
-				"url": {
-					"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/1234567",
-					"protocol": "http",
-					"host": [
-						"localhost"
-					],
-					"port": "{{HTTP_PORT}}",
-					"path": [
-						"api",
-						"repositories",
-						"1234567"
-					]
-				}
-			},
-			"response": []
-		},
-		{
-			"name": "Creating/updating a repository (wrong IDs)",
-			"request": {
-				"method": "PUT",
-				"header": [],
-				"body": {
-					"mode": "raw",
-					"raw": "{\n    \"id\": \"zio-elasticsearch\",\n    \"organization\": \"lambdaworks\",\n    \"name\": \"zio-elasticsearch\",\n    \"url\": \"https://github.com/lambdaworks/zio-elasticsearch\",\n    \"description\": \"ZIO Elasticsearch is a type-safe, testable and streaming-friendly ZIO native Elasticsearch client.\",\n    \"lastCommitAt\": \"2022-12-27T15:58:30.996\",\n    \"stars\": 21,\n    \"forks\": 5\n}",
-					"options": {
-						"raw": {
-							"language": "json"
-						}
-					}
-				},
-				"url": {
-					"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/lw-zio-elasticsearch",
-					"protocol": "http",
-					"host": [
-						"localhost"
-					],
-					"port": "{{HTTP_PORT}}",
-					"path": [
-						"api",
-						"repositories",
-						"lw-zio-elasticsearch"
-					]
-				}
-			},
-			"response": []
-		},
-		{
-			"name": "Updating a repository with invalid body",
-			"request": {
-				"method": "PUT",
-				"header": [],
-				"body": {
-					"mode": "raw",
-					"raw": "{\n    \"organization\": \"lambdaworks\",\n    \"url\": \"https://github.com/lambdaworks/zio-elasticsearch\",\n    \"lastCommitAt\": \"2022-12-27T15:58:30.996\",\n    \"stars\": 21,\n    \"forks\": 5\n}",
-					"options": {
-						"raw": {
-							"language": "json"
-						}
-					}
-				},
-				"url": {
-					"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/lw-zio-elasticsearch",
-					"protocol": "http",
-					"host": [
-						"localhost"
-					],
-					"port": "{{HTTP_PORT}}",
-					"path": [
-						"api",
-						"repositories",
-						"lw-zio-elasticsearch"
-					]
-				}
-			},
-			"response": []
-		},
-		{
-			"name": "Search for repositories with 4 forks and with latest commit after 2019-12-04",
-			"request": {
-				"method": "POST",
-				"header": [],
-				"body": {
-					"mode": "raw",
-					"raw": "{\n    \"CompoundCriteria\": {\n        \"operator\": \"And\",\n        \"filters\": [\n            {\n                \"IntCriteria\": {\n                    \"field\": \"Forks\",\n                    \"operator\": \"EqualTo\",\n                    \"value\": 4\n                }\n            },\n            {\n                \"DateCriteria\": {\n                    \"field\": \"LastCommitAt\",\n                    \"operator\": \"GreaterThan\",\n                    \"value\": \"2019-12-04T18:38:04\"\n                }\n            }\n        ]\n    }\n}\n"
-				},
-				"url": {
-					"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/search",
-					"protocol": "http",
-					"host": [
-						"localhost"
-					],
-					"port": "{{HTTP_PORT}}",
-					"path": [
-						"api",
-						"repositories",
-						"search"
-					]
-				}
-			},
-			"response": []
-		},
-		{
-			"name": "Search for documents in which name starts with term1 and contains term2",
-			"request": {
-				"method": "POST",
-				"header": [],
-				"body": {
-					"mode": "raw",
-					"raw": "{\n    \"CompoundCriteria\": {\n        \"operator\": \"And\",\n        \"filters\": [\n            {\n                \"StringCriteria\": {\n                    \"field\": \"Name\",\n                    \"operator\": \"StartsWith\",\n                    \"value\": \"scurl\"\n                }\n            },\n            {\n                \"StringCriteria\": {\n                    \"field\": \"Name\",\n                    \"operator\": \"Contains\",\n                    \"value\": \"detector\"\n                }\n            }\n        ]\n    }\n}"
-				},
-				"url": {
-					"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/search",
-					"protocol": "http",
-					"host": [
-						"localhost"
-					],
-					"port": "{{HTTP_PORT}}",
-					"path": [
-						"api",
-						"repositories",
-						"search"
-					]
-				}
-			},
-			"response": []
-		},
-		{
-			"name": "Search for maximum 15 repositories starting from the 11th one with more than 50 stars",
-			"request": {
-				"method": "POST",
-				"header": [],
-				"body": {
-					"mode": "raw",
-					"raw": "{\n    \"IntCriteria\": {\n        \"field\": \"Stars\",\n        \"operator\": \"GreaterThan\",\n        \"value\": 50\n    }\n}\n"
-				},
-				"url": {
-					"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/search?limit=15&offset=10",
-					"protocol": "http",
-					"host": [
-						"localhost"
-					],
-					"port": "{{HTTP_PORT}}",
-					"path": [
-						"api",
-						"repositories",
-						"search"
-					],
-					"query": [
-						{
-							"key": "limit",
-							"value": "15"
+				{
+					"name": "Creating a repository",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories"
+							]
 						},
-						{
-							"key": "offset",
-							"value": "10"
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"id\": \"1000000001\",\n  \"organization\": \"zio\",\n  \"name\": \"zio-example-repository\",\n  \"url\": \"https://github.com/zio/zio-example-repository\",\n  \"description\": \"A repository created through the example app.\",\n  \"lastCommitAt\": \"2026-01-15T10:00:00\",\n  \"stars\": 42,\n  \"forks\": 7\n}\n",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
 						}
-					]
+					},
+					"response": []
+				},
+				{
+					"name": "Creating a repository that already exists (409)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories"
+							]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"id\": \"1000000001\",\n  \"organization\": \"zio\",\n  \"name\": \"zio-example-repository\",\n  \"url\": \"https://github.com/zio/zio-example-repository\",\n  \"description\": \"A repository created through the example app.\",\n  \"lastCommitAt\": \"2026-01-15T10:00:00\",\n  \"stars\": 42,\n  \"forks\": 7\n}\n",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Creating a repository with invalid body",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories"
+							]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"organization\": \"zio\",\n  \"name\": \"zio-example-repository\",\n  \"lastCommitAt\": \"No commit date!\",\n  \"stars\": 9999\n}\n",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Creating/updating a repository",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/zio/276946584",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"zio",
+								"276946584"
+							]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"id\": \"276946584\",\n  \"organization\": \"zio\",\n  \"name\": \"zio-json\",\n  \"url\": \"https://api.github.com/repos/zio/zio-json\",\n  \"description\": \"Fast, secure JSON library with tight ZIO integration.\",\n  \"lastCommitAt\": \"2026-12-03T15:34:46\",\n  \"stars\": 450,\n  \"forks\": 160\n}\n",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Creating/updating a repository (IDs do not match)",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/zio/1",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"zio",
+								"1"
+							]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"id\": \"276946584\",\n  \"organization\": \"zio\",\n  \"name\": \"zio-json\",\n  \"url\": \"https://api.github.com/repos/zio/zio-json\",\n  \"description\": \"Fast, secure JSON library with tight ZIO integration.\",\n  \"lastCommitAt\": \"2026-12-03T15:34:46\",\n  \"stars\": 450,\n  \"forks\": 160\n}\n",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Creating/updating a repository (organizations do not match)",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/lambdaworks/276946584",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"lambdaworks",
+								"276946584"
+							]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"id\": \"276946584\",\n  \"organization\": \"zio\",\n  \"name\": \"zio-json\",\n  \"url\": \"https://api.github.com/repos/zio/zio-json\",\n  \"description\": \"Fast, secure JSON library with tight ZIO integration.\",\n  \"lastCommitAt\": \"2026-12-03T15:34:46\",\n  \"stars\": 450,\n  \"forks\": 160\n}\n",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Bulk upserting repositories",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/zio/bulk-upsert",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"zio",
+								"bulk-upsert"
+							]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "[\n  {\n    \"id\": \"1000000002\",\n    \"organization\": \"zio\",\n    \"name\": \"zio-bulk-one\",\n    \"url\": \"https://github.com/zio/zio-bulk-one\",\n    \"description\": \"A repository created through the example app.\",\n    \"lastCommitAt\": \"2026-01-15T10:00:00\",\n    \"stars\": 42,\n    \"forks\": 7\n  },\n  {\n    \"id\": \"1000000003\",\n    \"organization\": \"zio\",\n    \"name\": \"zio-bulk-two\",\n    \"url\": \"https://github.com/zio/zio-bulk-two\",\n    \"description\": \"A repository created through the example app.\",\n    \"lastCommitAt\": \"2026-01-15T10:00:00\",\n    \"stars\": 42,\n    \"forks\": 7\n  }\n]\n",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Bulk upserting repositories (organizations do not match)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/zio/bulk-upsert",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"zio",
+								"bulk-upsert"
+							]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "[\n  {\n    \"id\": \"1000000004\",\n    \"organization\": \"lambdaworks\",\n    \"name\": \"zio-example-repository\",\n    \"url\": \"https://github.com/zio/zio-example-repository\",\n    \"description\": \"A repository created through the example app.\",\n    \"lastCommitAt\": \"2026-01-15T10:00:00\",\n    \"stars\": 42,\n    \"forks\": 7\n  }\n]\n",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Deleting an existing repository",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/zio/1000000001",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"zio",
+								"1000000001"
+							]
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Deleting a non-existing repository",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/zio/1",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"zio",
+								"1"
+							]
+						}
+					},
+					"response": []
 				}
-			},
-			"response": []
-		}
-	],
-	"event": [
-		{
-			"listen": "prerequest",
-			"script": {
-				"type": "text/javascript",
-				"exec": [
-					""
-				]
-			}
+			]
 		},
 		{
-			"listen": "test",
-			"script": {
-				"type": "text/javascript",
-				"exec": [
-					""
-				]
-			}
+			"name": "Search",
+			"item": [
+				{
+					"name": "Repositories with more than 100 forks and a commit after 2026-01-01",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/search",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"search"
+							]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"CompoundCriteria\": {\n    \"operator\": \"And\",\n    \"filters\": [\n      {\n        \"IntCriteria\": {\n          \"field\": \"Forks\",\n          \"operator\": \"GreaterThan\",\n          \"value\": 100\n        }\n      },\n      {\n        \"DateCriteria\": {\n          \"field\": \"LastCommitAt\",\n          \"operator\": \"GreaterThan\",\n          \"value\": \"2026-01-01T00:00:00\"\n        }\n      }\n    ]\n  }\n}\n",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Repositories whose name starts with 'zio-' and contains 'json'",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/search",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"search"
+							]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"CompoundCriteria\": {\n    \"operator\": \"And\",\n    \"filters\": [\n      {\n        \"StringCriteria\": {\n          \"field\": \"Name\",\n          \"operator\": \"StartsWith\",\n          \"value\": \"zio-\"\n        }\n      },\n      {\n        \"StringCriteria\": {\n          \"field\": \"Name\",\n          \"operator\": \"Contains\",\n          \"value\": \"json\"\n        }\n      }\n    ]\n  }\n}\n",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "At most 15 repositories with more than 50 stars, from the 11th one",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "http://localhost:{{HTTP_PORT}}/api/repositories/search?limit=15&offset=10",
+							"protocol": "http",
+							"host": [
+								"localhost"
+							],
+							"port": "{{HTTP_PORT}}",
+							"path": [
+								"api",
+								"repositories",
+								"search"
+							],
+							"query": [
+								{
+									"key": "limit",
+									"value": "15"
+								},
+								{
+									"key": "offset",
+									"value": "10"
+								}
+							]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"IntCriteria\": {\n    \"field\": \"Stars\",\n    \"operator\": \"GreaterThan\",\n    \"value\": 50\n  }\n}\n",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Elasticsearch",
+			"item": [
+				{
+					"name": "Creating the \"repositories\" index",
+					"request": {
+						"method": "PUT",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "http://{{ELASTICSEARCH_HOST}}:{{ELASTICSEARCH_PORT}}/repositories",
+							"protocol": "http",
+							"host": [
+								"{{ELASTICSEARCH_HOST}}"
+							],
+							"port": "{{ELASTICSEARCH_PORT}}",
+							"path": [
+								"repositories"
+							]
+						},
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"settings\": {\n    \"index\": {\n      \"number_of_shards\": 1\n    }\n  },\n  \"mappings\": {\n    \"_routing\": {\n      \"required\": true\n    },\n    \"properties\": {\n      \"id\": {\n        \"type\": \"keyword\"\n      },\n      \"organization\": {\n        \"type\": \"keyword\"\n      },\n      \"name\": {\n        \"type\": \"keyword\"\n      },\n      \"url\": {\n        \"type\": \"keyword\"\n      },\n      \"description\": {\n        \"type\": \"text\"\n      },\n      \"lastCommitAt\": {\n        \"type\": \"date\"\n      },\n      \"stars\": {\n        \"type\": \"integer\"\n      },\n      \"forks\": {\n        \"type\": \"integer\"\n      }\n    }\n  }\n}\n",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						}
+					},
+					"response": []
+				},
+				{
+					"name": "Deleting the \"repositories\" index",
+					"request": {
+						"method": "DELETE",
+						"header": [],
+						"url": {
+							"raw": "http://{{ELASTICSEARCH_HOST}}:{{ELASTICSEARCH_PORT}}/repositories",
+							"protocol": "http",
+							"host": [
+								"{{ELASTICSEARCH_HOST}}"
+							],
+							"port": "{{ELASTICSEARCH_PORT}}",
+							"path": [
+								"repositories"
+							]
+						}
+					},
+					"response": []
+				}
+			]
 		}
 	],
 	"variable": [
