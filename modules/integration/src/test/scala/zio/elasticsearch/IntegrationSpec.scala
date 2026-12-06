@@ -72,6 +72,10 @@ trait IntegrationSpec extends ZIOSpecDefault {
 
   val geoPolygonIndex: IndexName = IndexName("geo-polygon-index")
 
+  val geoShapeIndex: IndexName = IndexName("geo-shape-index")
+
+  val geoShapeSourceIndex: IndexName = IndexName("geo-shape-source-index")
+
   val prepareElasticsearchIndexForTests: TestAspect[Nothing, Any, Throwable, Any] = beforeAll((for {
     _ <- Elasticsearch.execute(ElasticRequest.createIndex(index))
     _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(index, matchAll).refreshTrue)

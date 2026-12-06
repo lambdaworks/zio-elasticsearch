@@ -18,11 +18,13 @@ package zio.elasticsearch
 
 import zio.elasticsearch.ElasticHighlight.highlight
 import zio.elasticsearch.ElasticQuery.{script => _, _}
-import zio.elasticsearch.data.GeoPoint
+import zio.elasticsearch.data.GeoShape._
+import zio.elasticsearch.data.{GeoPoint, IndexedShape}
 import zio.elasticsearch.domain._
 import zio.elasticsearch.query.DistanceType.Plane
-import zio.elasticsearch.query.DistanceUnit.Kilometers
+import zio.elasticsearch.query.DistanceUnit.{Kilometers, Meters}
 import zio.elasticsearch.query.FunctionScoreFunction._
+import zio.elasticsearch.query.GeoShapeRelation.{Disjoint, Within}
 import zio.elasticsearch.query.MultiMatchType._
 import zio.elasticsearch.query.MultiValueMode.Max
 import zio.elasticsearch.query.ValidationMethod.IgnoreMalformed
@@ -1087,6 +1089,73 @@ object ElasticQuerySpec extends ZIOSpecDefault {
                 points = Chunk("40, -70", "30, -80", "20, -90"),
                 queryName = Some("name"),
                 validationMethod = Some(IgnoreMalformed)
+              )
+            )
+          )
+        },
+        test("geoShape") {
+          val polygon            = Polygon(Chunk(GeoPoint(0, 0), GeoPoint(0, 10), GeoPoint(10, 10)))
+          val indexedShape       = IndexedShape(IndexName("shapes"), DocumentId("1")).path("location")
+          val query              = geoShape("testField", polygon)
+          val queryTs            = geoShape(TestDocument.geoPointField, polygon)
+          val queryIndexed       = geoShape("testField", indexedShape)
+          val queryIndexedTs     = geoShape(TestDocument.geoPointField, indexedShape)
+          val queryWithAllParams =
+            geoShape(TestDocument.geoPointField, polygon).relation(Within).boost(2.0).ignoreUnmappedTrue.name("name")
+
+          assert(query)(
+            equalTo(
+              GeoShapeMatch[Any](
+                field = "testField",
+                shape = Right(polygon),
+                relation = None,
+                boost = None,
+                ignoreUnmapped = None,
+                queryName = None
+              )
+            )
+          ) && assert(queryTs)(
+            equalTo(
+              GeoShapeMatch[TestDocument](
+                field = "geoPointField",
+                shape = Right(polygon),
+                relation = None,
+                boost = None,
+                ignoreUnmapped = None,
+                queryName = None
+              )
+            )
+          ) && assert(queryIndexed)(
+            equalTo(
+              GeoShapeMatch[Any](
+                field = "testField",
+                shape = Left(indexedShape),
+                relation = None,
+                boost = None,
+                ignoreUnmapped = None,
+                queryName = None
+              )
+            )
+          ) && assert(queryIndexedTs)(
+            equalTo(
+              GeoShapeMatch[TestDocument](
+                field = "geoPointField",
+                shape = Left(indexedShape),
+                relation = None,
+                boost = None,
+                ignoreUnmapped = None,
+                queryName = None
+              )
+            )
+          ) && assert(queryWithAllParams)(
+            equalTo(
+              GeoShapeMatch[TestDocument](
+                field = "geoPointField",
+                shape = Right(polygon),
+                relation = Some(Within),
+                boost = Some(2.0),
+                ignoreUnmapped = Some(true),
+                queryName = Some("name")
               )
             )
           )
@@ -3821,6 +3890,175 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryWithValidationMethod.toJson(fieldPath = None))(equalTo(expectedWithValidationMethod.toJson)) &&
           assert(queryWithAllParams.toJson(fieldPath = None))(equalTo(expectedWithAllParams.toJson)) &&
           assert(queryTs.toJson(fieldPath = Some("nested")))(equalTo(expectedWithFieldPath.toJson))
+        },
+        test("geoShape") {
+          val point    = geoShape("testField", Point(GeoPoint(40.5, -70.25)))
+          val envelope = geoShape("testField", Envelope(GeoPoint(45, -75), GeoPoint(40, -70)))
+          val line     = geoShape("testField", LineString(Chunk(GeoPoint(0, 0), GeoPoint(1, 2))))
+          val circle   = geoShape("testField", Circle(GeoPoint(40, -70), Distance(100, Meters)))
+          val polygon  =
+            geoShape(
+              TestDocument.geoPointField,
+              Polygon(
+                exterior = Chunk(GeoPoint(0, 0), GeoPoint(0, 10), GeoPoint(10, 10), GeoPoint(10, 0)),
+                holes = Chunk(Chunk(GeoPoint(2, 2), GeoPoint(2, 4), GeoPoint(4, 4), GeoPoint(2, 2)))
+              )
+            )
+          val multiPolygon =
+            geoShape(
+              "testField",
+              MultiPolygon(
+                Chunk(
+                  Polygon(Chunk(GeoPoint(0, 0), GeoPoint(0, 1), GeoPoint(1, 1))),
+                  Polygon(Chunk(GeoPoint(5, 5), GeoPoint(5, 6), GeoPoint(6, 6)))
+                )
+              )
+            )
+          val indexed =
+            geoShape(
+              "testField",
+              IndexedShape(IndexName("shapes"), DocumentId("1")).path("location").routing(Routing("routing"))
+            )
+          val indexedWithoutOptions = geoShape("testField", IndexedShape(IndexName("shapes"), DocumentId("1")))
+          val queryWithAllParams    =
+            geoShape("testField", Point(GeoPoint(1, 2))).relation(Disjoint).boost(2.0).ignoreUnmappedTrue.name("name")
+
+          val expectedPoint =
+            """
+              |{
+              |  "geo_shape": {
+              |    "testField": {
+              |      "shape": { "type": "point", "coordinates": [-70.25, 40.5] }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedEnvelope =
+            """
+              |{
+              |  "geo_shape": {
+              |    "testField": {
+              |      "shape": { "type": "envelope", "coordinates": [[-75.0, 45.0], [-70.0, 40.0]] }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedLine =
+            """
+              |{
+              |  "geo_shape": {
+              |    "testField": {
+              |      "shape": { "type": "linestring", "coordinates": [[0.0, 0.0], [2.0, 1.0]] }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedCircle =
+            """
+              |{
+              |  "geo_shape": {
+              |    "testField": {
+              |      "shape": { "type": "circle", "coordinates": [-70.0, 40.0], "radius": "100.0m" }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedPolygon =
+            """
+              |{
+              |  "geo_shape": {
+              |    "geoPointField": {
+              |      "shape": {
+              |        "type": "polygon",
+              |        "coordinates": [
+              |          [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0], [0.0, 0.0]],
+              |          [[2.0, 2.0], [4.0, 2.0], [4.0, 4.0], [2.0, 2.0]]
+              |        ]
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedMultiPolygon =
+            """
+              |{
+              |  "geo_shape": {
+              |    "testField": {
+              |      "shape": {
+              |        "type": "multipolygon",
+              |        "coordinates": [
+              |          [[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 0.0]]],
+              |          [[[5.0, 5.0], [6.0, 5.0], [6.0, 6.0], [5.0, 5.0]]]
+              |        ]
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedIndexed =
+            """
+              |{
+              |  "geo_shape": {
+              |    "testField": {
+              |      "indexed_shape": { "index": "shapes", "id": "1", "path": "location", "routing": "routing" }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedIndexedWithoutOptions =
+            """
+              |{
+              |  "geo_shape": {
+              |    "testField": {
+              |      "indexed_shape": { "index": "shapes", "id": "1" }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithAllParams =
+            """
+              |{
+              |  "geo_shape": {
+              |    "testField": {
+              |      "shape": { "type": "point", "coordinates": [2.0, 1.0] },
+              |      "relation": "disjoint"
+              |    },
+              |    "boost": 2.0,
+              |    "ignore_unmapped": true,
+              |    "_name": "name"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithFieldPath =
+            """
+              |{
+              |  "geo_shape": {
+              |    "nested.testField": {
+              |      "shape": { "type": "point", "coordinates": [-70.25, 40.5] }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(point.toJson(fieldPath = None))(equalTo(expectedPoint.toJson)) &&
+          assert(envelope.toJson(fieldPath = None))(equalTo(expectedEnvelope.toJson)) &&
+          assert(line.toJson(fieldPath = None))(equalTo(expectedLine.toJson)) &&
+          assert(circle.toJson(fieldPath = None))(equalTo(expectedCircle.toJson)) &&
+          assert(polygon.toJson(fieldPath = None))(equalTo(expectedPolygon.toJson)) &&
+          assert(multiPolygon.toJson(fieldPath = None))(equalTo(expectedMultiPolygon.toJson)) &&
+          assert(indexed.toJson(fieldPath = None))(equalTo(expectedIndexed.toJson)) &&
+          assert(indexedWithoutOptions.toJson(fieldPath = None))(equalTo(expectedIndexedWithoutOptions.toJson)) &&
+          assert(queryWithAllParams.toJson(fieldPath = None))(equalTo(expectedWithAllParams.toJson)) &&
+          assert(point.toJson(fieldPath = Some("nested")))(equalTo(expectedWithFieldPath.toJson))
         },
         test("hasChild") {
           val query                   = hasChild("child", matches(TestDocument.stringField, "test"))

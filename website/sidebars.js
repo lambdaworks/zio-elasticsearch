@@ -24,6 +24,7 @@ module.exports = {
                     'overview/queries/elastic_query_geo_bounding_box',
                     'overview/queries/elastic_query_geo_distance',
                     'overview/queries/elastic_query_geo_polygon',
+                    'overview/queries/elastic_query_geo_shape',
                     'overview/queries/elastic_query_has_child',
                     'overview/queries/elastic_query_has_parent',
                     'overview/queries/elastic_query_ids',
