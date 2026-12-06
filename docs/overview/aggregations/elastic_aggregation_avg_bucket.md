@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_avg_bucket
 title: "Avg Bucket Aggregation"
+description: "How to average a metric across the buckets of a sibling aggregation with the Elasticsearch Avg Bucket pipeline aggregation in ZIO Elasticsearch."
 ---
 
 The `AvgBucket` aggregation is a sibling pipeline aggregation which calculates the average value of a metric across the buckets of a sibling multi-bucket aggregation. Buckets without a value are skipped by default.

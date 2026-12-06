@@ -1,6 +1,7 @@
 ---
 id: elastic_query_fuzzy
 title: "Fuzzy Query"
+description: "How to match terms similar to a search term by Levenshtein edit distance with the Elasticsearch Fuzzy query in ZIO Elasticsearch."
 ---
 
 The `Fuzzy` query returns documents that contain terms similar to the search term, as measured by a [Levenshtein edit distance](https://en.wikipedia.org/wiki/Levenshtein_distance).

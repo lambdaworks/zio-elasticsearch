@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_percentile_ranks
 title: "Percentile Ranks Aggregation"
+description: "How to find the percentile rank of given values of a numeric field with the Elasticsearch Percentile Ranks aggregation in ZIO Elasticsearch."
 ---
 
 The `Percentile ranks` aggregation is a multi-value metrics aggregation that calculates percentile of values at or below a threshold grouped by a specified value.

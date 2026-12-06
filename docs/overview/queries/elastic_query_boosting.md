@@ -1,6 +1,7 @@
 ---
 id: elastic_query_boosting
 title: "Boosting Query"
+description: "How to demote documents that match a negative query while keeping positive matches with the Elasticsearch Boosting query in ZIO Elasticsearch."
 ---
 
 The `Boosting` query returns documents that match the query marked as `positive` while reducing the relevance score of documents that also match a query which is marked as `negative` query.

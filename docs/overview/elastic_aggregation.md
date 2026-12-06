@@ -1,6 +1,8 @@
 ---
 id: elastic_aggregation
-title: "Overview"
+title: "Aggregations Overview"
+sidebar_label: "Overview"
+description: "How to build Elasticsearch aggregations in Scala with the ZIO Elasticsearch DSL, combine them, and read their results."
 ---
 
 In order to execute Elasticsearch aggregation requests, you first must specify the type of the aggregation along with the corresponding parameters for that type.

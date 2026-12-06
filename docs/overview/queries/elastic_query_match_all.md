@@ -1,6 +1,7 @@
 ---
 id: elastic_query_match_all
 title: "Match All Query"
+description: "How to match every document in an index with the Elasticsearch Match All query in ZIO Elasticsearch."
 ---
 
 The most simple query, which matches all documents, giving them all a `score` of `1.0`.

@@ -1,6 +1,7 @@
 ---
 id: about_code_of_conduct
 title: "Code of Conduct"
+description: "The code of conduct for the ZIO Elasticsearch community, adapted from the Contributor Covenant 2.1, and how to report unacceptable behavior."
 ---
 
 ## Our Pledge

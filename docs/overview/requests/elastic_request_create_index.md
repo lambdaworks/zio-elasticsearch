@@ -1,6 +1,7 @@
 ---
 id: elastic_request_create_index
 title: "Create Index Request"
+description: "How to create an Elasticsearch index, optionally with settings and mappings, using the CreateIndex request in ZIO Elasticsearch."
 ---
 
 This request creates a new Elasticsearch index.

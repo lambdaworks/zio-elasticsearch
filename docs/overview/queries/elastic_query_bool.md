@@ -1,6 +1,7 @@
 ---
 id: elastic_query_bool
 title: "Boolean Query"
+description: "How to combine Elasticsearch queries with must, mustNot, should and filter clauses using the Bool query in ZIO Elasticsearch."
 ---
 
 The query that matches documents matching boolean combinations of other queries. It is built using one or more boolean clauses (queries):

@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_ip_range
 title: "IP Range Aggregation"
+description: "How to bucket documents by IP address ranges or CIDR masks with the Elasticsearch IP Range aggregation in ZIO Elasticsearch."
 ---
 
 The `IP Range` aggregation is a multi-bucket aggregation that creates buckets for ranges of IP addresses, either using `from`/`to` values or `CIDR` masks.

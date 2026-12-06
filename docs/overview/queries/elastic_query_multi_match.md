@@ -1,6 +1,7 @@
 ---
 id: elastic_query_multi_match
 title: "Multi Match Query"
+description: "How to run a full-text search across several fields with the Elasticsearch Multi Match query in ZIO Elasticsearch."
 ---
 
 The `MultiMatch` query builds on the `match` query to allow multi-field queries.

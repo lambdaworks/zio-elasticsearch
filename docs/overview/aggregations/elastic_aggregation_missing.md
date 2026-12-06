@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_missing
 title: "Missing Aggregation"
+description: "How to collect documents that have no value for a field into a bucket with the Elasticsearch Missing aggregation in ZIO Elasticsearch."
 ---
 
 The `Missing` aggregation is a field data based single bucket aggregation, that creates a bucket of all documents in the current document set context that are missing a field value.
