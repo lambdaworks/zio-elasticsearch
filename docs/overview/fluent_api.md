@@ -1,6 +1,7 @@
 ---
 id: overview_fluent_api
 title: "Fluent API"
+description: "How to set optional parameters on Elasticsearch requests and queries through chained method calls in ZIO Elasticsearch."
 ---
 
 Both Elastic requests and queries offer a fluent API so that we could provide optional parameters in chained method calls for each request or query.

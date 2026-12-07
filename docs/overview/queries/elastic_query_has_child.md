@@ -1,6 +1,7 @@
 ---
 id: elastic_query_has_child
 title: "Has Child Query"
+description: "How to find parent documents whose child documents match a query with the Elasticsearch Has Child query in ZIO Elasticsearch."
 ---
 
 The `HasChild` query returns parent documents whose child documents match a provided query.

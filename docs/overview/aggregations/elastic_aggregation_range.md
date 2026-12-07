@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_range
 title: "Range Aggregation"
+description: "How to bucket documents by custom numeric ranges with the Elasticsearch Range aggregation in ZIO Elasticsearch."
 ---
 
 The `Range` aggregation is a multi-bucket aggregation that enables the user to define a set of ranges, each representing a bucket. During the aggregation process, the values extracted from each document will be checked against each bucket range. Note that each range includes the `from` value and excludes the `to` value.

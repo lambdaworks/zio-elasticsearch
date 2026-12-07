@@ -1,6 +1,7 @@
 ---
 id: elastic_query_range
 title: "Range Query"
+description: "How to match numbers, dates or terms within a range with the Elasticsearch Range query in ZIO Elasticsearch."
 ---
 
 A query that matches documents that contain terms within a provided range.

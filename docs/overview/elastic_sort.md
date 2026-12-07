@@ -1,6 +1,7 @@
 ---
 id: overview_elastic_sort
 title: "Sorting"
+description: "How to sort Elasticsearch search results by fields or by a script with the ZIO Elasticsearch Sort DSL."
 ---
 
 Sorting allows you to add one or more sorts on specific fields (or on a script) to `Search` and `SearchAndAggregate` requests, as well as to the `BucketSort` aggregation.

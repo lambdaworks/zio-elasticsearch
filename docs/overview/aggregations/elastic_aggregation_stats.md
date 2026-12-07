@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_stats
 title: "Stats Aggregation"
+description: "How to compute count, sum, min, max and average of a numeric field with the Elasticsearch Stats aggregation in ZIO Elasticsearch."
 ---
 
 The `Stats` aggregation is a multi-value metrics aggregation that provides statistical information (count, sum, min, max and average of a field) over numeric values extracted from the aggregated documents.

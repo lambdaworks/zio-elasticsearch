@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_terms
 title: "Terms Aggregation"
+description: "How to group documents into one bucket per unique field value with the Elasticsearch Terms aggregation in ZIO Elasticsearch."
 ---
 
 This aggregation is a multi-bucket value source based aggregation where buckets are dynamically built - one per unique value.

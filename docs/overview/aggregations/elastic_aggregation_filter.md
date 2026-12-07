@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_filter
 title: "Filter Aggregation"
+description: "How to aggregate only the documents that match a query with the Elasticsearch Filter aggregation in ZIO Elasticsearch."
 ---
 
 The `Filter` aggregation is a single bucket aggregation that narrows down the entire set of documents to a specific set that matches a [query](https://lambdaworks.github.io/zio-elasticsearch/overview/elastic_query).

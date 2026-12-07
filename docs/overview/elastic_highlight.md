@@ -1,6 +1,7 @@
 ---
 id: overview_elastic_highlight
 title: "Highlights"
+description: "How to request highlighted snippets of query matches in Elasticsearch search results with the ZIO Elasticsearch highlights DSL."
 ---
 
 Highlights allow you to get highlighted snippets from one or more fields in your search results, so you can show users where the query matches are.

@@ -1,6 +1,7 @@
 ---
 id: elastic_query_interval
 title: "Interval Query"
+description: "How to search by the order and proximity of matching terms with the Elasticsearch Intervals query in ZIO Elasticsearch."
 ---
 
 The `Intervals` query allows advanced search based on the relative order and proximity of matching terms within a
