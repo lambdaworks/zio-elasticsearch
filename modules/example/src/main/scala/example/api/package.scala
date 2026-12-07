@@ -16,8 +16,17 @@
 
 package example
 
-import zio.http.Request
+import zio.http.{Request, Response, Status}
+import zio.json.EncoderOps
+import zio.schema.Schema
+import zio.schema.codec.JsonCodec.{Configuration => JsonCodecConfig, JsonDecoder}
+import zio.{IO, ZIO}
 
+/**
+ * The HTTP API. Handlers fail with the error [[zio.http.Response]] to return, so each of them reads as a single
+ * for-comprehension: [[RequestOps]] reads the request, and [[RepositoryIOOps]] turns failures of
+ * [[example.RepositoriesElasticsearch]] into responses.
+ */
 package object api {
 
   /**
@@ -25,28 +34,55 @@ package object api {
    */
   private[api] final val MaxResultWindow = 10000
 
+  private[api] def errorResponse(status: Status, reason: String): Response =
+    Response.json(ErrorResponse.fromReasons(reason).toJson).status(status)
+
+  private[api] def badRequest(reason: String): Response =
+    errorResponse(Status.BadRequest, reason)
+
   implicit final class RequestOps(private val req: Request) extends AnyVal {
 
     /**
-     * Reads the `offset` (default 0) and `limit` (default 10) query parameters, or describes why they are invalid.
+     * Decodes the JSON body, or fails with `400 Bad Request`.
      */
-    def page: Either[String, (Int, Int)] =
-      for {
-        offset <- intParam("offset", default = 0)
-        limit  <- intParam("limit", default = 10)
-        _      <- Either.cond(offset >= 0, (), "'offset' must not be negative.")
-        _      <- Either.cond(limit >= 0, (), "'limit' must not be negative.")
-        _      <- Either.cond(
-               offset.toLong + limit <= MaxResultWindow,
-               (),
-               s"'offset' + 'limit' must not be greater than $MaxResultWindow."
-             )
-      } yield (offset, limit)
+    def bodyAs[A](implicit schema: Schema[A]): IO[Response, A] =
+      req.body.asString
+        .orElseFail(badRequest("Could not read the request body."))
+        .flatMap(body =>
+          ZIO.fromEither(JsonDecoder.decode(schema, body, JsonCodecConfig.default)).mapError(e => badRequest(e.message))
+        )
+
+    /**
+     * Reads the `offset` (default 0) and `limit` (default 10) query parameters, or fails with `400 Bad Request`.
+     */
+    def page: IO[Response, Page] =
+      ZIO.fromEither {
+        for {
+          offset <- intParam("offset", default = 0)
+          limit  <- intParam("limit", default = 10)
+          _      <- Either.cond(offset >= 0, (), "'offset' must not be negative.")
+          _      <- Either.cond(limit >= 0, (), "'limit' must not be negative.")
+          _      <- Either.cond(
+                 offset.toLong + limit <= MaxResultWindow,
+                 (),
+                 s"'offset' + 'limit' must not be greater than $MaxResultWindow."
+               )
+        } yield Page(offset, limit)
+      }.mapError(badRequest)
 
     private def intParam(name: String, default: Int): Either[String, Int] =
       req.url.queryParams.map.get(name).flatMap(_.headOption) match {
         case None        => Right(default)
         case Some(value) => value.toIntOption.toRight(s"'$name' must be an integer, but was '$value'.")
       }
+  }
+
+  implicit final class RepositoryIOOps[A](private val io: IO[RepositoryError, A]) extends AnyVal {
+
+    /**
+     * Fails with the response for a [[RepositoryError]], see [[ErrorMapping]].
+     */
+    def orErrorResponse: IO[Response, A] =
+      io.catchAll(error => ErrorMapping.toResponse(error).flip)
   }
 }
