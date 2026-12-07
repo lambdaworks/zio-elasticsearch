@@ -1,6 +1,9 @@
 const lightCodeTheme = require('prism-react-renderer').themes.github;
 const darkCodeTheme = require('prism-react-renderer').themes.dracula;
 
+const description =
+  'ZIO Elasticsearch is a type-safe, ZIO-native Elasticsearch client for Scala 2.12, 2.13 and 3, with streaming, bulk requests, aggregations and kNN search.';
+
 const config = {
   title: 'ZIO Elasticsearch',
   tagline: 'Type-safe and streaming-friendly ZIO-native Elasticsearch client',
@@ -9,6 +12,9 @@ const config = {
   onBrokenLinks: 'throw',
   onBrokenMarkdownLinks: 'warn',
   favicon: 'img/favicon.png',
+  customFields: {
+    description
+  },
   organizationName: 'lambdaworks',
   projectName: 'zio-elasticsearch',
   i18n: {
@@ -48,6 +54,19 @@ const config = {
   ],
   themeConfig:
     ({
+      image: 'img/favicon.png',
+      metadata: [
+        {
+          name: 'description',
+          content: description
+        },
+        {
+          name: 'keywords',
+          content:
+            'scala, zio, elasticsearch, elasticsearch client, scala elasticsearch client, type-safe, functional programming, streaming'
+        },
+        {name: 'twitter:card', content: 'summary'}
+      ],
       navbar: {
         title: 'ZIO Elasticsearch',
         logo: {
@@ -65,6 +84,11 @@ const config = {
             position: 'right',
             label: 'About',
             to: 'about/',
+          },
+          {
+            href: 'https://javadoc.io/doc/io.lambdaworks/zio-elasticsearch_3',
+            label: 'API',
+            position: 'right'
           },
           {
             href: 'https://github.com/lambdaworks/zio-elasticsearch',

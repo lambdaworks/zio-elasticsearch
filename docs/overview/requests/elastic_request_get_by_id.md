@@ -1,6 +1,7 @@
 ---
 id: elastic_request_get_by_id
 title: "Get By ID Request"
+description: "How to retrieve a document from an Elasticsearch index by its ID and decode it with the GetById request in ZIO Elasticsearch."
 ---
 
 The `GetById` request retrieves the specified JSON document from an Elasticsearch index.

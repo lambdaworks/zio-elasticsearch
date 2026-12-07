@@ -1,6 +1,7 @@
 ---
 id: elastic_query_prefix
 title: "Prefix Query"
+description: "How to find documents whose field contains a term starting with a given prefix with the Elasticsearch Prefix query in ZIO Elasticsearch."
 ---
 
 The `Prefix` query returns documents that contain a specific prefix in a provided field.

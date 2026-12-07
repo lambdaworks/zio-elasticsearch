@@ -1,6 +1,7 @@
 ---
 id: elastic_request_search
 title: "Search Request"
+description: "How to search an Elasticsearch index and decode the hits, with sorting, pagination, highlights and aggregations, using the Search request in ZIO Elasticsearch."
 ---
 
 The `Search` request allows you to execute a search query (and aggregation) and get back search hits that match the query.

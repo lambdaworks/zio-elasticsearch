@@ -1,6 +1,7 @@
 ---
 id: elastic_query_match_phrase
 title: "Match Phrase Query"
+description: "How to match an exact phrase in analyzed text with the Elasticsearch Match Phrase query in ZIO Elasticsearch."
 ---
 
 The `MatchPhrase` query analyzes the text and creates a `phrase` query out of the analyzed text.

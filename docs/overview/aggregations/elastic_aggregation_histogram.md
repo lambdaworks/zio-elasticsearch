@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_histogram
 title: "Histogram Aggregation"
+description: "How to group documents into fixed-size numeric interval buckets with the Elasticsearch Histogram aggregation in ZIO Elasticsearch."
 ---
 
 The `Histogram` aggregation is a multi-bucket aggregation that groups documents into buckets by a numeric value, where each bucket covers one interval (e.g. `[0, 10)`, `[10, 20)`, ...).

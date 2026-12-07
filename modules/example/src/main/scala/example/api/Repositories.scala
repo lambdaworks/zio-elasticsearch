@@ -16,13 +16,14 @@
 
 package example.api
 
-import example.RepositoryError.{ElasticsearchError, InvalidRouting}
+import example.RepositoryError.{BulkItemsFailed, ElasticsearchError, InvalidRouting}
 import example.{GitHubRepo, RepositoriesElasticsearch, RepositoryError}
 import zio.elasticsearch._
 import zio.elasticsearch.query.ElasticQuery
 import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome}
 import zio.http.Status.{
   BadRequest => HttpBadRequest,
+  Conflict => HttpConflict,
   Created => HttpCreated,
   InternalServerError => HttpInternalServerError,
   NoContent => HttpNoContent,
@@ -32,7 +33,7 @@ import zio.http.{Method, _}
 import zio.json.EncoderOps
 import zio.schema.Schema
 import zio.schema.codec.JsonCodec.{Configuration => JsonCodecConfig, JsonDecoder}
-import zio.{Chunk, ZIO}
+import zio.{Cause, Chunk, UIO, ZIO}
 
 import CompoundOperator._
 import FilterOperator._
@@ -41,24 +42,39 @@ object Repositories {
 
   private final val BasePath = Root / "api" / "repositories"
 
-  private def handleRepositoryError(error: RepositoryError): Response =
+  private def badRequest(reason: String): Response =
+    Response.json(ErrorResponse.fromReasons(reason).toJson).status(HttpBadRequest)
+
+  private def internalServerError(reason: String): Response =
+    Response.json(ErrorResponse.fromReasons(reason).toJson).status(HttpInternalServerError)
+
+  private def handleRepositoryError(error: RepositoryError): UIO[Response] =
     error match {
       case InvalidRouting(message) =>
-        Response.json(ErrorResponse.fromReasons(s"Invalid routing value: $message").toJson).status(HttpBadRequest)
+        ZIO.succeed(badRequest(s"Invalid routing value: $message"))
+      case BulkItemsFailed(failures) =>
+        ZIO
+          .logError(error.getMessage)
+          .as(internalServerError(s"Failed to store the repositories with IDs: ${failures.map(_._1).mkString(", ")}."))
       case ElasticsearchError(cause) =>
-        Response
-          .json(ErrorResponse.fromReasons(s"Elasticsearch operation failed: ${cause.getMessage}").toJson)
-          .status(HttpInternalServerError)
+        ZIO
+          .logErrorCause("Elasticsearch operation failed.", Cause.fail(cause))
+          .as(internalServerError("Elasticsearch operation failed."))
     }
 
   final val routes: Routes[RepositoriesElasticsearch, Nothing] =
     Routes(
-      Method.GET / BasePath -> handler(
-        RepositoriesElasticsearch
-          .findAll()
-          .map(repositories => Response.json(repositories.toJson))
-          .catchAll(error => ZIO.succeed(handleRepositoryError(error)))
-      ),
+      Method.GET / BasePath -> handler { (req: Request) =>
+        req.page match {
+          case Left(reason) =>
+            ZIO.succeed(badRequest(reason))
+          case Right((offset, limit)) =>
+            RepositoriesElasticsearch
+              .findAll(offset, limit)
+              .map(repositories => Response.json(repositories.toJson))
+              .catchAll(handleRepositoryError)
+        }
+      },
       Method.GET / BasePath / string("organization") / string("id") -> handler {
         (organization: String, id: String, _: Request) =>
           RepositoriesElasticsearch
@@ -69,14 +85,14 @@ object Repositories {
               case None =>
                 Response.json(ErrorResponse.fromReasons(s"Repository $id does not exist.").toJson).status(HttpNotFound)
             }
-            .catchAll(error => ZIO.succeed(handleRepositoryError(error)))
+            .catchAll(handleRepositoryError)
       },
       Method.POST / BasePath -> handler { (req: Request) =>
         req.body.asString
           .map(JsonDecoder.decode[GitHubRepo](GitHubRepo.schema, _, JsonCodecConfig.default))
           .flatMap {
             case Left(e) =>
-              ZIO.succeed(Response.json(ErrorResponse.fromReasons(e.message).toJson).status(HttpBadRequest))
+              ZIO.succeed(badRequest(e.message))
             case Right(repo) =>
               RepositoriesElasticsearch
                 .create(repo)
@@ -84,9 +100,11 @@ object Repositories {
                   case CreationOutcome.Created =>
                     Response.json(repo.toJson).status(HttpCreated)
                   case CreationOutcome.AlreadyExists =>
-                    Response.json("A repository with a given ID already exists.").status(HttpBadRequest)
+                    Response
+                      .json(ErrorResponse.fromReasons(s"Repository ${repo.id} already exists.").toJson)
+                      .status(HttpConflict)
                 }
-                .catchAll(error => ZIO.succeed(handleRepositoryError(error)))
+                .catchAll(handleRepositoryError)
           }
       }.orDie,
       Method.POST / BasePath / string("organization") / "bulk-upsert" -> handler {
@@ -95,51 +113,64 @@ object Repositories {
             .map(JsonDecoder.decode[Chunk[GitHubRepo]](Schema.chunk(GitHubRepo.schema), _, JsonCodecConfig.default))
             .flatMap {
               case Left(jsonError) =>
-                ZIO.succeed(Response.json(ErrorResponse.fromReasons(jsonError.message).toJson).status(HttpBadRequest))
+                ZIO.succeed(badRequest(jsonError.message))
+              case Right(repositories) if repositories.exists(_.organization != organization) =>
+                val ids = repositories.filter(_.organization != organization).map(_.id).mkString(", ")
+                ZIO.succeed(
+                  badRequest(
+                    s"The organization provided in the path does not match the organization of the repositories with IDs: $ids."
+                  )
+                )
               case Right(repositories) =>
                 RepositoriesElasticsearch
                   .upsertBulk(organization, repositories)
-                  .map(_ => Response.status(HttpNoContent))
-                  .catchAll(error => ZIO.succeed(handleRepositoryError(error)))
+                  .as(Response.status(HttpNoContent))
+                  .catchAll(handleRepositoryError)
             }
       }.orDie,
       Method.POST / BasePath / "search" -> handler { (req: Request) =>
         req.body.asString
           .map(JsonDecoder.decode[Criteria](Criteria.schema, _, JsonCodecConfig.default))
-          .flatMap {
-            case Left(e) =>
-              ZIO.succeed(Response.json(ErrorResponse.fromReasons(e.message).toJson).status(HttpBadRequest))
-            case Right(queryBody) =>
-              RepositoriesElasticsearch
-                .search(createElasticQuery(queryBody), req.offset, req.limit)
-                .map(repositories => Response.json(repositories.toJson))
-                .catchAll(error => ZIO.succeed(handleRepositoryError(error)))
+          .flatMap { criteria =>
+            (criteria, req.page) match {
+              case (Left(e), _) =>
+                ZIO.succeed(badRequest(e.message))
+              case (_, Left(reason)) =>
+                ZIO.succeed(badRequest(reason))
+              case (Right(queryBody), Right((offset, limit))) =>
+                RepositoriesElasticsearch
+                  .search(createElasticQuery(queryBody), offset, limit)
+                  .map(repositories => Response.json(repositories.toJson))
+                  .catchAll(handleRepositoryError)
+            }
           }
       }.orDie,
-      Method.PUT / BasePath / string("id") -> handler { (id: String, req: Request) =>
-        (req.body.asString
-          .map(JsonDecoder.decode[GitHubRepo](GitHubRepo.schema, _, JsonCodecConfig.default))
-          .flatMap {
-            case Left(e) =>
-              ZIO.succeed(Response.json(ErrorResponse.fromReasons(e.message).toJson).status(HttpBadRequest))
-            case Right(repo) if repo.id != id =>
-              ZIO.succeed(
-                Response
-                  .json(
-                    ErrorResponse.fromReasons("The ID provided in the path does not match the ID from the body.").toJson
-                  )
-                  .status(HttpBadRequest)
-              )
-            case Right(repo) =>
-              (RepositoriesElasticsearch
-                .upsert(id, repo.copy(id = id)) *> RepositoriesElasticsearch.findById(repo.organization, id)).map {
-                case Some(updated) =>
-                  Response.json(updated.toJson)
-                case None =>
-                  Response.json(ErrorResponse.fromReasons("Operation failed.").toJson).status(HttpBadRequest)
-              }.catchAll(error => ZIO.succeed(handleRepositoryError(error)))
-          })
-          .orDie
+      Method.PUT / BasePath / string("organization") / string("id") -> handler {
+        (organization: String, id: String, req: Request) =>
+          req.body.asString
+            .map(JsonDecoder.decode[GitHubRepo](GitHubRepo.schema, _, JsonCodecConfig.default))
+            .flatMap {
+              case Left(e) =>
+                ZIO.succeed(badRequest(e.message))
+              case Right(repo) if repo.id != id =>
+                ZIO.succeed(badRequest("The ID provided in the path does not match the ID from the body."))
+              case Right(repo) if repo.organization != organization =>
+                ZIO.succeed(
+                  badRequest("The organization provided in the path does not match the organization from the body.")
+                )
+              case Right(repo) =>
+                (RepositoriesElasticsearch.upsert(id, repo) *> RepositoriesElasticsearch
+                  .findById(organization, id)).flatMap {
+                  case Some(updated) =>
+                    ZIO.succeed(Response.json(updated.toJson))
+                  case None =>
+                    ZIO
+                      .logError(s"Repository $id was not found after it was upserted.")
+                      .as(internalServerError("Operation failed."))
+                }
+                  .catchAll(handleRepositoryError)
+            }
+            .orDie
       },
       Method.DELETE / BasePath / string("organization") / string("id") -> handler {
         (organization: String, id: String, _: Request) =>
@@ -151,7 +182,7 @@ object Repositories {
               case DeletionOutcome.NotFound =>
                 Response.json(ErrorResponse.fromReasons(s"Repository $id does not exist.").toJson).status(HttpNotFound)
             }
-            .catchAll(error => ZIO.succeed(handleRepositoryError(error)))
+            .catchAll(handleRepositoryError)
       }
     )
 

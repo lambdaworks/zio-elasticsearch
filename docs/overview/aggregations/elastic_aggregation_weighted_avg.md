@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_weighted_avg
 title: "Weighted Avg Aggregation"
+description: "How to compute an average where each value has its own weight with the Elasticsearch Weighted Avg aggregation in ZIO Elasticsearch."
 ---
 
 The `Weighted Avg` aggregation is a single-value metrics aggregation that computes the average while taking into account the varying degrees of importance of numeric values. As a formula, a weighted average is the `∑(value * weight) / ∑(weight)`
