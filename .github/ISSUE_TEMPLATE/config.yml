@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Documentation
+    url: https://lambdaworks.github.io/zio-elasticsearch/
+    about: Usage guides and the reference for queries, aggregations and requests.
+  - name: Contributor guide
+    url: https://lambdaworks.github.io/zio-elasticsearch/about/about_contributing/
+    about: How to set up the project, run the checks and open a pull request.

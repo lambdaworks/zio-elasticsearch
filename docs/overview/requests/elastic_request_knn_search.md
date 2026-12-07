@@ -1,6 +1,7 @@
 ---
 id: elastic_request_knn_search
 title: "kNN Search Request"
+description: "How to run a k-nearest neighbor (kNN) vector search in Elasticsearch 8.4+ with the kNN Search request in ZIO Elasticsearch."
 ---
 
 The `kNN Search` request performs a k-nearest neighbor (kNN) search: given a query vector, it finds the `k` closest vectors and returns those documents as search hits.

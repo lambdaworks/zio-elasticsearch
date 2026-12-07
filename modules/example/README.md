@@ -105,6 +105,9 @@ Each endpoint shows a part of the library. All paths start with `/api/repositori
 
 `offset` + `limit` cannot be greater than 10,000, the default `index.max_result_window` of Elasticsearch.
 
+In the body of a repository, `description` can be left out, and is then stored as an empty string. Unlike in the
+responses of the GitHub API, it cannot be `null`: such a body is rejected with `400`.
+
 Errors are returned as JSON, e.g. `{"errors":{"body":["Repository 1 does not exist."]}}`. When a request to
 Elasticsearch fails, the details are logged, and the response only says what went wrong:
 

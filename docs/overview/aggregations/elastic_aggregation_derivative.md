@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_derivative
 title: "Derivative Aggregation"
+description: "How to compute the change of a metric between histogram buckets with the Elasticsearch Derivative pipeline aggregation in ZIO Elasticsearch."
 ---
 
 The `Derivative` aggregation is a parent pipeline aggregation which calculates the derivative of a metric in each bucket of its parent `histogram` or `dateHistogram` aggregation, i.e. the difference from the value in the previous bucket.

@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_extended_stats
 title: "Extended stats Aggregation"
+description: "How to compute count, sum, min, max, average, variance and standard deviation with the Elasticsearch Extended Stats aggregation in ZIO Elasticsearch."
 ---
 
 The `Extended stats` aggregation is a multi-value metrics aggregation that provides statistical information (count, sum, min, max, average, sum od squares, variance and std deviation of a field) over numeric values extracted from the aggregated documents.

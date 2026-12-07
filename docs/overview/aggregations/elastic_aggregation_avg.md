@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_avg
 title: "Avg Aggregation"
+description: "How to compute the average of a numeric field with the Elasticsearch Avg aggregation in ZIO Elasticsearch."
 ---
 
 The `Avg` aggregation is a single-value metrics aggregation that keeps track and returns the average value among the numeric values extracted from the aggregated documents.

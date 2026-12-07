@@ -1,6 +1,8 @@
 ---
 id: elastic_request
-title: "Overview"
+title: "Requests Overview"
+sidebar_label: "Overview"
+description: "How Elasticsearch requests are modeled as ElasticRequest values in ZIO Elasticsearch, and the DSL for creating them."
 ---
 
 We can represent an Elasticsearch request as a generic data type `ElasticRequest[A]`, where `A` represents the result of the executed request. 

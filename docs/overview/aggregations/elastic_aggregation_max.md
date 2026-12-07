@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_max
 title: "Max Aggregation"
+description: "How to find the maximum value of a numeric field with the Elasticsearch Max aggregation in ZIO Elasticsearch."
 ---
 
 The `Max` aggregation is a single-value metrics aggregation that keeps track and returns the maximum value among the numeric values extracted from the aggregated documents.

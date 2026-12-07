@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_sampler
 title: "Sampler Aggregation"
+description: "How to run sub-aggregations on a sample of the top-scoring documents with the Elasticsearch Sampler aggregation in ZIO Elasticsearch."
 ---
 The Sampler aggregation is a single-bucket aggregation that returns a sample of the documents that fall into the aggregation scope. This aggregation is
 particularly useful when you want to run sub-aggregations on a representative sample of documents rather than on the entire dataset.

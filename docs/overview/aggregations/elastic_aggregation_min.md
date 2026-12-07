@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_min
 title: "Min Aggregation"
+description: "How to find the minimum value of a numeric field with the Elasticsearch Min aggregation in ZIO Elasticsearch."
 ---
 
 The `Min` aggregation is a single-value metrics aggregation that keeps track and returns the minimum value among the numeric values extracted from the aggregated documents.

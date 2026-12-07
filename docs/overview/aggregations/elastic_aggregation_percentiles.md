@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_percentiles
 title: "Percentiles Aggregation"
+description: "How to compute percentiles of a numeric field, such as the median or p99, with the Elasticsearch Percentiles aggregation in ZIO Elasticsearch."
 ---
 
 The `Percentiles` aggregation is a multi-value metrics aggregation that calculates one or more percentiles over numeric values extracted from the aggregated documents.

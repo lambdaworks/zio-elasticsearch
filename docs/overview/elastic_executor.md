@@ -1,6 +1,7 @@
 ---
 id: overview_elastic_executor
 title: "Executing Requests"
+description: "How to execute Elasticsearch requests with ZIO Elasticsearch, configure the executor, and handle results and errors as ZIO effects."
 ---
 
 In order to get the functional effect of executing a specified Elasticsearch request, you should call the `execute` method defined in the `Elasticsearch`, which returns a `ZIO` that requires an `Elasticsearch`, fails with a `Throwable` and returns the relevant value `A` for that request.

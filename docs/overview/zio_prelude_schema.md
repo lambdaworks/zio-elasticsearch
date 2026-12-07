@@ -1,6 +1,7 @@
 ---
 id: overview_zio_prelude_schema
 title: "Use of ZIO Prelude and Schema"
+description: "How ZIO Elasticsearch uses ZIO Prelude newtypes for validated index names and ZIO Schema for type-safe field accessors and document decoding."
 ---
 
 [ZIO Prelude](https://zio.github.io/zio-prelude/docs/overview/overview_index) is a library focused on providing a core set of functional data types and abstractions that can help you solve a variety of day-to-day problems.

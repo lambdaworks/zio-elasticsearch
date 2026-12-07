@@ -1,6 +1,7 @@
 ---
 id: elastic_request_exists
 title: "Exists Request"
+description: "How to check whether a document with a given ID exists in an Elasticsearch index with the Exists request in ZIO Elasticsearch."
 ---
 
 This request is used for checking whether document exists.

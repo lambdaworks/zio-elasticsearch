@@ -1,6 +1,7 @@
 ---
 id: overview_installation
 title: "Installation"
+description: "How to add ZIO Elasticsearch to an sbt project, with the dependency for the latest stable release and for snapshot versions."
 ---
 
 To use the latest stable version of ZIO Elasticsearch, add the following line to your `build.sbt` file:

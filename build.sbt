@@ -86,8 +86,8 @@ lazy val benchmarks =
       libraryDependencies ++= List(
         "co.elastic.clients"            % "elasticsearch-java"                   % "9.5.7",
         "com.fasterxml.jackson.module" %% "jackson-module-scala"                 % "2.23.0",
-        "nl.gn0s1s"                    %% "elastic4s-client-esjava"              % "9.5.1",
-        "nl.gn0s1s"                    %% "elastic4s-json-jackson"               % "9.5.1",
+        "nl.gn0s1s"                    %% "elastic4s-client-esjava"              % "9.5.2",
+        "nl.gn0s1s"                    %% "elastic4s-json-jackson"               % "9.5.2",
         "org.elasticsearch.client"      % "elasticsearch-rest-high-level-client" % "7.17.29"
       )
     )
@@ -103,9 +103,9 @@ lazy val example =
       publish / skip     := true,
       libraryDependencies ++= List(
         "dev.zio" %% "zio"                 % "2.1.27",
-        "dev.zio" %% "zio-config"          % "4.1.2",
-        "dev.zio" %% "zio-config-magnolia" % "4.1.2",
-        "dev.zio" %% "zio-config-typesafe" % "4.1.2",
+        "dev.zio" %% "zio-config"          % "4.1.3",
+        "dev.zio" %% "zio-config-magnolia" % "4.1.3",
+        "dev.zio" %% "zio-config-typesafe" % "4.1.3",
         "dev.zio" %% "zio-http"            % "3.12.0",
         "dev.zio" %% "zio-json"            % "1.1.3",
         "dev.zio" %% "zio-schema"          % "1.9.2",
