@@ -19,7 +19,9 @@ package example.config
 /**
  * The configuration of the GitHub API client.
  *
+ * @param organization
+ *   the GitHub organization whose public repositories are indexed on startup
  * @param token
  *   an optional token sent with every request. Unauthenticated requests are limited to 60 per hour.
  */
-final case class GitHubConfig(token: Option[String])
+final case class GitHubConfig(organization: String, token: Option[String])

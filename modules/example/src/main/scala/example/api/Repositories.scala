@@ -16,201 +16,138 @@
 
 package example.api
 
-import example.RepositoryError.{BulkItemsFailed, ElasticsearchError, InvalidRouting}
-import example.{GitHubRepo, RepositoriesElasticsearch, RepositoryError}
-import zio.elasticsearch._
+import example.{GitHubRepo, RepositoriesElasticsearch}
+import zio.elasticsearch.ElasticQuery
 import zio.elasticsearch.query.ElasticQuery
 import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome}
-import zio.http.Status.{
-  BadRequest => HttpBadRequest,
-  Conflict => HttpConflict,
-  Created => HttpCreated,
-  InternalServerError => HttpInternalServerError,
-  NoContent => HttpNoContent,
-  NotFound => HttpNotFound
-}
-import zio.http.{Method, _}
+import zio.http._
 import zio.json.EncoderOps
 import zio.schema.Schema
-import zio.schema.codec.JsonCodec.{Configuration => JsonCodecConfig, JsonDecoder}
-import zio.{Cause, Chunk, UIO, ZIO}
+import zio.{Chunk, ZIO}
 
 import CompoundOperator._
 import FilterOperator._
+import StringFilterOperator._
 
 object Repositories {
 
   private final val BasePath = Root / "api" / "repositories"
 
-  private def badRequest(reason: String): Response =
-    Response.json(ErrorResponse.fromReasons(reason).toJson).status(HttpBadRequest)
-
-  private def internalServerError(reason: String): Response =
-    Response.json(ErrorResponse.fromReasons(reason).toJson).status(HttpInternalServerError)
-
-  private def handleRepositoryError(error: RepositoryError): UIO[Response] =
-    error match {
-      case InvalidRouting(message) =>
-        ZIO.succeed(badRequest(s"Invalid routing value: $message"))
-      case BulkItemsFailed(failures) =>
-        ZIO
-          .logError(error.getMessage)
-          .as(internalServerError(s"Failed to store the repositories with IDs: ${failures.map(_._1).mkString(", ")}."))
-      case ElasticsearchError(cause) =>
-        ZIO
-          .logErrorCause("Elasticsearch operation failed.", Cause.fail(cause))
-          .as(internalServerError("Elasticsearch operation failed."))
-    }
-
-  final val routes: Routes[RepositoriesElasticsearch, Nothing] =
+  def routes(repositories: RepositoriesElasticsearch): Routes[Any, Response] =
     Routes(
       Method.GET / BasePath -> handler { (req: Request) =>
-        req.page match {
-          case Left(reason) =>
-            ZIO.succeed(badRequest(reason))
-          case Right((offset, limit)) =>
-            RepositoriesElasticsearch
-              .findAll(offset, limit)
-              .map(repositories => Response.json(repositories.toJson))
-              .catchAll(handleRepositoryError)
-        }
+        for {
+          page  <- req.page
+          found <- repositories.findAll(page.offset, page.limit).orErrorResponse
+        } yield Response.json(found.toJson)
       },
       Method.GET / BasePath / string("organization") / string("id") -> handler {
         (organization: String, id: String, _: Request) =>
-          RepositoriesElasticsearch
+          repositories
             .findById(organization, id)
-            .map {
-              case Some(r) =>
-                Response.json(r.toJson)
-              case None =>
-                Response.json(ErrorResponse.fromReasons(s"Repository $id does not exist.").toJson).status(HttpNotFound)
-            }
-            .catchAll(handleRepositoryError)
+            .orErrorResponse
+            .someOrFail(notFound(id))
+            .map(repository => Response.json(repository.toJson))
       },
       Method.POST / BasePath -> handler { (req: Request) =>
-        req.body.asString
-          .map(JsonDecoder.decode[GitHubRepo](GitHubRepo.schema, _, JsonCodecConfig.default))
-          .flatMap {
-            case Left(e) =>
-              ZIO.succeed(badRequest(e.message))
-            case Right(repo) =>
-              RepositoriesElasticsearch
-                .create(repo)
-                .map {
-                  case CreationOutcome.Created =>
-                    Response.json(repo.toJson).status(HttpCreated)
-                  case CreationOutcome.AlreadyExists =>
-                    Response
-                      .json(ErrorResponse.fromReasons(s"Repository ${repo.id} already exists.").toJson)
-                      .status(HttpConflict)
-                }
-                .catchAll(handleRepositoryError)
-          }
-      }.orDie,
+        for {
+          repository <- req.bodyAs[GitHubRepo]
+          outcome    <- repositories.create(repository).orErrorResponse
+          response   <- outcome match {
+                        case CreationOutcome.Created =>
+                          ZIO.succeed(Response.json(repository.toJson).status(Status.Created))
+                        case CreationOutcome.AlreadyExists =>
+                          ZIO.fail(errorResponse(Status.Conflict, s"Repository ${repository.id} already exists."))
+                      }
+        } yield response
+      },
       Method.POST / BasePath / string("organization") / "bulk-upsert" -> handler {
         (organization: String, req: Request) =>
-          req.body.asString
-            .map(JsonDecoder.decode[Chunk[GitHubRepo]](Schema.chunk(GitHubRepo.schema), _, JsonCodecConfig.default))
-            .flatMap {
-              case Left(jsonError) =>
-                ZIO.succeed(badRequest(jsonError.message))
-              case Right(repositories) if repositories.exists(_.organization != organization) =>
-                val ids = repositories.filter(_.organization != organization).map(_.id).mkString(", ")
-                ZIO.succeed(
-                  badRequest(
-                    s"The organization provided in the path does not match the organization of the repositories with IDs: $ids."
-                  )
-                )
-              case Right(repositories) =>
-                RepositoriesElasticsearch
-                  .upsertBulk(organization, repositories)
-                  .as(Response.status(HttpNoContent))
-                  .catchAll(handleRepositoryError)
-            }
-      }.orDie,
+          for {
+            batch <- req.bodyAs(Schema.chunk(GitHubRepo.schema))
+            others = batch.filter(_.organization != organization).map(_.id)
+            _     <- ZIO.fail(organizationMismatch(others)).when(others.nonEmpty)
+            _     <- repositories.upsertAll(organization, batch).orErrorResponse
+          } yield Response.status(Status.NoContent)
+      },
       Method.POST / BasePath / "search" -> handler { (req: Request) =>
-        req.body.asString
-          .map(JsonDecoder.decode[Criteria](Criteria.schema, _, JsonCodecConfig.default))
-          .flatMap { criteria =>
-            (criteria, req.page) match {
-              case (Left(e), _) =>
-                ZIO.succeed(badRequest(e.message))
-              case (_, Left(reason)) =>
-                ZIO.succeed(badRequest(reason))
-              case (Right(queryBody), Right((offset, limit))) =>
-                RepositoriesElasticsearch
-                  .search(createElasticQuery(queryBody), offset, limit)
-                  .map(repositories => Response.json(repositories.toJson))
-                  .catchAll(handleRepositoryError)
-            }
-          }
-      }.orDie,
+        for {
+          criteria <- req.bodyAs[Criteria]
+          page     <- req.page
+          found    <- repositories.search(query(criteria), page.offset, page.limit).orErrorResponse
+        } yield Response.json(found.toJson)
+      },
       Method.PUT / BasePath / string("organization") / string("id") -> handler {
         (organization: String, id: String, req: Request) =>
-          req.body.asString
-            .map(JsonDecoder.decode[GitHubRepo](GitHubRepo.schema, _, JsonCodecConfig.default))
-            .flatMap {
-              case Left(e) =>
-                ZIO.succeed(badRequest(e.message))
-              case Right(repo) if repo.id != id =>
-                ZIO.succeed(badRequest("The ID provided in the path does not match the ID from the body."))
-              case Right(repo) if repo.organization != organization =>
-                ZIO.succeed(
-                  badRequest("The organization provided in the path does not match the organization from the body.")
-                )
-              case Right(repo) =>
-                (RepositoriesElasticsearch.upsert(id, repo) *> RepositoriesElasticsearch
-                  .findById(organization, id)).flatMap {
-                  case Some(updated) =>
-                    ZIO.succeed(Response.json(updated.toJson))
-                  case None =>
-                    ZIO
-                      .logError(s"Repository $id was not found after it was upserted.")
-                      .as(internalServerError("Operation failed."))
-                }
-                  .catchAll(handleRepositoryError)
-            }
-            .orDie
+          for {
+            repository <- req.bodyAs[GitHubRepo]
+            _          <- ZIO
+                   .fail(badRequest("The ID provided in the path does not match the ID from the body."))
+                   .when(repository.id != id)
+            _ <- ZIO
+                   .fail(badRequest("The organization provided in the path does not match the one from the body."))
+                   .when(repository.organization != organization)
+            _ <- repositories.upsert(repository).orErrorResponse
+          } yield Response.json(repository.toJson)
       },
       Method.DELETE / BasePath / string("organization") / string("id") -> handler {
         (organization: String, id: String, _: Request) =>
-          RepositoriesElasticsearch
-            .remove(organization, id)
-            .map {
-              case DeletionOutcome.Deleted =>
-                Response.status(HttpNoContent)
-              case DeletionOutcome.NotFound =>
-                Response.json(ErrorResponse.fromReasons(s"Repository $id does not exist.").toJson).status(HttpNotFound)
-            }
-            .catchAll(handleRepositoryError)
+          repositories.remove(organization, id).orErrorResponse.flatMap {
+            case DeletionOutcome.Deleted  => ZIO.succeed(Response.status(Status.NoContent))
+            case DeletionOutcome.NotFound => ZIO.fail(notFound(id))
+          }
       }
     )
 
-  private def createElasticQuery(query: Criteria): ElasticQuery[Any] =
-    query match {
+  private def notFound(id: String): Response =
+    errorResponse(Status.NotFound, s"Repository $id does not exist.")
+
+  private def organizationMismatch(ids: Chunk[String]): Response =
+    badRequest(
+      s"The organization provided in the path does not match the one of the repositories with IDs: ${ids.mkString(", ")}."
+    )
+
+  /**
+   * Builds the query for the criteria with the type-safe accessors of [[GitHubRepo]], so a query on a field of the
+   * wrong type, e.g. a range of dates on `stars`, does not compile.
+   */
+  private def query(criteria: Criteria): ElasticQuery[GitHubRepo] =
+    criteria match {
       case CompoundCriteria(operator, filters) =>
+        val queries = filters.map(query)
         operator match {
-          case And => ElasticQuery.must(filters.map(createElasticQuery): _*)
-          case Not => ElasticQuery.mustNot(filters.map(createElasticQuery): _*)
-          case Or  => ElasticQuery.should(filters.map(createElasticQuery): _*)
+          case And => ElasticQuery.must(queries: _*)
+          case Not => ElasticQuery.mustNot(queries: _*)
+          case Or  => ElasticQuery.should(queries: _*)
         }
-      case DateCriteria(field, operator, value) =>
+      case DateCriteria(LastCommitAt, operator, value) =>
         operator match {
-          case GreaterThan => ElasticQuery.range(field.toString).gt(value.toString)
-          case LessThan    => ElasticQuery.range(field.toString).lt(value.toString)
-          case EqualTo     => ElasticQuery.matches(field.toString, value.toString)
+          case GreaterThan => ElasticQuery.range(GitHubRepo.lastCommitAt).gt(value)
+          case LessThan    => ElasticQuery.range(GitHubRepo.lastCommitAt).lt(value)
+          case EqualTo     => ElasticQuery.term(GitHubRepo.lastCommitAt, value)
         }
-      case IntCriteria(field, operator, value) =>
-        operator match {
-          case GreaterThan => ElasticQuery.range(field.toString).gt(value)
-          case LessThan    => ElasticQuery.range(field.toString).lt(value)
-          case EqualTo     => ElasticQuery.matches(field.toString, value)
+      case IntCriteria(filter, operator, value) =>
+        val field = filter match {
+          case IntFilter.Stars => GitHubRepo.stars
+          case IntFilter.Forks => GitHubRepo.forks
         }
-      case StringCriteria(field, operator, value) =>
         operator match {
-          case StringFilterOperator.Contains   => ElasticQuery.contains(field.toString, value)
-          case StringFilterOperator.StartsWith => ElasticQuery.startsWith(field.toString, value)
-          case StringFilterOperator.Pattern    => ElasticQuery.wildcard(field.toString, value)
+          case GreaterThan => ElasticQuery.range(field).gt(value)
+          case LessThan    => ElasticQuery.range(field).lt(value)
+          case EqualTo     => ElasticQuery.term(field, value)
+        }
+      case StringCriteria(filter, operator, value) =>
+        val field = filter match {
+          case StringFilter.Id           => GitHubRepo.id
+          case StringFilter.Organization => GitHubRepo.organization
+          case StringFilter.Name         => GitHubRepo.name
+          case StringFilter.Url          => GitHubRepo.url
+          case StringFilter.Description  => GitHubRepo.description
+        }
+        operator match {
+          case Contains   => ElasticQuery.contains(field, value)
+          case StartsWith => ElasticQuery.startsWith(field, value)
+          case Pattern    => ElasticQuery.wildcard(field, value)
         }
     }
 }

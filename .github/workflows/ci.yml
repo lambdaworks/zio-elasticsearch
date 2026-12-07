@@ -72,9 +72,6 @@ jobs:
       - name: Compile benchmarks
         if: ${{ startsWith(matrix.scala, '2.13') && matrix.elasticsearch == '8.x' }}
         run: ./sbt ++${{ matrix.scala }}! benchmarks/Jmh/compile
-      - name: Compile example
-        if: ${{ startsWith(matrix.scala, '2.13') && matrix.elasticsearch == '8.x' }}
-        run: ./sbt ++${{ matrix.scala }}! example/compile
       - name: Run tests
         if: ${{ matrix.elasticsearch == '8.x' }}
         run: ./sbt ++${{ matrix.scala }}! library/test
@@ -82,6 +79,9 @@ jobs:
         run: docker compose -f docker/elasticsearch-${{ matrix.elasticsearch }}.yml up -d
       - name: Run integration tests
         run: ./sbt ++${{ matrix.scala }}! integration/test
+      - name: Run example tests
+        if: ${{ startsWith(matrix.scala, '2.13') }}
+        run: ./sbt ++${{ matrix.scala }}! example/test
 
   mima:
     runs-on: ubuntu-26.04

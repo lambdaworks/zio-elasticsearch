@@ -18,6 +18,7 @@ package example.config
 
 import zio._
 import zio.config.magnolia.deriveConfig
+import zio.elasticsearch.ElasticConfig
 
 final case class AppConfig(http: HttpConfig, elasticsearch: ElasticsearchConfig, github: GitHubConfig)
 
@@ -26,4 +27,14 @@ object AppConfig {
 
   lazy val live: Layer[Config.Error, ElasticsearchConfig & GitHubConfig & HttpConfig] =
     config.project(_.elasticsearch) ++ config.project(_.github) ++ config.project(_.http)
+
+  /**
+   * The configuration of the library, built from [[ElasticsearchConfig]].
+   */
+  lazy val elastic: ZLayer[ElasticsearchConfig, Config.Error, ElasticConfig] =
+    ZLayer(
+      ZIO.serviceWithZIO[ElasticsearchConfig](config =>
+        ZIO.fromEither(config.elasticConfig).mapError(Config.Error.InvalidData(Chunk("elasticsearch"), _))
+      )
+    )
 }

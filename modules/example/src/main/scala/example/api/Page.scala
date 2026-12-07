@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
-import zio.elasticsearch._
+package example.api
 
-package object example {
-  final val Index: IndexName     = IndexName("repositories")
-  final val organization: String = "zio"
-}
+/**
+ * The page of results to return.
+ */
+final case class Page(offset: Int, limit: Int)
