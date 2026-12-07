@@ -126,9 +126,9 @@ object UsersApp extends ZIOAppDefault {
              ElasticRequest
                .bulk(
                  index,
-                 ElasticRequest.create[User](DocumentId("1"), User(1, "John Doe", 34, Address("Main Street", 12))),
-                 ElasticRequest.create[User](DocumentId("2"), User(2, "Jane Doe", 31, Address("Main Street", 12))),
-                 ElasticRequest.create[User](DocumentId("3"), User(3, "Richard Roe", 17, Address("Elm Street", 7)))
+                 ElasticRequest.upsert[User](DocumentId("1"), User(1, "John Doe", 34, Address("Main Street", 12))),
+                 ElasticRequest.upsert[User](DocumentId("2"), User(2, "Jane Doe", 31, Address("Main Street", 12))),
+                 ElasticRequest.upsert[User](DocumentId("3"), User(3, "Richard Roe", 17, Address("Elm Street", 7)))
                )
                .refreshTrue
            )
@@ -148,7 +148,7 @@ object UsersApp extends ZIOAppDefault {
 }
 ```
 
-`refreshTrue` makes the new documents searchable right away, so the search finds them.
+`refreshTrue` makes the new documents searchable right away, so the search finds them. The example can be run again: `createIndex` returns `AlreadyExists` for an existing index, and `upsert` replaces the users.
 
 ### Type-safe queries
 
@@ -231,7 +231,7 @@ See [Aggregations](https://lambdaworks.github.io/zio-elasticsearch/overview/elas
 
 ### kNN search
 
-Find the documents whose `dense_vector` field is closest to a query vector (Elasticsearch 8.4+):
+Find the documents whose `dense_vector` field is closest to a query vector (Elasticsearch 8.4+). This assumes that the `users` index also maps an `embedding` field as a `dense_vector`, which `User` leaves out when it reads the hits:
 
 ```scala
 val similar: RIO[Elasticsearch, Chunk[User]] =
