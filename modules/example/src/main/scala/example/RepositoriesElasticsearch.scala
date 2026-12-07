@@ -24,7 +24,7 @@ import zio.elasticsearch.ElasticHighlight.highlight
 import zio.elasticsearch.ElasticQuery.matchAll
 import zio.elasticsearch.ElasticSort.sortBy
 import zio.elasticsearch._
-import zio.elasticsearch.aggregation.{CalendarInterval, RangeBound}
+import zio.elasticsearch.aggregation.{AggregationOrder, CalendarInterval, RangeBound}
 import zio.elasticsearch.executor.response.BulkResponse
 import zio.elasticsearch.query.FunctionScoreFunction.fieldValueFactor
 import zio.elasticsearch.query.sort.SortOrder.{Asc, Desc}
@@ -347,15 +347,17 @@ final case class RepositoriesElasticsearch(elasticsearch: Elasticsearch, index: 
 
   /**
    * Aggregates the repositories with one aggregate request: the star statistics of the organizations with the most
-   * stars (sorted with a `bucket_sort` pipeline aggregation), and the number of repositories per language, per year of
-   * their last commit and per range of stars.
+   * stars, and the number of repositories per language, per year of their last commit and per range of stars. The
+   * organizations are ordered by the sum of their stars in the `terms` aggregation itself, so that it returns the ten
+   * with the most stars (a `bucket_sort` sub-aggregation would only reorder the ten with the most repositories).
    */
   def statistics: IO[RepositoryError, Statistics] = {
     val aggregation =
       termsAggregation("organizations", GitHubRepo.organization)
+        .orderBy(AggregationOrder("stars.sum", Desc))
+        .size(10)
         .withSubAgg(statsAggregation("stars", GitHubRepo.stars))
         .withSubAgg(avgAggregation("forks", GitHubRepo.forks))
-        .withSubAgg(bucketSortAggregation("top").sort(sortBy("stars.sum").order(Desc)).size(10))
         .withAgg(termsAggregation("languages", GitHubRepo.language).size(20))
         .withAgg(
           dateHistogramAggregation("activity", GitHubRepo.lastCommitAt, CalendarInterval.Year)

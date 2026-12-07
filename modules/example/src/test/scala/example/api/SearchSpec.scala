@@ -170,6 +170,16 @@ object SearchSpec extends RoutesSpec {
             statistics.stars.map(_.count) == Chunk(0L, 9L, 6L, 0L)
           )
         },
+        test("GET /api/repositories/statistics orders the organizations by their stars") {
+          val starred = newRepository.copy(organization = "lambdaworks", stars = 5000)
+          for {
+            _          <- post("/api/repositories", starred.toJson)
+            statistics <- get("/api/repositories/statistics").flatMap(bodyAs[Statistics])
+          } yield assertTrue(
+            statistics.organizations.map(org => (org.organization, org.repositories)) ==
+              Chunk(("lambdaworks", 1L), ("zio", 15L))
+          )
+        },
         test("GET /api/repositories/count counts all repositories, or those of a language") {
           for {
             all  <- get("/api/repositories/count").flatMap(bodyString)

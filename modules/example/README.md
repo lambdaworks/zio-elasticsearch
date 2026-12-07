@@ -95,18 +95,21 @@ Each endpoint shows a part of the library. All paths start with `/api/repositori
 | Method | Path                    | Description                                                                                                                                   | Library                                                                            |
 |--------|-------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------|
 | `POST` | `/search`               | Repositories that match the criteria of the body, paged like `GET /`, with their total and their number per language.                       | queries with type-safe fields, `search` with a `terms` aggregation                 |
-| `GET`  | `/full-text?q=<text>`   | Repositories whose name or description match the text, with their `_id`, `_score` and highlighted description. More stars rank higher.       | `multiMatch`, `matchPhrase`, `fuzzy`, `functionScore`, `highlight`, hit metadata   |
+| `GET`  | `/full-text?q=<text>`   | Repositories whose name or description match the text, with their `_id`, `_score` and highlighted description. More stars rank higher. A typo is only corrected when the text is a single word, e.g. `jsno`.       | `multiMatch`, `matchPhrase`, `fuzzy`, `functionScore`, `highlight`, hit metadata   |
 | `GET`  | `/query-string?q=<text>`| Repositories that match a [simple query string](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-simple-query-string-query.html), e.g. `json \| yaml`. | `simpleQueryString`                                                       |
 | `GET`  | `/sorted`               | Repositories sorted by `by` (`stars`, `forks` or `lastCommitAt`), `size` at a time. Pass the `next` value of a page as `after` to get the next one. | `sort`, `searchAfter`                                                |
 | `GET`  | `/export`               | All repositories as newline-delimited JSON, read `pageSize` at a time with the scroll API (`mode=scroll`) or with `search_after` and a point in time (`mode=search-after`). | `streamAs` with `StreamConfig`                  |
 | `GET`  | `/count`                | The number of repositories, or of the repositories of a `language`.                                                                         | `count`                                                                            |
-| `GET`  | `/statistics`           | The star statistics of the organizations with the most stars, and the number of repositories per language, per year of their last commit and per range of stars. | `aggregate` with `terms`, `stats`, `avg`, `bucketSort`, `dateHistogram` and `range` aggregations, read with the typed accessors |
+| `GET`  | `/statistics`           | The star statistics of the organizations with the most stars, and the number of repositories per language, per year of their last commit and per range of stars. | `aggregate` with `terms` (ordered by a sub-aggregation), `stats`, `avg`, `dateHistogram` and `range` aggregations, read with the typed accessors |
 | `GET`  | `/overview`             | The most starred and the most recently pushed repositories (`size` of each).                                                                 | `multiSearch`                                                                      |
 
 `offset` + `limit` cannot be greater than 10,000, the default `index.max_result_window` of Elasticsearch.
 
-In the body of a repository, `description` can be left out, and is then stored as an empty string. Unlike in the
-responses of the GitHub API, it cannot be `null`: such a body is rejected with `400`.
+In the body of a repository, `description` and `language` can be left out, and are then stored as empty strings.
+Unlike in the responses of the GitHub API, they cannot be `null`: such a body is rejected with `400`.
+
+`GET /export` streams the response as the repositories are read. If reading fails after the first repositories were
+sent, the status cannot change anymore: the error is logged, and the response ends early with status `200`.
 
 Errors are returned as JSON, e.g. `{"errors":{"body":["Repository 1 does not exist."]}}`. When a request to
 Elasticsearch fails, the details are logged, and the response only says what went wrong:
