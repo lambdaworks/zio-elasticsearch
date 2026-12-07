@@ -1,6 +1,7 @@
 ---
 id: elastic_query_terms
 title: "Terms Query"
+description: "How to find documents that contain one or more exact terms in a field with the Elasticsearch Terms query in ZIO Elasticsearch."
 ---
 
 The `Terms` query returns documents that contain one or more exact terms in a provided field.

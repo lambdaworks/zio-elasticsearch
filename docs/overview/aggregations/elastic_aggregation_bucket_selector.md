@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_bucket_selector
 title: "Bucket Selector Aggregation"
+description: "How to keep only the buckets that satisfy a script condition with the Elasticsearch Bucket Selector pipeline aggregation in ZIO Elasticsearch."
 ---
 
 This aggregation is a parent pipeline aggregation which executes a script which determines whether the current bucket will be retained in the parent multi-bucket aggregation.

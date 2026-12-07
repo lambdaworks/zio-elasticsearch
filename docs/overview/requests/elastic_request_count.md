@@ -1,6 +1,7 @@
 ---
 id: elastic_request_count
 title: "Count Request"
+description: "How to count the documents that match a query with the Elasticsearch Count request in ZIO Elasticsearch."
 ---
 
 The `Count` request is used for getting the number of matches for a search query. If no query is specified, `matchAll` query will be used to count all the documents.

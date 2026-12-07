@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_sum
 title: "Sum Aggregation"
+description: "How to sum the values of a numeric field with the Elasticsearch Sum aggregation in ZIO Elasticsearch."
 ---
 
 The `Sum` aggregation is a single-value metrics aggregation that keeps track and returns the sum value among the numeric values extracted from the aggregated documents.

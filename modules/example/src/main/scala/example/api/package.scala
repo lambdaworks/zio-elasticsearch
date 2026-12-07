@@ -19,9 +19,34 @@ package example
 import zio.http.Request
 
 package object api {
-  implicit final class RequestOps(private val req: Request) extends AnyVal {
-    def limit: Int = req.url.queryParams.map.get("limit").flatMap(_.headOption).flatMap(_.toIntOption).getOrElse(10)
 
-    def offset: Int = req.url.queryParams.map.get("offset").flatMap(_.headOption).flatMap(_.toIntOption).getOrElse(0)
+  /**
+   * Elasticsearch's default `index.max_result_window`: `from + size` cannot be greater than it.
+   */
+  private[api] final val MaxResultWindow = 10000
+
+  implicit final class RequestOps(private val req: Request) extends AnyVal {
+
+    /**
+     * Reads the `offset` (default 0) and `limit` (default 10) query parameters, or describes why they are invalid.
+     */
+    def page: Either[String, (Int, Int)] =
+      for {
+        offset <- intParam("offset", default = 0)
+        limit  <- intParam("limit", default = 10)
+        _      <- Either.cond(offset >= 0, (), "'offset' must not be negative.")
+        _      <- Either.cond(limit >= 0, (), "'limit' must not be negative.")
+        _      <- Either.cond(
+               offset.toLong + limit <= MaxResultWindow,
+               (),
+               s"'offset' + 'limit' must not be greater than $MaxResultWindow."
+             )
+      } yield (offset, limit)
+
+    private def intParam(name: String, default: Int): Either[String, Int] =
+      req.url.queryParams.map.get(name).flatMap(_.headOption) match {
+        case None        => Right(default)
+        case Some(value) => value.toIntOption.toRight(s"'$name' must be an integer, but was '$value'.")
+      }
   }
 }

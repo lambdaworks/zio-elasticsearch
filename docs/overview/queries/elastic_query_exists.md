@@ -1,6 +1,7 @@
 ---
 id: elastic_query_exists
 title: "Exists Query"
+description: "How to find documents that have an indexed value for a field with the Elasticsearch Exists query in ZIO Elasticsearch."
 ---
 
 The `Exists` query is used for returning documents that contain an indexed value for a field.

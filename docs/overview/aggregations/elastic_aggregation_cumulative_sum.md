@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_cumulative_sum
 title: "Cumulative Sum Aggregation"
+description: "How to compute a running total across histogram buckets with the Elasticsearch Cumulative Sum pipeline aggregation in ZIO Elasticsearch."
 ---
 
 The `CumulativeSum` aggregation is a parent pipeline aggregation which calculates the cumulative sum of a metric in each bucket of its parent `histogram` or `dateHistogram` aggregation.
