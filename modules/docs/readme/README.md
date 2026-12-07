@@ -339,7 +339,7 @@ See [Highlights](https://lambdaworks.github.io/zio-elasticsearch/overview/overvi
 
 ## Resources
 
-- [Example app](modules/example): a ZIO HTTP service that stores and searches GitHub repositories with ZIO Elasticsearch (CRUD, bulk upserts, routing and paginated queries), with a Postman collection for its endpoints. Its README describes how to run it.
+- [Example app](modules/example): a ZIO HTTP service that stores the GitHub repositories of an organization in Elasticsearch, and has an endpoint for each part of the library it shows. Its README describes how to run it and what each endpoint does, and a Postman collection has a request for each of them.
 - [ZIO Elasticsearch on zio.dev](https://zio.dev/ecosystem/community/zio-elasticsearch/): the library's page in the ZIO community ecosystem.
 - [Implementation of an Elasticsearch client in the ZIO ecosystem](https://zbornik.ftn.uns.ac.rs/index.php/zbornik/article/view/4407) (in Serbian), Dimitrije Bulaja, Proceedings of the Faculty of Technical Sciences, Novi Sad, 2026: a paper on the design of ZIO Elasticsearch and its type-safe queries, aggregations and streaming.
 
