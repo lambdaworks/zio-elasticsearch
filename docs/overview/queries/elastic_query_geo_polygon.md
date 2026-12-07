@@ -6,6 +6,10 @@ description: "How to match geo points that fall within a polygon with the Elasti
 
 A query returning hits that only fall within a polygon of points.
 
+:::caution
+Elasticsearch deprecated the `geo_polygon` query in 7.12, and `geoPolygon` is deprecated as well. Use the [`geoShape`](https://lambdaworks.github.io/zio-elasticsearch/overview/queries/elastic_query_geo_shape) query with a `GeoShape.Polygon` instead.
+:::
+
 In order to use the `GeoPolygon` query import the following:
 ```scala
 import zio.elasticsearch.query.GeoPolygonQuery

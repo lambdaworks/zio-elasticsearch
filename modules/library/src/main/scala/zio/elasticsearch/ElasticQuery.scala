@@ -18,7 +18,7 @@ package zio.elasticsearch
 
 import zio.Chunk
 import zio.elasticsearch.ElasticPrimitive.ElasticPrimitive
-import zio.elasticsearch.data.GeoPoint
+import zio.elasticsearch.data.{GeoPoint, GeoShape, IndexedShape}
 import zio.elasticsearch.query._
 import zio.elasticsearch.script.Script
 import zio.schema.Schema
@@ -474,6 +474,10 @@ object ElasticQuery {
    * @return
    *   an instance of [[zio.elasticsearch.query.GeoPolygonQuery]] that represents `geo_polygon` query to be performed.
    */
+  @deprecated(
+    "Elasticsearch deprecated the `geo_polygon` query in 7.12. Use `geoShape` with `GeoShape.Polygon` instead.",
+    "0.7.0"
+  )
   final def geoPolygon[S](field: Field[S, _], coordinates: Chunk[String]): GeoPolygonQuery[S] =
     GeoPolygon(
       field = field.toString,
@@ -493,12 +497,100 @@ object ElasticQuery {
    * @return
    *   an instance of [[zio.elasticsearch.query.GeoPolygonQuery]] that represents `geo_polygon` query to be performed.
    */
+  @deprecated(
+    "Elasticsearch deprecated the `geo_polygon` query in 7.12. Use `geoShape` with `GeoShape.Polygon` instead.",
+    "0.7.0"
+  )
   final def geoPolygon(field: String, coordinates: Chunk[String]): GeoPolygonQuery[Any] =
     GeoPolygon(
       field = field,
       points = coordinates,
       queryName = None,
       validationMethod = None
+    )
+
+  /**
+   * Constructs a type-safe instance of [[zio.elasticsearch.query.GeoShapeQuery]] using the specified parameters.
+   *
+   * @param field
+   *   the type-safe field for which the query is specified
+   * @param shape
+   *   the shape to match documents against
+   * @tparam S
+   *   the type of document on which the query is defined
+   * @return
+   *   an instance of [[zio.elasticsearch.query.GeoShapeQuery]] that represents the `geo_shape` query to be performed.
+   */
+  final def geoShape[S](field: Field[S, _], shape: GeoShape): GeoShapeQuery[S] =
+    GeoShapeMatch(
+      field = field.toString,
+      shape = Right(shape),
+      relation = None,
+      boost = None,
+      ignoreUnmapped = None,
+      queryName = None
+    )
+
+  /**
+   * Constructs an instance of [[zio.elasticsearch.query.GeoShapeQuery]] using the specified parameters.
+   *
+   * @param field
+   *   the field for which the query is specified
+   * @param shape
+   *   the shape to match documents against
+   * @return
+   *   an instance of [[zio.elasticsearch.query.GeoShapeQuery]] that represents the `geo_shape` query to be performed.
+   */
+  final def geoShape(field: String, shape: GeoShape): GeoShapeQuery[Any] =
+    GeoShapeMatch(
+      field = field,
+      shape = Right(shape),
+      relation = None,
+      boost = None,
+      ignoreUnmapped = None,
+      queryName = None
+    )
+
+  /**
+   * Constructs a type-safe instance of [[zio.elasticsearch.query.GeoShapeQuery]] using the specified parameters.
+   *
+   * @param field
+   *   the type-safe field for which the query is specified
+   * @param indexedShape
+   *   the reference to a shape stored in another document
+   * @tparam S
+   *   the type of document on which the query is defined
+   * @return
+   *   an instance of [[zio.elasticsearch.query.GeoShapeQuery]] that represents the `geo_shape` query to be performed.
+   */
+  final def geoShape[S](field: Field[S, _], indexedShape: IndexedShape): GeoShapeQuery[S] =
+    GeoShapeMatch(
+      field = field.toString,
+      shape = Left(indexedShape),
+      relation = None,
+      boost = None,
+      ignoreUnmapped = None,
+      queryName = None
+    )
+
+  /**
+   * Constructs an instance of [[zio.elasticsearch.query.GeoShapeQuery]] using the specified parameters.
+   *
+   * @param field
+   *   the field for which the query is specified
+   * @param indexedShape
+   *   the reference to a shape stored in another document
+   * @return
+   *   an instance of [[zio.elasticsearch.query.GeoShapeQuery]] that represents the `geo_shape` query to be performed.
+   */
+  final def geoShape(field: String, indexedShape: IndexedShape): GeoShapeQuery[Any] =
+    GeoShapeMatch(
+      field = field,
+      shape = Left(indexedShape),
+      relation = None,
+      boost = None,
+      ignoreUnmapped = None,
+      queryName = None
     )
 
   /**

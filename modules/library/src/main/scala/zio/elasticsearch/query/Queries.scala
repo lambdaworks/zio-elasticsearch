@@ -19,7 +19,7 @@ package zio.elasticsearch.query
 import zio.Chunk
 import zio.elasticsearch.ElasticPrimitive._
 import zio.elasticsearch.Field
-import zio.elasticsearch.data.GeoPoint
+import zio.elasticsearch.data.{GeoPoint, GeoShape, IndexedShape}
 import zio.elasticsearch.query.options._
 import zio.elasticsearch.query.sort.options.HasFormat
 import zio.json.ast.Json
@@ -627,6 +627,71 @@ private[elasticsearch] final case class GeoPolygon[S](
           Some(withPath(fieldPath, field) -> Obj("points" -> Arr(points.map(Json.Str(_)): _*))),
           queryName.map("_name" -> _.toJson),
           validationMethod.map("validation_method" -> _.toString.toJson)
+        ).flatten: _*
+      )
+    )
+}
+
+sealed trait GeoShapeQuery[S]
+    extends ElasticQuery[S]
+    with HasBoost[GeoShapeQuery[S]]
+    with HasIgnoreUnmapped[GeoShapeQuery[S]]
+    with HasQueryName[GeoShapeQuery[S]] {
+
+  /**
+   * Sets the `relation` parameter for the [[zio.elasticsearch.query.GeoShapeQuery]]. Defines how the shape of a
+   * document has to relate to the query shape for the document to match.
+   *
+   * @param value
+   *   the spatial relation
+   *   - [[zio.elasticsearch.query.GeoShapeRelation.Intersects]]: the document shape intersects the query shape
+   *     (default)
+   *   - [[zio.elasticsearch.query.GeoShapeRelation.Disjoint]]: the document shape has nothing in common with the query
+   *     shape
+   *   - [[zio.elasticsearch.query.GeoShapeRelation.Within]]: the document shape is within the query shape
+   *   - [[zio.elasticsearch.query.GeoShapeRelation.Contains]]: the document shape contains the query shape
+   * @return
+   *   an instance of [[zio.elasticsearch.query.GeoShapeQuery]] enriched with the `relation` parameter.
+   */
+  def relation(value: GeoShapeRelation): GeoShapeQuery[S]
+}
+
+private[elasticsearch] final case class GeoShapeMatch[S](
+  field: String,
+  shape: Either[IndexedShape, GeoShape],
+  relation: Option[GeoShapeRelation],
+  boost: Option[Double],
+  ignoreUnmapped: Option[Boolean],
+  queryName: Option[String]
+) extends GeoShapeQuery[S] { self =>
+
+  def boost(value: Double): GeoShapeQuery[S] =
+    self.copy(boost = Some(value))
+
+  def ignoreUnmapped(value: Boolean): GeoShapeQuery[S] =
+    self.copy(ignoreUnmapped = Some(value))
+
+  def name(value: String): GeoShapeQuery[S] =
+    self.copy(queryName = Some(value))
+
+  def relation(value: GeoShapeRelation): GeoShapeQuery[S] =
+    self.copy(relation = Some(value))
+
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
+    Obj(
+      "geo_shape" -> Obj(
+        Chunk(
+          Some(
+            withPath(fieldPath, field) -> Obj(
+              Chunk(
+                Some(shape.fold(s => "indexed_shape" -> s.toJson, s => "shape" -> s.toJson)),
+                relation.map("relation" -> _.toString.toJson)
+              ).flatten: _*
+            )
+          ),
+          boost.map("boost" -> _.toJson),
+          ignoreUnmapped.map("ignore_unmapped" -> _.toJson),
+          queryName.map("_name" -> _.toJson)
         ).flatten: _*
       )
     )
