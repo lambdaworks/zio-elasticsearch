@@ -1,6 +1,7 @@
 ---
 id: overview_bulkable
 title: "Bulkable"
+description: "How to send multiple index, update and delete operations in one Elasticsearch Bulk API call with ZIO Elasticsearch."
 ---
 
 If you want to use Elasticsearch's Bulk API you can do so using the `bulk` method.

@@ -1,6 +1,8 @@
 ---
 id: elastic_query
-title: "Overview"
+title: "Queries Overview"
+sidebar_label: "Overview"
+description: "How to build type-safe Elasticsearch queries in Scala with the ZIO Elasticsearch query DSL, using plain field names or ZIO Schema accessors."
 ---
 
 In order to execute Elasticsearch query requests, both for searching and deleting by query, 

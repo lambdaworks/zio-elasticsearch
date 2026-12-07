@@ -1,6 +1,7 @@
 ---
 id: elastic_query_geo_distance
 title: "Geo-distance Query"
+description: "How to match geo points within a given distance of a location with the Elasticsearch Geo-distance query in ZIO Elasticsearch."
 ---
 
 The `GeoDistance` query matches [geo_point](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/geo-point.html) and [geo_shape](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/geo-shape.html) values within a given distance of a geopoint.

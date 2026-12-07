@@ -1,6 +1,7 @@
 ---
 id: elastic_query_function_score
 title: "Function Score Query"
+description: "How to modify the relevance score of matching documents with score functions using the Elasticsearch Function Score query in ZIO Elasticsearch."
 ---
 
 The `FunctionScore` allows you to modify the score of documents that are retrieved by a query.

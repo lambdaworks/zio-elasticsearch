@@ -1,6 +1,7 @@
 ---
 id: elastic_query_constant_score
 title: "Constant Score Query"
+description: "How to wrap a filter query and give every match the same relevance score with the Elasticsearch Constant Score query in ZIO Elasticsearch."
 ---
 
 The `ConstantScore` query wraps a filter query and returns every matching document with a relevance score equal to the boost parameter value.

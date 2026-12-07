@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_date_histogram
 title: "Date Histogram Aggregation"
+description: "How to group documents into date interval buckets, such as days or months, with the Elasticsearch Date Histogram aggregation in ZIO Elasticsearch."
 ---
 
 The `DateHistogram` aggregation is a multi-bucket aggregation that groups documents into buckets by date, where each bucket covers one interval (e.g. one month).

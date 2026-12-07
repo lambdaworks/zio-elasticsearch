@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_bucket_sort
 title: "Bucket Sort Aggregation"
+description: "How to sort and paginate the buckets of a parent aggregation with the Elasticsearch Bucket Sort pipeline aggregation in ZIO Elasticsearch."
 ---
 
 The `BucketSort` aggregation is a parent pipeline aggregation which sorts the buckets of its parent multi-bucket aggregation. Zero or more sort fields may be specified together with the corresponding sort order.

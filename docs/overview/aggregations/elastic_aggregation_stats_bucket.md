@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_stats_bucket
 title: "Stats Bucket Aggregation"
+description: "How to compute stats of a metric across the buckets of a sibling aggregation with the Elasticsearch Stats Bucket pipeline aggregation in ZIO Elasticsearch."
 ---
 
 The `StatsBucket` aggregation is a sibling pipeline aggregation which calculates stats (`count`, `min`, `max`, `avg` and `sum`) of a metric across the buckets of a sibling multi-bucket aggregation.

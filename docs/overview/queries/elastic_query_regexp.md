@@ -1,6 +1,7 @@
 ---
 id: elastic_query_regexp
 title: "Regexp Query"
+description: "How to find terms that match a regular expression with the Elasticsearch Regexp query in ZIO Elasticsearch."
 ---
 
 The `Regexp` query returns documents that contain terms matching a regular expression.

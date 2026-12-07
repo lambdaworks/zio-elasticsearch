@@ -16,9 +16,19 @@
 
 package example
 
+import zio.Chunk
+
 sealed abstract class RepositoryError(message: String, cause: Throwable = null) extends Exception(message, cause)
 
 object RepositoryError {
   final case class InvalidRouting(message: String)      extends RepositoryError(message)
   final case class ElasticsearchError(cause: Throwable) extends RepositoryError(cause.getMessage, cause)
+
+  /**
+   * Some items of a bulk request failed. `failures` holds the ID and the failure reason of each of them.
+   */
+  final case class BulkItemsFailed(failures: Chunk[(String, String)])
+      extends RepositoryError(
+        failures.map { case (id, reason) => s"$id: $reason" }.mkString("Bulk items failed: ", "; ", "")
+      )
 }

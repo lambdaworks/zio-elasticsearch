@@ -1,6 +1,7 @@
 ---
 id: elastic_request_update_by_query
 title: "Update By Query Request"
+description: "How to update all documents that match a query with a script using the Elasticsearch UpdateByQuery request in ZIO Elasticsearch."
 ---
 
 The `UpdateByQuery` request updates documents that match the specified query. If no query is specified, performs an update on every document in the specified Elasticsearch indices.

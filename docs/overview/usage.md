@@ -1,6 +1,7 @@
 ---
 id: overview_usage
 title: "Usage"
+description: "How to build the Elasticsearch layer from an ElasticExecutor and an sttp backend, and execute your first requests with ZIO Elasticsearch."
 ---
 
 In order to execute an Elasticsearch request we can rely on the `Elasticsearch` layer which offers an `execute` method accepting an `ElasticRequest`. In order to build the `Elasticsearch` layer we need to provide the following layers:

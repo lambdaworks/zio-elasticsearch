@@ -1,6 +1,7 @@
 ---
 id: elastic_request_delete_index
 title: "Delete Index Request"
+description: "How to delete an Elasticsearch index with the DeleteIndex request in ZIO Elasticsearch."
 ---
 
 This request deletes specified Elasticsearch index.

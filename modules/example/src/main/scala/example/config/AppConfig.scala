@@ -19,11 +19,11 @@ package example.config
 import zio._
 import zio.config.magnolia.deriveConfig
 
-final case class AppConfig(http: HttpConfig, elasticsearch: ElasticsearchConfig)
+final case class AppConfig(http: HttpConfig, elasticsearch: ElasticsearchConfig, github: GitHubConfig)
 
 object AppConfig {
   private[this] final val config = ZLayer(ZIO.config(deriveConfig[AppConfig]))
 
-  lazy val live: Layer[Config.Error, ElasticsearchConfig & HttpConfig] =
-    config.project(_.elasticsearch) ++ config.project(_.http)
+  lazy val live: Layer[Config.Error, ElasticsearchConfig & GitHubConfig & HttpConfig] =
+    config.project(_.elasticsearch) ++ config.project(_.github) ++ config.project(_.http)
 }

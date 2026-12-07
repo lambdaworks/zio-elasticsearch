@@ -1,6 +1,7 @@
 ---
 id: elastic_request_delete_by_id
 title: "Delete By ID Request"
+description: "How to delete a document from an Elasticsearch index by its ID with the DeleteById request in ZIO Elasticsearch."
 ---
 
 This query removes a JSON document from the specified index.

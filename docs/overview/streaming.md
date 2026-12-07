@@ -1,6 +1,7 @@
 ---
 id: overview_streaming
 title: "Streaming"
+description: "How to stream Elasticsearch search results as ZIO Streams with scroll or search_after pagination in ZIO Elasticsearch."
 ---
 
 ZIO Elasticsearch offers a few different API methods for creating ZIO streams out of search requests.

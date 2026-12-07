@@ -1,6 +1,7 @@
 ---
 id: elastic_request_bulk
 title: "Bulk Request"
+description: "How to perform many index, update and delete operations in one Elasticsearch Bulk API call with ZIO Elasticsearch."
 ---
 
 The `Bulk` request performs multiple indexing or delete operations in a single API call. This reduces overhead and can greatly increase indexing speed.
