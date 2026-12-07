@@ -36,7 +36,7 @@ import zio.elasticsearch.data.{GeoPoint, IndexedShape}
 import zio.elasticsearch.domain.{NumericDocument, PartialTestDocument, ShapeDocument, TestDocument, TestSubDocument}
 import zio.elasticsearch.query.DistanceUnit.Kilometers
 import zio.elasticsearch.query.FunctionScoreFunction.randomScoreFunction
-import zio.elasticsearch.query.GeoShapeRelation.{Disjoint, Within}
+import zio.elasticsearch.query.GeoShapeRelation.{Contains, Disjoint, Within}
 import zio.elasticsearch.query.MultiMatchType._
 import zio.elasticsearch.query.sort.SortMode.Max
 import zio.elasticsearch.query.sort.SortOrder._
@@ -4839,6 +4839,42 @@ object HttpExecutorSpec extends IntegrationSpec {
               assert(byCircle)(equalTo(Chunk(document))) &&
               assert(disjoint)(Assertion.isEmpty)
           }
+        } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(geoShapeIndex)).orDie),
+        test("geo-shape query with an inline shape on a geo_shape field") {
+          val indexDefinition =
+            """
+              |{
+              |  "mappings": {
+              |    "properties": {
+              |      "shape": {
+              |        "type": "geo_shape"
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val document = ShapeDocument("POLYGON ((10 10, 20 10, 20 20, 10 20, 10 10))")
+          val outer    = Envelope(GeoPoint(25.0, 5.0), GeoPoint(5.0, 25.0))
+          val inner    = Envelope(GeoPoint(16.0, 14.0), GeoPoint(14.0, 16.0))
+          val circle   = Circle(GeoPoint(15.0, 15.0), Distance(10, Kilometers))
+
+          def search(query: GeoShapeQuery[Any]) =
+            Elasticsearch.execute(ElasticRequest.search(geoShapeIndex, query)).documentAs[ShapeDocument]
+
+          for {
+            _                 <- Elasticsearch.execute(ElasticRequest.createIndex(geoShapeIndex, indexDefinition))
+            _                 <- Elasticsearch.execute(ElasticRequest.create[ShapeDocument](geoShapeIndex, document).refreshTrue)
+            withinOuter       <- search(geoShape("shape", outer).relation(Within))
+            containsInner     <- search(geoShape("shape", inner).relation(Contains))
+            containsOuter     <- search(geoShape("shape", outer).relation(Contains))
+            byCircle          <- search(geoShape("shape", circle))
+            disjointFromInner <- search(geoShape("shape", inner).relation(Disjoint))
+          } yield assert(withinOuter)(equalTo(Chunk(document))) &&
+            assert(containsInner)(equalTo(Chunk(document))) &&
+            assert(containsOuter)(Assertion.isEmpty) &&
+            assert(byCircle)(equalTo(Chunk(document))) &&
+            assert(disjointFromInner)(Assertion.isEmpty)
         } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(geoShapeIndex)).orDie),
         test("geo-shape query with an indexed shape") {
           checkOnce(genTestDocument) { document =>
