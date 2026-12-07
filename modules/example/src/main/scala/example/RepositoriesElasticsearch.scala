@@ -17,6 +17,7 @@
 package example
 
 import example.RepositoryError.{BulkItemsFailed, ElasticsearchError, InvalidRouting}
+import example.config.ElasticsearchConfig
 import zio._
 import zio.elasticsearch.ElasticQuery.matchAll
 import zio.elasticsearch._
@@ -24,7 +25,23 @@ import zio.elasticsearch.executor.response.BulkResponse
 import zio.elasticsearch.query.ElasticQuery
 import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome}
 
-final case class RepositoriesElasticsearch(elasticsearch: Elasticsearch) {
+import scala.io.Source
+import scala.util.Using
+
+/**
+ * Stores GitHub repositories in an Elasticsearch index, routed by their organization.
+ */
+final case class RepositoriesElasticsearch(elasticsearch: Elasticsearch, index: IndexName) {
+
+  /**
+   * Deletes the index if it exists, and creates it again with the mapping from `mapping.json`.
+   */
+  def recreateIndex: IO[RepositoryError, Unit] =
+    (for {
+      mapping <- ZIO.fromTry(Using(Source.fromURL(getClass.getResource("/mapping.json")))(_.mkString))
+      _       <- elasticsearch.execute(ElasticRequest.deleteIndex(index))
+      _       <- elasticsearch.execute(ElasticRequest.createIndex(index, mapping))
+    } yield ()).mapError(ElasticsearchError(_))
 
   def findAll(from: Int, size: Int): IO[RepositoryError, Chunk[GitHubRepo]] =
     search(matchAll, from, size)
@@ -33,7 +50,7 @@ final case class RepositoriesElasticsearch(elasticsearch: Elasticsearch) {
     for {
       routing <- routingOf(organization)
       res     <- elasticsearch
-               .execute(ElasticRequest.getById(Index, DocumentId(id)).routing(routing))
+               .execute(ElasticRequest.getById(index, DocumentId(id)).routing(routing))
                .documentAs[GitHubRepo]
                .mapError(ElasticsearchError(_))
     } yield res
@@ -43,41 +60,45 @@ final case class RepositoriesElasticsearch(elasticsearch: Elasticsearch) {
       routing <- routingOf(repository.organization)
       res     <- elasticsearch
                .execute(
-                 ElasticRequest.create(Index, DocumentId(repository.id), repository).routing(routing).refreshTrue
+                 ElasticRequest.create(index, DocumentId(repository.id), repository).routing(routing).refreshTrue
                )
                .mapError(ElasticsearchError(_))
     } yield res
 
+  /**
+   * Creates the repositories of an organization with one bulk request, which waits for a refresh so that they can be
+   * searched as soon as it completes. Fails with [[RepositoryError.BulkItemsFailed]] if any of them is not created.
+   */
   def createAll(organization: String, repositories: Chunk[GitHubRepo]): IO[RepositoryError, Unit] =
     for {
       routing  <- routingOf(organization)
+      requests  = repositories.map(repository => ElasticRequest.create(DocumentId(repository.id), repository))
       response <- elasticsearch
-                    .execute(
-                      ElasticRequest
-                        .bulk(repositories.map { repository =>
-                          ElasticRequest.create[GitHubRepo](Index, DocumentId(repository.id), repository)
-                        }: _*)
-                        .routing(routing)
-                        .refreshWaitFor
-                    )
+                    .execute(ElasticRequest.bulk(index, requests: _*).routing(routing).refreshWaitFor)
                     .mapError(ElasticsearchError(_))
       _ <- failOnItemErrors(response)
     } yield ()
 
-  def upsertBulk(organization: String, repositories: Chunk[GitHubRepo]): IO[RepositoryError, Unit] =
+  /**
+   * Creates or updates the repositories of an organization with one bulk request. Fails with
+   * [[RepositoryError.BulkItemsFailed]] if any of them is not stored.
+   */
+  def upsertAll(organization: String, repositories: Chunk[GitHubRepo]): IO[RepositoryError, Unit] =
     for {
-      routing     <- routingOf(organization)
-      bulkRequests = repositories.map(repo => ElasticRequest.upsert(DocumentId(repo.id), repo).routing(routing))
-      response    <- elasticsearch.execute(ElasticRequest.bulk(Index, bulkRequests: _*)).mapError(ElasticsearchError(_))
-      _           <- failOnItemErrors(response)
+      routing  <- routingOf(organization)
+      requests  = repositories.map(repository => ElasticRequest.upsert(DocumentId(repository.id), repository))
+      response <- elasticsearch
+                    .execute(ElasticRequest.bulk(index, requests: _*).routing(routing))
+                    .mapError(ElasticsearchError(_))
+      _ <- failOnItemErrors(response)
     } yield ()
 
-  def upsert(id: String, repository: GitHubRepo): IO[RepositoryError, Unit] =
+  def upsert(repository: GitHubRepo): IO[RepositoryError, Unit] =
     for {
       routing <- routingOf(repository.organization)
       _       <- elasticsearch
              .execute(
-               ElasticRequest.upsert(Index, DocumentId(id), repository).routing(routing).refresh(value = true)
+               ElasticRequest.upsert(index, DocumentId(repository.id), repository).routing(routing).refreshTrue
              )
              .mapError(ElasticsearchError(_))
     } yield ()
@@ -86,61 +107,38 @@ final case class RepositoriesElasticsearch(elasticsearch: Elasticsearch) {
     for {
       routing <- routingOf(organization)
       res     <- elasticsearch
-               .execute(ElasticRequest.deleteById(Index, DocumentId(id)).routing(routing).refreshFalse)
+               .execute(ElasticRequest.deleteById(index, DocumentId(id)).routing(routing).refreshFalse)
                .mapError(ElasticsearchError(_))
     } yield res
 
-  def search(query: ElasticQuery[_], from: Int, size: Int): IO[RepositoryError, Chunk[GitHubRepo]] =
+  def search(query: ElasticQuery[GitHubRepo], from: Int, size: Int): IO[RepositoryError, Chunk[GitHubRepo]] =
     elasticsearch
-      .execute(ElasticRequest.search(Index, query).from(from).size(size))
+      .execute(ElasticRequest.search(index, query).from(from).size(size))
       .documentAs[GitHubRepo]
       .mapError(ElasticsearchError(_))
 
   private def failOnItemErrors(response: BulkResponse): IO[RepositoryError, Unit] = {
-    val failures = response.items.collect { case item if item.error.isDefined => item.id -> item.error.get.reason }
+    val failures = response.items.flatMap(item => item.error.map(error => item.id -> error.reason))
     ZIO.fail(BulkItemsFailed(failures)).when(failures.nonEmpty).unit
   }
 
   private def routingOf(value: String): IO[RepositoryError, Routing.Type] =
-    Routing.make(value).toZIO.mapError(e => InvalidRouting(e))
+    Routing.make(value).toZIO.mapError(InvalidRouting(_))
 }
 
 object RepositoriesElasticsearch {
 
-  def findAll(from: Int, size: Int): ZIO[RepositoriesElasticsearch, RepositoryError, Chunk[GitHubRepo]] =
-    ZIO.serviceWithZIO[RepositoriesElasticsearch](_.findAll(from, size))
-
-  def findById(organization: String, id: String): ZIO[RepositoriesElasticsearch, RepositoryError, Option[GitHubRepo]] =
-    ZIO.serviceWithZIO[RepositoriesElasticsearch](_.findById(organization, id))
-
-  def create(repository: GitHubRepo): ZIO[RepositoriesElasticsearch, RepositoryError, CreationOutcome] =
-    ZIO.serviceWithZIO[RepositoriesElasticsearch](_.create(repository))
-
-  def createAll(
-    organization: String,
-    repositories: Chunk[GitHubRepo]
-  ): ZIO[RepositoriesElasticsearch, RepositoryError, Unit] =
-    ZIO.serviceWithZIO[RepositoriesElasticsearch](_.createAll(organization, repositories))
-
-  def upsertBulk(
-    organization: String,
-    repositories: Chunk[GitHubRepo]
-  ): ZIO[RepositoriesElasticsearch, RepositoryError, Unit] =
-    ZIO.serviceWithZIO[RepositoriesElasticsearch](_.upsertBulk(organization, repositories))
-
-  def upsert(id: String, repository: GitHubRepo): ZIO[RepositoriesElasticsearch, RepositoryError, Unit] =
-    ZIO.serviceWithZIO[RepositoriesElasticsearch](_.upsert(id, repository))
-
-  def remove(organization: String, id: String): ZIO[RepositoriesElasticsearch, RepositoryError, DeletionOutcome] =
-    ZIO.serviceWithZIO[RepositoriesElasticsearch](_.remove(organization, id))
-
-  def search(
-    query: ElasticQuery[_],
-    from: Int,
-    size: Int
-  ): ZIO[RepositoriesElasticsearch, RepositoryError, Chunk[GitHubRepo]] =
-    ZIO.serviceWithZIO[RepositoriesElasticsearch](_.search(query, from, size))
-
-  lazy val live: URLayer[Elasticsearch, RepositoriesElasticsearch] =
-    ZLayer.fromFunction(RepositoriesElasticsearch(_))
+  /**
+   * Stores the repositories in the index from [[ElasticsearchConfig]].
+   */
+  lazy val live: ZLayer[Elasticsearch & ElasticsearchConfig, Config.Error, RepositoriesElasticsearch] =
+    ZLayer {
+      for {
+        elasticsearch <- ZIO.service[Elasticsearch]
+        index         <-
+          ZIO.serviceWithZIO[ElasticsearchConfig](config =>
+            ZIO.fromEither(config.indexName).mapError(Config.Error.InvalidData(Chunk("elasticsearch", "index"), _))
+          )
+      } yield RepositoriesElasticsearch(elasticsearch, index)
+    }
 }
