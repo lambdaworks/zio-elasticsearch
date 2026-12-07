@@ -1,6 +1,7 @@
 ---
 id: overview_index
 title: "Summary"
+description: "ZIO Elasticsearch is a type-safe, ZIO-native Elasticsearch client for Scala 2.12, 2.13 and 3, supporting Elasticsearch 7, 8 and 9."
 ---
 
 # ZIO Elasticsearch

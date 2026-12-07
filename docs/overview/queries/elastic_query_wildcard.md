@@ -1,6 +1,7 @@
 ---
 id: elastic_query_wildcard
 title: "Wildcard Query"
+description: "How to find terms that match a wildcard pattern with the Elasticsearch Wildcard query in ZIO Elasticsearch."
 ---
 
 The `Wildcard` query returns documents that contain terms matching a wildcard pattern. You can combine wildcard operators with other characters to create a wildcard pattern.

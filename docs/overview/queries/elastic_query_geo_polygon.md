@@ -1,6 +1,7 @@
 ---
 id: elastic_query_geo_polygon
 title: "Geo-polygon Query"
+description: "How to match geo points that fall within a polygon with the Elasticsearch Geo-polygon query in ZIO Elasticsearch."
 ---
 
 A query returning hits that only fall within a polygon of points.

@@ -1,6 +1,7 @@
 ---
 id: elastic_query_match_phrase_prefix
 title: "Match Phrase Prefix Query"
+description: "How to match a phrase whose last word is a prefix, for search-as-you-type, with the Elasticsearch Match Phrase Prefix query in ZIO Elasticsearch."
 ---
 
 The `MatchPhrasePrefix` query returns documents that contain the words of a provided text, in the same order as provided. 

@@ -1,6 +1,7 @@
 ---
 id: elastic_request_update
 title: "Update Request"
+description: "How to update an Elasticsearch document with a script or a partial document, or upsert it, with the Update request in ZIO Elasticsearch."
 ---
 
 This request is used for updating a document either with script or with other document as parameter.

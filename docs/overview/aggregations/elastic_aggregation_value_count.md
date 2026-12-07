@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_value_count
 title: "Value count Aggregation"
+description: "How to count the values of a field across documents with the Elasticsearch Value Count aggregation in ZIO Elasticsearch."
 ---
 
 The `Value count` aggregation is a single-value metrics aggregation that calculates the number of values that an aggregation is based on.

@@ -1,6 +1,7 @@
 ---
 id: elastic_request_create
 title: "Create Request, CreateWithId Request and CreateOrUpdate Request"
+description: "How to index documents in Elasticsearch with the Create, CreateWithId and CreateOrUpdate requests in ZIO Elasticsearch."
 ---
 
 The `Create`, the `CreateWithId` and the `CreateOrUpdate` requests add a JSON document to the specified data stream and make it searchable.

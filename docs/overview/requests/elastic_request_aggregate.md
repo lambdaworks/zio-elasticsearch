@@ -1,6 +1,7 @@
 ---
 id: elastic_request_aggregate
 title: "Aggregation Request"
+description: "How to run aggregations without returning search hits using the Aggregate request in ZIO Elasticsearch."
 ---
 
 This request is used to create aggregations which summarizes your data as metrics, statistics, or other analytics.

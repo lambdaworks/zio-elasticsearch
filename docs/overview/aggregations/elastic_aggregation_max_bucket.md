@@ -1,6 +1,7 @@
 ---
 id: elastic_aggregation_max_bucket
 title: "Max Bucket Aggregation"
+description: "How to find the buckets with the highest metric value in a sibling aggregation with the Elasticsearch Max Bucket pipeline aggregation in ZIO Elasticsearch."
 ---
 
 The `MaxBucket` aggregation is a sibling pipeline aggregation which finds the buckets of a sibling multi-bucket aggregation with the maximum value of a metric.

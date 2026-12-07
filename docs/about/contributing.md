@@ -1,6 +1,7 @@
 ---
 id: about_contributing
 title: "Contributing"
+description: "How to contribute to ZIO Elasticsearch: the workflow, the checks to run, the binary compatibility policy and the code guidelines."
 ---
 
 We welcome contributions from anybody wishing to participate. All code or documentation that is provided must be licensed under [Apache 2.0](https://github.com/lambdaworks/zio-elasticsearch/blob/main/LICENSE).

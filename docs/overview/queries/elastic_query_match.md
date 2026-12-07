@@ -1,6 +1,7 @@
 ---
 id: elastic_query_match
 title: "Match Query"
+description: "How to run a full-text search on text, numbers, dates or booleans with the Elasticsearch Match query in ZIO Elasticsearch."
 ---
 
 The `Match` query is a type of query that searches for a provided text, number, date or boolean value.
