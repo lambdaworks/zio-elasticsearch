@@ -94,6 +94,18 @@ abstract class AggregationAccessors[R, E] private[elasticsearch] () {
     aggregationAs[DateHistogramAggregationResult](name)
 
   /**
+   * Retrieves the `date_range` aggregation with the given name.
+   *
+   * @param name
+   *   the name of the aggregation to retrieve
+   * @return
+   *   an effect that produces the aggregation as an instance of [[DateRangeAggregationResult]], or `None` if there is
+   *   no aggregation with the given name. It fails with a [[DecodingException]] if the aggregation is of another type.
+   */
+  final def asDateRangeAggregation(name: String): ZIO[R, E, Option[DateRangeAggregationResult]] =
+    aggregationAs[DateRangeAggregationResult](name)
+
+  /**
    * Retrieves the `extended_stats` aggregation with the given name.
    *
    * @param name

@@ -47,6 +47,7 @@ object AggregationResult {
       BucketMetricValueAggregationResult,
       CardinalityAggregationResult,
       DateHistogramAggregationResult,
+      DateRangeAggregationResult,
       DerivativeAggregationResult,
       ExtendedStatsAggregationResult,
       FilterAggregationResult,
@@ -277,6 +278,68 @@ object DateHistogramAggregationBucketResult {
       } yield DateHistogramAggregationBucketResult(
         key = key,
         keyAsString = keyAsString,
+        docCount = docCount,
+        subAggregations = subAggregations
+      )
+    )
+}
+
+final case class DateRangeAggregationResult private[elasticsearch] (
+  buckets: Chunk[DateRangeAggregationBucketResult],
+  meta: Map[String, Json] = Map.empty
+) extends MultiBucketAggregationResult[DateRangeAggregationBucketResult]
+
+object DateRangeAggregationResult extends AggregationResultDecoder[DateRangeAggregationResult]("date_range") {
+  private[elasticsearch] implicit val decoder: JsonDecoder[DateRangeAggregationResult] =
+    ResultFields.decoder(fields =>
+      for {
+        buckets <- fields.buckets[DateRangeAggregationBucketResult]
+        meta    <- fields.meta
+      } yield DateRangeAggregationResult(buckets = buckets, meta = meta)
+    )
+}
+
+/**
+ * A bucket of a [[DateRangeAggregationResult]].
+ *
+ * @param key
+ *   the key of the range, either the one that was set on it or the one Elasticsearch generated from its bounds
+ * @param from
+ *   the lower bound (inclusive) of the range, in milliseconds since the epoch, or `None` if the range has none
+ * @param fromAsString
+ *   the formatted lower bound of the range (e.g. `"2024-01-01T00:00:00.000Z"`)
+ * @param to
+ *   the upper bound (exclusive) of the range, in milliseconds since the epoch, or `None` if the range has none
+ * @param toAsString
+ *   the formatted upper bound of the range
+ */
+final case class DateRangeAggregationBucketResult private[elasticsearch] (
+  key: String,
+  from: Option[Double],
+  fromAsString: Option[String],
+  to: Option[Double],
+  toAsString: Option[String],
+  docCount: Long,
+  subAggregations: Map[String, AggregationResult]
+) extends AggregationBucketResult[String]
+
+object DateRangeAggregationBucketResult {
+  private[elasticsearch] implicit val decoder: JsonDecoder[DateRangeAggregationBucketResult] =
+    ResultFields.decoder(fields =>
+      for {
+        key             <- fields.required[String]("key")
+        from            <- fields.optional[Double]("from")
+        fromAsString    <- fields.optional[String]("from_as_string")
+        to              <- fields.optional[Double]("to")
+        toAsString      <- fields.optional[String]("to_as_string")
+        docCount        <- fields.docCount
+        subAggregations <- fields.subAggregations
+      } yield DateRangeAggregationBucketResult(
+        key = key,
+        from = from,
+        fromAsString = fromAsString,
+        to = to,
+        toAsString = toAsString,
         docCount = docCount,
         subAggregations = subAggregations
       )

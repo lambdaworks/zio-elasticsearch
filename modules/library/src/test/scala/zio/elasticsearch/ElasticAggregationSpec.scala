@@ -481,6 +481,87 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
             )
           )
         },
+        test("dateRange") {
+          val aggregation =
+            dateRangeAggregation(
+              name = "aggregation",
+              field = "dateField",
+              range = DateRangeBound().to("now-10d/d"),
+              ranges = DateRangeBound().from("now-10d/d")
+            )
+          val aggregationTs =
+            dateRangeAggregation(
+              name = "aggregation",
+              field = TestDocument.dateField,
+              range = DateRangeBound().from(LocalDate.of(2024, 1, 1)).to(LocalDate.of(2025, 1, 1))
+            )
+          val aggregationWithAllParams =
+            dateRangeAggregation(
+              name = "aggregation",
+              field = "dateField",
+              range = DateRangeBound().to("now-10d/d").key("old")
+            ).format("yyyy-MM-dd")
+              .keyed
+              .meta("unit", "day")
+              .missing(LocalDate.of(2000, 1, 1))
+              .timeZone(ZoneId.of("Europe/Belgrade"))
+              .withSubAgg(maxAggregation("subAggregation", "intField"))
+
+          assert(aggregation)(
+            equalTo(
+              DateRange(
+                name = "aggregation",
+                field = "dateField",
+                format = None,
+                isKeyed = false,
+                meta = Chunk.empty,
+                missing = None,
+                ranges = NonEmptyChunk(DateRangeBound().to("now-10d/d"), DateRangeBound().from("now-10d/d")),
+                subAggregations = Chunk.empty,
+                timeZone = None
+              )
+            )
+          ) &&
+          assert(aggregationTs)(
+            equalTo(
+              DateRange(
+                name = "aggregation",
+                field = "dateField",
+                format = None,
+                isKeyed = false,
+                meta = Chunk.empty,
+                missing = None,
+                ranges = NonEmptyChunk(DateRangeBound(Some(Str("2024-01-01")), None, Some(Str("2025-01-01")))),
+                subAggregations = Chunk.empty,
+                timeZone = None
+              )
+            )
+          ) &&
+          assert(aggregationWithAllParams)(
+            equalTo(
+              DateRange(
+                name = "aggregation",
+                field = "dateField",
+                format = Some("yyyy-MM-dd"),
+                isKeyed = true,
+                meta = Chunk("unit" -> Str("day")),
+                missing = Some(Str("2000-01-01")),
+                ranges = NonEmptyChunk(DateRangeBound(None, Some("old"), Some(Str("now-10d/d")))),
+                subAggregations = Chunk(
+                  Max(
+                    name = "subAggregation",
+                    field = "intField",
+                    format = None,
+                    meta = Chunk.empty,
+                    missing = None,
+                    script = None
+                  )
+                ),
+                timeZone = Some(ZoneId.of("Europe/Belgrade"))
+              )
+            )
+          )
+        },
         test("derivative") {
           val aggregation              = derivativeAggregation("aggregation", "sumAggregation")
           val aggregationWithAllParams =
@@ -2723,6 +2804,81 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
           ) &&
           assert(aggregationWithAllParams.toJson)(equalTo(expectedWithAllParams.toJson))
         },
+        test("dateRange") {
+          val aggregation =
+            dateRangeAggregation(
+              name = "aggregation",
+              field = "dateField",
+              range = DateRangeBound().to("now-10d/d"),
+              ranges = DateRangeBound().from(LocalDate.of(2024, 1, 1)).to(1735689600000L)
+            )
+          val aggregationWithAllParams =
+            dateRangeAggregation(
+              name = "aggregation",
+              field = "dateField",
+              range = DateRangeBound().to("2024-01-01").key("old"),
+              ranges = DateRangeBound().from("2024-01-01").key("new")
+            ).format("yyyy-MM-dd")
+              .keyed
+              .missing(LocalDate.of(2000, 1, 1))
+              .timeZone(ZoneOffset.ofHours(1))
+              .withSubAgg(maxAggregation("subAggregation", "intField"))
+
+          val expected =
+            """
+              |{
+              |  "aggregation": {
+              |    "date_range": {
+              |      "field": "dateField",
+              |      "ranges": [
+              |        {
+              |          "to": "now-10d/d"
+              |        },
+              |        {
+              |          "from": "2024-01-01",
+              |          "to": 1735689600000
+              |        }
+              |      ]
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithAllParams =
+            """
+              |{
+              |  "aggregation": {
+              |    "date_range": {
+              |      "field": "dateField",
+              |      "keyed": true,
+              |      "ranges": [
+              |        {
+              |          "key": "old",
+              |          "to": "2024-01-01"
+              |        },
+              |        {
+              |          "from": "2024-01-01",
+              |          "key": "new"
+              |        }
+              |      ],
+              |      "format": "yyyy-MM-dd",
+              |      "missing": "2000-01-01",
+              |      "time_zone": "+01:00"
+              |    },
+              |    "aggs": {
+              |      "subAggregation": {
+              |        "max": {
+              |          "field": "intField"
+              |        }
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(aggregation.toJson)(equalTo(expected.toJson)) &&
+          assert(aggregationWithAllParams.toJson)(equalTo(expectedWithAllParams.toJson))
+        },
         test("derivative") {
           val aggregation              = derivativeAggregation("aggregation", "sumAggregation")
           val aggregationWithAllParams =
@@ -4518,6 +4674,9 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
           assertZIO(typeCheck("""histogramAggregation("aggregation", TestDocument.intField, 10)"""))(isRight) &&
           assertZIO(
             typeCheck("""dateHistogramAggregation("aggregation", TestDocument.dateField, CalendarInterval.Day)""")
+          )(isRight) &&
+          assertZIO(
+            typeCheck("""dateRangeAggregation("aggregation", TestDocument.dateField, DateRangeBound().to("now"))""")
           )(isRight)
         },
         test("type-safe constructors reject unsupported field types") {
@@ -4529,6 +4688,9 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
           assertZIO(typeCheck("""histogramAggregation("aggregation", TestDocument.dateField, 10)"""))(isLeft) &&
           assertZIO(
             typeCheck("""dateHistogramAggregation("aggregation", TestDocument.stringField, CalendarInterval.Day)""")
+          )(isLeft) &&
+          assertZIO(
+            typeCheck("""dateRangeAggregation("aggregation", TestDocument.stringField, DateRangeBound().to("now"))""")
           )(isLeft)
         },
         test("date histogram intervals and bounds are typed") {
@@ -4537,6 +4699,9 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
           assertZIO(typeCheck("""DateHistogramBounds().min(java.time.Instant.EPOCH).max(1L)"""))(isRight) &&
           assertZIO(typeCheck("""DateHistogramBounds().min("2024-01-01").max("now-1M")"""))(isRight) &&
           assertZIO(typeCheck("""DateHistogramBounds().min(true)"""))(isLeft) &&
+          assertZIO(typeCheck("""DateRangeBound().from(java.time.Instant.EPOCH).to(1L)"""))(isRight) &&
+          assertZIO(typeCheck("""DateRangeBound().from("2024-01-01").to("now-1M")"""))(isRight) &&
+          assertZIO(typeCheck("""DateRangeBound().from(true)"""))(isLeft) &&
           assert(DateHistogramBounds().min("now-1M/M").max(LocalDate.of(2024, 1, 31)).toJson)(
             equalTo(Obj("min" -> Str("now-1M/M"), "max" -> Str("2024-01-31")))
           )
