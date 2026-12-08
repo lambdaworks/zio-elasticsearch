@@ -49,6 +49,8 @@ import zio.schema.codec.JsonCodec.{Configuration => JsonCodecConfig, JsonDecoder
  *   the primary term of the document, if Elasticsearch returned it, used for optimistic concurrency control
  * @param routing
  *   the custom routing value of the document, if it was indexed with one
+ * @param explanation
+ *   the explanation of how the score of the document was computed, if the search was executed with `explain`
  */
 final case class Item(
   raw: Json,
@@ -61,7 +63,8 @@ final case class Item(
   version: Option[Long] = None,
   seqNo: Option[Long] = None,
   primaryTerm: Option[Long] = None,
-  routing: Option[Routing] = None
+  routing: Option[Routing] = None,
+  explanation: Option[Json] = None
 ) {
 
   def documentAs[A](implicit schema: Schema[A]): Either[DecodeError, A] =
@@ -113,7 +116,8 @@ object Item {
       version = hit.version,
       seqNo = hit.seqNo,
       primaryTerm = hit.primaryTerm,
-      routing = toRouting(hit.routing)
+      routing = toRouting(hit.routing),
+      explanation = hit.explanation
     )
 
   private[elasticsearch] def toRouting(value: Option[String]): Option[Routing] =

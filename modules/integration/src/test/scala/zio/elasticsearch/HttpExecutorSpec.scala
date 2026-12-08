@@ -49,7 +49,7 @@ import zio.elasticsearch.query.{
   InnerHits,
   MinimumShouldMatch
 }
-import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome}
+import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome, SearchType}
 import zio.elasticsearch.result.{
   BucketMetricValueAggregationResult,
   DateHistogramAggregationBucketResult,
@@ -81,6 +81,7 @@ import zio.elasticsearch.result.{
   UpdateByQueryResult
 }
 import zio.elasticsearch.script.{Painless, Script}
+import zio.json.ast.Json
 import zio.json.ast.Json.{Arr, Obj, Str}
 import zio.schema.codec.JsonCodec
 import zio.stream.{Sink, ZSink}
@@ -3686,6 +3687,114 @@ object HttpExecutorSpec extends IntegrationSpec {
                 equalTo(Chunk((documentId, Option.empty[Long], Option.empty[Long], Option.empty[Long])))
               )
           }
+        }
+      ) @@ around(
+        Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+        Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+      ) @@ shrinks(0),
+      suite("search with execution parameters")(
+        test("return the score explanation of each hit when requested") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              withExplanation <-
+                Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchAll).explain(true)).flatMap(_.items)
+              withoutExplanation <-
+                Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchAll)).flatMap(_.items)
+            } yield assert(withExplanation.map(item => (item.id, item.explanation.isDefined)))(
+              equalTo(Chunk((documentId, true)))
+            ) && assert(withoutExplanation.map(item => (item.id, item.explanation)))(
+              equalTo(Chunk((documentId, Option.empty[Json])))
+            )
+          }
+        },
+        test("stop collecting documents on each shard after the given number when terminateAfter is set") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
+              for {
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
+                       ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
+                     )
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
+                         .refreshTrue
+                     )
+                result   <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchAll).terminateAfter(1))
+                items    <- result.items
+                response <- result.response
+              } yield assert(items)(hasSize(equalTo(1))) && assert(response.terminatedEarly)(isSome(isTrue))
+          }
+        },
+        test("return only the documents with at least the given score when minScore is set") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              below <-
+                Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchAll).minScore(0.5)).flatMap(_.items)
+              above <-
+                Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchAll).minScore(1.5)).flatMap(_.items)
+            } yield assert(below.map(_.id))(equalTo(Chunk(documentId))) && assert(above)(isEmpty)
+          }
+        },
+        test("accept preference, search type, partial results and timeout parameters") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            val request =
+              ElasticRequest
+                .search(firstSearchIndex, matchAll)
+                .allowPartialSearchResults(false)
+                .preference("_local")
+                .searchType(SearchType.DfsQueryThenFetch)
+                .timeout(Duration.ofSeconds(10))
+
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              search      <- Elasticsearch.execute(request).documentAs[TestDocument]
+              aggregate   <- Elasticsearch.execute(request.aggregate(maxAggregation("max", TestDocument.intField)))
+              aggregated  <- aggregate.documentAs[TestDocument]
+              multiSearch <- Elasticsearch.execute(ElasticRequest.multiSearch(request, request.explain(true)))
+              results     <- multiSearch.results
+              explained   <- results(1).items
+            } yield assert(search)(equalTo(Chunk(document))) &&
+              assert(aggregated)(equalTo(Chunk(document))) &&
+              assert(results)(hasSize(equalTo(2))) &&
+              assert(explained.map(item => (item.id, item.explanation.isDefined)))(equalTo(Chunk((documentId, true))))
+          }
+        },
+        test("stream with preference, search type, partial results and timeout parameters") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            val request =
+              ElasticRequest
+                .search(firstSearchIndex, matchAll)
+                .allowPartialSearchResults(false)
+                .preference("_local")
+                .searchType(SearchType.DfsQueryThenFetch)
+                .timeout(Duration.ofSeconds(10))
+
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              scroll      <- Elasticsearch.stream(request, StreamConfig.Scroll).map(_.id).runCollect
+              searchAfter <- Elasticsearch.stream(request, StreamConfig.SearchAfter).map(_.id).runCollect
+            } yield assert(scroll)(equalTo(Chunk(documentId))) && assert(searchAfter)(equalTo(Chunk(documentId)))
+          }
+        },
+        test("fail with an Elasticsearch error for an invalid preference") {
+          assertZIO(
+            Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchAll).preference("_invalid")).exit
+          )(fails(isSubtype[ElasticHttpException](hasField("status", _.status, equalTo(400)))))
         }
       ) @@ around(
         Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),

@@ -16,7 +16,6 @@
 
 package zio.elasticsearch
 
-import zio.Chunk
 import zio.elasticsearch.ElasticPrimitive.ElasticPrimitiveOps
 import zio.elasticsearch.IndexSelector.IndexNameSyntax
 import zio.elasticsearch.aggregation.ElasticAggregation
@@ -41,6 +40,7 @@ import zio.elasticsearch.script.Script
 import zio.json.ast.Json
 import zio.json.ast.Json.{Arr, Obj}
 import zio.schema.Schema
+import zio.{Chunk, Duration}
 
 sealed trait ElasticRequest[A, X <: IsExecutable]
 
@@ -51,7 +51,11 @@ sealed trait BulkableRequest[A, X <: IsExecutable] extends ElasticRequest[A, X] 
 sealed trait MultiSearchableRequest[A] extends ElasticRequest[A, Executable] {
   private[elasticsearch] def selectors: String
 
-  private[elasticsearch] def routing: Option[Routing]
+  /**
+   * The header line that precedes the body of this request in a
+   * [[zio.elasticsearch.ElasticRequest.MultiSearchRequest]].
+   */
+  private[elasticsearch] def multiSearchHeader: Json
 
   private[elasticsearch] def toJson: Json
 }
@@ -577,7 +581,7 @@ object ElasticRequest {
     selectors: String,
     aggregation: ElasticAggregation
   ) extends AggregateRequest {
-    private[elasticsearch] def routing: Option[Routing] = None
+    private[elasticsearch] def multiSearchHeader: Json = Obj("index" -> selectors.toJson)
 
     private[elasticsearch] def toJson: Json = Obj("size" -> 0.toJson, "aggs" -> aggregation.toJson)
   }
@@ -978,7 +982,7 @@ object ElasticRequest {
 
     private[elasticsearch] lazy val body: String =
       requests
-        .flatMap(r => Chunk(getMultiSearchHeader(selectors = r.selectors, routing = r.routing), r.toJson))
+        .flatMap(r => Chunk(r.multiSearchHeader, r.toJson))
         .mkString(start = "", sep = "\n", end = "\n")
   }
 
@@ -992,6 +996,7 @@ object ElasticRequest {
       with HasHighlights[SearchRequest]
       with HasRouting[SearchRequest]
       with HasSearchAfter[SearchRequest]
+      with HasSearchExecution[SearchRequest]
       with HasSize[SearchRequest]
       with HasSort[SearchRequest]
       with HasSourceFiltering[SearchRequest]
@@ -1030,6 +1035,7 @@ object ElasticRequest {
       with HasHighlights[SearchAndAggregateRequest]
       with HasRouting[SearchAndAggregateRequest]
       with HasSearchAfter[SearchAndAggregateRequest]
+      with HasSearchExecution[SearchAndAggregateRequest]
       with HasSize[SearchAndAggregateRequest]
       with HasSort[SearchAndAggregateRequest]
       with HasSourceFiltering[SearchAndAggregateRequest]
@@ -1056,14 +1062,36 @@ object ElasticRequest {
     excluded: Chunk[String] = Chunk.empty,
     included: Chunk[String] = Chunk.empty,
     sortBy: Chunk[Sort] = Chunk.empty,
+    allowPartialSearchResults: Option[Boolean] = None,
+    explain: Option[Boolean] = None,
     from: Option[Int] = None,
     highlights: Option[Highlights] = None,
+    minScore: Option[Double] = None,
+    preference: Option[String] = None,
     routing: Option[Routing] = None,
     searchAfter: Option[Json] = None,
+    searchType: Option[SearchType] = None,
     seqNoPrimaryTerm: Option[Boolean] = None,
     size: Option[Int] = None,
+    terminateAfter: Option[Int] = None,
+    timeout: Option[Duration] = None,
     version: Option[Boolean] = None
   ) {
+
+    /**
+     * The header of the request in a multi search, which contains the parameters that are sent in the URL of a single
+     * search.
+     */
+    private[elasticsearch] def multiSearchHeader: Json =
+      Obj(
+        Chunk(
+          Some("index" -> selectors.toJson),
+          allowPartialSearchResults.map(value => "allow_partial_search_results" -> value.toJson),
+          preference.map(value => "preference" -> value.toJson),
+          routing.map(value => "routing" -> Routing.unwrap(value).toJson),
+          searchType.map(value => "search_type" -> value.value.toJson)
+        ).flatten
+      )
 
     private[elasticsearch] def toJson: Json = {
       val sourceJson: Option[(String, Json)] =
@@ -1088,10 +1116,32 @@ object ElasticRequest {
           searchAfter.map(sa => "search_after" -> sa),
           seqNoPrimaryTerm.map(value => "seq_no_primary_term" -> value.toJson),
           version.map(value => "version" -> value.toJson),
+          explain.map(value => "explain" -> value.toJson),
+          minScore.map(value => "min_score" -> value.toJson),
+          terminateAfter.map(value => "terminate_after" -> value.toJson),
+          timeout.map(value => "timeout" -> SearchParams.timeValue(value).toJson),
           sourceJson
         ).flatten
       )
     }
+  }
+
+  private[elasticsearch] object SearchParams {
+
+    /**
+     * Formats the duration as an Elasticsearch time value, in the largest unit that represents it exactly. A duration
+     * of at least [[zio.Duration.Infinity]] is formatted as `-1`, which Elasticsearch reads as no timeout, and a
+     * negative duration as `0ms`.
+     */
+    private[elasticsearch] def timeValue(duration: Duration): String =
+      if (duration.compareTo(Duration.Infinity) >= 0) "-1"
+      else if (duration.isNegative) "0ms"
+      else {
+        val nanos = duration.toNanos
+        if (nanos % 1000000 == 0) s"${nanos / 1000000}ms"
+        else if (nanos % 1000 == 0) s"${nanos / 1000}micros"
+        else s"${nanos}nanos"
+      }
   }
 
   /**
@@ -1107,9 +1157,17 @@ object ElasticRequest {
 
     private[elasticsearch] def withParams(f: SearchParams => SearchParams): R
 
+    private[elasticsearch] final def multiSearchHeader: Json = params.multiSearchHeader
+
     private[elasticsearch] final def routing: Option[Routing] = params.routing
 
     private[elasticsearch] final def selectors: String = params.selectors
+
+    final def allowPartialSearchResults(value: Boolean): R =
+      withParams(_.copy(allowPartialSearchResults = Some(value)))
+
+    final def explain(value: Boolean): R =
+      withParams(_.copy(explain = Some(value)))
 
     final def from(value: Int): R =
       withParams(_.copy(from = Some(value)))
@@ -1117,17 +1175,32 @@ object ElasticRequest {
     final def highlights(value: Highlights): R =
       withParams(_.copy(highlights = Some(value)))
 
+    final def minScore(value: Double): R =
+      withParams(_.copy(minScore = Some(value)))
+
+    final def preference(value: String): R =
+      withParams(_.copy(preference = Some(value)))
+
     final def routing(value: Routing): R =
       withParams(_.copy(routing = Some(value)))
 
     final def searchAfter(value: Json): R =
       withParams(_.copy(searchAfter = Some(value)))
 
+    final def searchType(value: SearchType): R =
+      withParams(_.copy(searchType = Some(value)))
+
     final def seqNoPrimaryTerm(value: Boolean): R =
       withParams(_.copy(seqNoPrimaryTerm = Some(value)))
 
     final def size(value: Int): R =
       withParams(_.copy(size = Some(value)))
+
+    final def terminateAfter(value: Int): R =
+      withParams(_.copy(terminateAfter = Some(value)))
+
+    final def timeout(value: Duration): R =
+      withParams(_.copy(timeout = Some(value)))
 
     final def version(value: Boolean): R =
       withParams(_.copy(version = Some(value)))
@@ -1239,9 +1312,6 @@ object ElasticRequest {
         scriptJson merge Obj("query" -> q.toJson(fieldPath = None))
       )
   }
-
-  private def getMultiSearchHeader(selectors: String, routing: Option[Routing]): Json =
-    Obj("index" -> selectors.toJson) merge routing.fold(Obj())(r => Obj("routing" -> Routing.unwrap(r).toJson))
 
   private def getActionAndMeta(
     requestType: String,
