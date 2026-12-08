@@ -77,10 +77,10 @@ The following versions are supported:
 
 You can try ZIO Elasticsearch without setting up a project, using [Docker](https://www.docker.com) and [scala-cli](https://scala-cli.virtuslab.org).
 
-Start a local single-node Elasticsearch with security disabled (for local development only):
+Start a local single-node Elasticsearch with security disabled (for local development only). It also turns off the disk usage checks, so that new indices can still be used when Docker's disk is almost full:
 
 ```shell
-docker run --rm -p 9200:9200 -e discovery.type=single-node -e xpack.security.enabled=false -e ES_JAVA_OPTS="-Xms512m -Xmx512m" elasticsearch:9.5.7
+docker run --rm -p 9200:9200 -e discovery.type=single-node -e xpack.security.enabled=false -e cluster.routing.allocation.disk.threshold_enabled=false -e ES_JAVA_OPTS="-Xms512m -Xmx512m" elasticsearch:9.5.7
 ```
 
 Save this script as `Quickstart.scala`:
