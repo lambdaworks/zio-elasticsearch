@@ -24,7 +24,8 @@ private[elasticsearch] trait HasNumericOrDateMissing[A <: HasNumericOrDateMissin
   /**
    * Sets the `missing` parameter for the [[zio.elasticsearch.aggregation.ElasticAggregation]]. The `missing` parameter
    * provides a value to use when a document is missing the field that the aggregation is running on. The aggregation
-   * works on numeric and date fields, so the value has to be a number or a date.
+   * works on numeric and date fields, so the value has to be a number or a date. Dates are sent as strings, so when the
+   * aggregation has a custom `format`, they have to match it.
    *
    * @param value
    *   the value to use for missing documents

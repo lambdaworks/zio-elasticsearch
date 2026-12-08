@@ -35,7 +35,7 @@ val aggregation: DateRangeAggregation =
   )
 ```
 
-The bounds of a range can be dates (`LocalDate`, `LocalDateTime`, `Instant`, `OffsetDateTime` or `ZonedDateTime`), numbers of milliseconds since the epoch, or date strings and date math expressions:
+The bounds of a range can be dates (`LocalDate`, `LocalDateTime`, `Instant`, `OffsetDateTime` or `ZonedDateTime`), `Long` numbers of milliseconds since the epoch, or date strings and date math expressions:
 ```scala
 import java.time.LocalDate
 
@@ -55,7 +55,7 @@ val aggregationWithFormat: DateRangeAggregation =
     .format("yyyy-MM-dd")
 ```
 
-If you want to convert dates and date math expressions of the ranges from another time zone, you can use the `timeZone` method:
+If you want to convert dates and date math expressions of the ranges from another time zone, you can use the `timeZone` method. It also changes how `fromAsString`, `toAsString` and the generated bucket keys are formatted, while `from` and `to` stay in UTC milliseconds since the epoch:
 ```scala
 import java.time.ZoneId
 
@@ -64,7 +64,7 @@ val aggregationWithTimeZone: DateRangeAggregation =
     .timeZone(ZoneId.of("Europe/Belgrade"))
 ```
 
-If you want to set a value for documents that are missing the field, you can use the `missing` method:
+If you want to set a value for documents that are missing the field, you can use the `missing` method. Like the bounds of the ranges, a date is sent as a string, so it has to match the `format` of the aggregation, if one is set:
 ```scala
 val aggregationWithMissing: DateRangeAggregation =
   dateRangeAggregation(name = "dateRangeAggregation", field = Document.dateField, range = DateRangeBound().to("now/d"))
@@ -103,7 +103,7 @@ val aggregationWithMeta: DateRangeAggregation =
     .meta("color", "blue")
 ```
 
-Each bucket of the result contains its `key`, `docCount`, the `from` and `to` bounds in milliseconds since the epoch, and the formatted `fromAsString` and `toAsString` bounds:
+Each bucket of the result contains its `key`, `docCount`, the `from` and `to` bounds as `Long` milliseconds since the epoch, and the formatted `fromAsString` and `toAsString` bounds:
 ```scala
 val buckets = Elasticsearch
   .execute(ElasticRequest.aggregate(selectors = IndexName("index"), aggregation = aggregation))

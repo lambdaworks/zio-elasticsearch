@@ -646,7 +646,8 @@ sealed trait DateRangeAggregation
   /**
    * Sets the `time_zone` parameter for the [[zio.elasticsearch.aggregation.DateRangeAggregation]]. Dates are stored in
    * UTC, and the time zone is used to convert dates and date math expressions (e.g. `now/d`) of the ranges that have no
-   * time zone of their own.
+   * time zone of their own. It also changes how `from_as_string`, `to_as_string` and the generated bucket keys are
+   * formatted, while `from` and `to` of the result stay in UTC milliseconds since the epoch.
    *
    * @param value
    *   the time zone, either a region (e.g. `ZoneId.of("Europe/Belgrade")`) or an offset (e.g. `ZoneOffset.ofHours(1)`)
@@ -710,16 +711,16 @@ final case class DateRangeBound private[elasticsearch] (
 ) { self =>
 
   /**
-   * Sets the lower bound (inclusive) of the range to the given date or number of milliseconds since the epoch.
+   * Sets the lower bound (inclusive) of the range to the given date or `Long` number of milliseconds since the epoch.
    *
    * @param value
    *   the lower bound
    * @tparam A
-   *   the type of the bound, a numeric or a date type
+   *   the type of the bound, a date type or `Long`
    * @return
    *   an instance of [[zio.elasticsearch.aggregation.DateRangeBound]] with the given lower bound.
    */
-  def from[A: ElasticPrimitive: NumericOrDate](value: A): DateRangeBound =
+  def from[A: ElasticPrimitive: DateOrEpochMillis](value: A): DateRangeBound =
     self.copy(from = Some(value.toJson))
 
   /**
@@ -746,16 +747,16 @@ final case class DateRangeBound private[elasticsearch] (
     self.copy(key = Some(value))
 
   /**
-   * Sets the upper bound (exclusive) of the range to the given date or number of milliseconds since the epoch.
+   * Sets the upper bound (exclusive) of the range to the given date or `Long` number of milliseconds since the epoch.
    *
    * @param value
    *   the upper bound
    * @tparam A
-   *   the type of the bound, a numeric or a date type
+   *   the type of the bound, a date type or `Long`
    * @return
    *   an instance of [[zio.elasticsearch.aggregation.DateRangeBound]] with the given upper bound.
    */
-  def to[A: ElasticPrimitive: NumericOrDate](value: A): DateRangeBound =
+  def to[A: ElasticPrimitive: DateOrEpochMillis](value: A): DateRangeBound =
     self.copy(to = Some(value.toJson))
 
   /**

@@ -747,14 +747,14 @@ object AggregationResponseSpec extends ZIOSpecDefault {
                     key = firstKey,
                     from = None,
                     fromAsString = None,
-                    to = Some(1.7040672e12),
+                    to = Some(1704067200000L),
                     toAsString = Some("2024-01-01"),
                     docCount = 2,
                     subAggregations = Map.empty
                   ),
                   DateRangeAggregationBucketResult(
                     key = secondKey,
-                    from = Some(1.7040672e12),
+                    from = Some(1704067200000L),
                     fromAsString = Some("2024-01-01"),
                     to = None,
                     toAsString = None,

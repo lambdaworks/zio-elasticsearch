@@ -315,9 +315,9 @@ object DateRangeAggregationResult extends AggregationResultDecoder[DateRangeAggr
  */
 final case class DateRangeAggregationBucketResult private[elasticsearch] (
   key: String,
-  from: Option[Double],
+  from: Option[Long],
   fromAsString: Option[String],
-  to: Option[Double],
+  to: Option[Long],
   toAsString: Option[String],
   docCount: Long,
   subAggregations: Map[String, AggregationResult]
@@ -328,17 +328,17 @@ object DateRangeAggregationBucketResult {
     ResultFields.decoder(fields =>
       for {
         key             <- fields.required[String]("key")
-        from            <- fields.optional[Double]("from")
+        from            <- fields.optional[BigDecimal]("from")
         fromAsString    <- fields.optional[String]("from_as_string")
-        to              <- fields.optional[Double]("to")
+        to              <- fields.optional[BigDecimal]("to")
         toAsString      <- fields.optional[String]("to_as_string")
         docCount        <- fields.docCount
         subAggregations <- fields.subAggregations
       } yield DateRangeAggregationBucketResult(
         key = key,
-        from = from,
+        from = from.map(_.toLong),
         fromAsString = fromAsString,
-        to = to,
+        to = to.map(_.toLong),
         toAsString = toAsString,
         docCount = docCount,
         subAggregations = subAggregations
