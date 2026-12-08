@@ -20,13 +20,13 @@ import zio.elasticsearch.ElasticAggregation.termsAggregation
 import zio.elasticsearch.ElasticQuery.{kNN, matchAll, term}
 import zio.elasticsearch.domain.TestDocument
 import zio.elasticsearch.executor.response.{
+  BulkOperation,
   BulkResponse,
-  CreateBulkResponse,
+  BulkResponseItem,
   Error,
   Hits,
   SearchWithAggregationsResponse,
-  Shards,
-  UpdateBulkResponse
+  Shards
 }
 import zio.elasticsearch.request.CreationOutcome.{AlreadyExists, Created}
 import zio.elasticsearch.request.DeletionOutcome.Deleted
@@ -89,10 +89,11 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
             took = 3,
             errors = false,
             items = Chunk(
-              CreateBulkResponse(
+              BulkResponseItem(
+                operation = BulkOperation.Create,
                 index = "repositories",
                 id = "123",
-                version = Some(1),
+                version = Some(1L),
                 result = Some("created"),
                 shards = Some(Shards(total = 1, successful = 1, failed = 0)),
                 status = Some(201),
@@ -112,7 +113,8 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
             took = 3,
             errors = true,
             items = Chunk(
-              UpdateBulkResponse(
+              BulkResponseItem(
+                operation = BulkOperation.Update,
                 index = "repositories",
                 id = "123",
                 version = None,
