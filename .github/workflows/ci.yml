@@ -31,7 +31,7 @@ jobs:
       - name: Check README is up to date
         run: |
           ./sbt docs/generateReadme
-          git diff --exit-code -I '^libraryDependencies \+= "io\.lambdaworks"' README.md
+          git diff --exit-code -I '^libraryDependencies \+= "io\.lambdaworks"' -I '^//> using dep io\.lambdaworks' README.md
 
   test:
     runs-on: ubuntu-26.04

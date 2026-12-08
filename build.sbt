@@ -129,6 +129,7 @@ lazy val docs =
       publish / skip := true,
       moduleName     := "docs",
       mdocOut        := baseDirectory.value / "target" / "mdoc",
+      mdocVariables  := Map("VERSION" -> "[^+]*".r.findFirstIn(version.value).getOrElse("x.y.z")),
       scalacOptions -= "-Yno-imports",
       scalacOptions -= "-Xfatal-warnings",
       ScalaUnidoc / unidoc / unidocProjectFilter := inProjects(library),
