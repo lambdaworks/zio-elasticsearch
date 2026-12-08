@@ -22,6 +22,8 @@ final case class RepoResponse(
   id: Int,
   name: String,
   description: Option[String],
+  language: Option[String],
+  archived: Boolean,
   @jsonField("html_url")
   htmlUrl: String,
   @jsonField("pushed_at")

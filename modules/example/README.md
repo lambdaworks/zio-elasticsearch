@@ -48,10 +48,12 @@ match the local Docker setup above.
 - [`GitHubRepo`](src/main/scala/example/GitHubRepo.scala): the stored document. Its type-safe field accessors
   (`GitHubRepo.stars`, `GitHubRepo.lastCommitAt`, ...) are derived with `makeAccessors`, and used to build queries.
 - [`RepositoriesElasticsearch`](src/main/scala/example/RepositoriesElasticsearch.scala): the requests sent to
-  Elasticsearch through the `Elasticsearch` service.
-- [`api/Repositories`](src/main/scala/example/api/Repositories.scala): the routes. Each handler is a single
-  for-comprehension that fails with the error response to return; the helpers in
-  [`api/package.scala`](src/main/scala/example/api/package.scala) decode the request and map failures.
+  Elasticsearch through the `Elasticsearch` service. Start here to see how the library is used.
+- [`Results`](src/main/scala/example/Results.scala): what the search and aggregation endpoints return.
+- [`api/Repositories`](src/main/scala/example/api/Repositories.scala) and
+  [`api/Search`](src/main/scala/example/api/Search.scala): the routes. Each handler is a single for-comprehension that
+  fails with the error response to return; the helpers in [`api/package.scala`](src/main/scala/example/api/package.scala)
+  decode the request and map failures.
 - [`api/ErrorMapping`](src/main/scala/example/api/ErrorMapping.scala): maps the structured exceptions of the library
   (`VersionConflictException`, `UnauthorizedException`, `ElasticHttpException`, ...) to status codes.
 - [`config`](src/main/scala/example/config): the configuration.
@@ -66,21 +68,48 @@ for a refresh, so the repositories can be searched as soon as the application ha
 
 ### Endpoints
 
-| Method   | Path                                           | Description                                                                                      |
-|----------|------------------------------------------------|--------------------------------------------------------------------------------------------------|
-| `GET`    | `/health`                                      | Health check.                                                                                    |
-| `GET`    | `/api/repositories`                            | Repositories, paged with the `offset` (default `0`) and `limit` (default `10`) query parameters. |
-| `GET`    | `/api/repositories/{organization}/{id}`        | A repository, or `404` if it does not exist.                                                     |
-| `POST`   | `/api/repositories`                            | Creates a repository: `201`, or `409` if one with the same ID already exists.                    |
-| `PUT`    | `/api/repositories/{organization}/{id}`        | Creates or updates a repository. The organization and ID of the body must match the path.        |
-| `DELETE` | `/api/repositories/{organization}/{id}`        | Deletes a repository: `204`, or `404` if it does not exist.                                      |
-| `POST`   | `/api/repositories/{organization}/bulk-upsert` | Creates or updates repositories in one bulk request. Their organization must match the path.     |
-| `POST`   | `/api/repositories/search`                     | Searches repositories by criteria (see the Postman collection), paged like `GET /api/repositories`. |
+Each endpoint shows a part of the library. All paths start with `/api/repositories`, except `/health`. The
+[Postman collection](zio-elasticsearch-example.postman_collection.json) has a request for each of them.
+
+#### Documents
+
+| Method   | Path                                 | Description                                                                                         | Library                                         |
+|----------|--------------------------------------|-----------------------------------------------------------------------------------------------------|-------------------------------------------------|
+| `GET`    | `/health`                            | Health check.                                                                                       |                                                 |
+| `GET`    | `/`                                  | Repositories, paged with `offset` (default `0`) and `limit` (default `10`).                         | `search` with `from` / `size`                   |
+| `GET`    | `/{organization}/{id}`               | A repository, or `404`.                                                                             | `getById` with `routing`                        |
+| `HEAD`   | `/{organization}/{id}`               | `200` if the repository exists, `404` otherwise.                                                    | `exists`                                        |
+| `POST`   | `/{organization}/multi-get`          | The repositories with the IDs of the body (a JSON array), and the IDs that were not found.          | `multiGet`                                      |
+| `POST`   | `/`                                  | Creates a repository: `201`, or `409` if one with the same ID already exists.                       | `create`, `refreshWaitFor`                      |
+| `PUT`    | `/{organization}/{id}`               | Creates or updates a repository. The organization and ID of the body must match the path.           | `upsert`, `refreshWaitFor`                      |
+| `PUT`    | `/{organization}/{id}/archived`      | Sets whether a repository is archived (`{"archived": true}`), leaving the other fields as they are. | `update` with a partial document                |
+| `POST`   | `/{organization}/{id}/stars`         | Adds `count` (default `1`) stars to a repository.                                                   | `updateByScript`                                |
+| `DELETE` | `/{organization}/{id}`               | Deletes a repository: `204`, or `404`.                                                              | `deleteById`                                    |
+| `POST`   | `/{organization}/bulk-upsert`        | Creates or updates repositories in one request. Their organization must match the path.             | `bulk`, with the result of each item checked    |
+| `POST`   | `/archive-inactive?before=<date>`    | Archives the repositories without a commit since the date, e.g. `2025-01-01T00:00:00`.              | `updateByQuery` with a script                   |
+| `DELETE` | `/archived`                          | Deletes the archived repositories.                                                                  | `deleteByQuery`                                 |
+| `POST`   | `/refresh`                           | Makes the latest changes searchable.                                                                | `refresh`                                       |
+
+#### Search and aggregations
+
+| Method | Path                    | Description                                                                                                                                   | Library                                                                            |
+|--------|-------------------------|-----------------------------------------------------------------------------------------------------------------------------------------------|------------------------------------------------------------------------------------|
+| `POST` | `/search`               | Repositories that match the criteria of the body, paged like `GET /`, with their total and their number per language.                       | queries with type-safe fields, `search` with a `terms` aggregation                 |
+| `GET`  | `/full-text?q=<text>`   | Repositories whose name or description match the text, with their `_id`, `_score` and highlighted description. More stars rank higher. A typo is only corrected when the text is a single word, e.g. `jsno`.       | `multiMatch`, `matchPhrase`, `fuzzy`, `functionScore`, `highlight`, hit metadata   |
+| `GET`  | `/query-string?q=<text>`| Repositories that match a [simple query string](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-simple-query-string-query.html), e.g. `json \| yaml`. | `simpleQueryString`                                                       |
+| `GET`  | `/sorted`               | Repositories sorted by `by` (`stars`, `forks` or `lastCommitAt`), `size` at a time. Pass the `next` value of a page as `after` to get the next one. | `sort`, `searchAfter`                                                |
+| `GET`  | `/export`               | All repositories as newline-delimited JSON, read `pageSize` at a time with the scroll API (`mode=scroll`) or with `search_after` and a point in time (`mode=search-after`). | `streamAs` with `StreamConfig`                  |
+| `GET`  | `/count`                | The number of repositories, or of the repositories of a `language`.                                                                         | `count`                                                                            |
+| `GET`  | `/statistics`           | The star statistics of the organizations with the most stars, and the number of repositories per language, per year of their last commit and per range of stars. | `aggregate` with `terms` (ordered by a sub-aggregation), `stats`, `avg`, `dateHistogram` and `range` aggregations, read with the typed accessors |
+| `GET`  | `/overview`             | The most starred and the most recently pushed repositories (`size` of each).                                                                 | `multiSearch`                                                                      |
 
 `offset` + `limit` cannot be greater than 10,000, the default `index.max_result_window` of Elasticsearch.
 
-In the body of a repository, `description` can be left out, and is then stored as an empty string. Unlike in the
-responses of the GitHub API, it cannot be `null`: such a body is rejected with `400`.
+In the body of a repository, `description` and `language` can be left out, and are then stored as empty strings.
+Unlike in the responses of the GitHub API, they cannot be `null`: such a body is rejected with `400`.
+
+`GET /export` streams the response as the repositories are read. If reading fails after the first repositories were
+sent, the status cannot change anymore: the error is logged, and the response ends early with status `200`.
 
 Errors are returned as JSON, e.g. `{"errors":{"body":["Repository 1 does not exist."]}}`. When a request to
 Elasticsearch fails, the details are logged, and the response only says what went wrong:
@@ -98,7 +127,8 @@ Elasticsearch fails, the details are logged, and the response only says what wen
 ### Tests
 
 The tests send requests to the routes, which use an Elasticsearch running on `localhost:9200` (see
-[Running](#running)), and an `example-test-repositories` index:
+[Running](#running)). Each suite creates its own index (`example-test-repositories` and `example-test-search`) before
+each test:
 
 ```shell
 ./sbt example/test

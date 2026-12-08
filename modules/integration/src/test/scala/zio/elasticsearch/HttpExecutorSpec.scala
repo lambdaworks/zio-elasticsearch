@@ -31,15 +31,24 @@ import zio.elasticsearch.aggregation.{
   IpRangeBound,
   RangeBound
 }
-import zio.elasticsearch.data.GeoPoint
-import zio.elasticsearch.domain.{NumericDocument, PartialTestDocument, TestDocument, TestSubDocument}
+import zio.elasticsearch.data.GeoShape.{Circle, Envelope, Polygon}
+import zio.elasticsearch.data.{GeoPoint, IndexedShape}
+import zio.elasticsearch.domain.{NumericDocument, PartialTestDocument, ShapeDocument, TestDocument, TestSubDocument}
 import zio.elasticsearch.query.DistanceUnit.Kilometers
 import zio.elasticsearch.query.FunctionScoreFunction.randomScoreFunction
+import zio.elasticsearch.query.GeoShapeRelation.{Contains, Disjoint, Within}
 import zio.elasticsearch.query.MultiMatchType._
 import zio.elasticsearch.query.sort.SortMode.Max
 import zio.elasticsearch.query.sort.SortOrder._
 import zio.elasticsearch.query.sort.SourceType.NumberType
-import zio.elasticsearch.query.{Distance, FunctionScoreBoostMode, FunctionScoreFunction, InnerHits, MinimumShouldMatch}
+import zio.elasticsearch.query.{
+  Distance,
+  FunctionScoreBoostMode,
+  FunctionScoreFunction,
+  GeoShapeQuery,
+  InnerHits,
+  MinimumShouldMatch
+}
 import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome}
 import zio.elasticsearch.result.{
   BucketMetricValueAggregationResult,
@@ -4783,6 +4792,148 @@ object HttpExecutorSpec extends IntegrationSpec {
             } yield assert(r1)(equalTo(Chunk(document)))
           }
         } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(geoPolygonIndex)).orDie)
+      ),
+      suite("geo-shape")(
+        test("geo-shape query with an inline shape") {
+          checkOnce(genTestDocument) { document =>
+            val indexDefinition =
+              """
+                |{
+                |  "mappings": {
+                |    "properties": {
+                |      "geoPointField": {
+                |        "type": "geo_point"
+                |      }
+                |    }
+                |  }
+                |}
+                |""".stripMargin
+
+            val point       = document.geoPointField
+            val topLeft     = GeoPoint(math.min(point.lat + 0.1, 90.0), point.lon - 0.1)
+            val bottomRight = GeoPoint(math.max(point.lat - 0.1, -90.0), point.lon + 0.1)
+            val polygon     =
+              Polygon(
+                Chunk(
+                  topLeft,
+                  GeoPoint(topLeft.lat, bottomRight.lon),
+                  bottomRight,
+                  GeoPoint(bottomRight.lat, topLeft.lon)
+                )
+              )
+
+            def search(query: GeoShapeQuery[TestDocument]) =
+              Elasticsearch.execute(ElasticRequest.search(geoShapeIndex, query)).documentAs[TestDocument]
+
+            for {
+              _          <- Elasticsearch.execute(ElasticRequest.createIndex(geoShapeIndex, indexDefinition))
+              _          <- Elasticsearch.execute(ElasticRequest.deleteByQuery(geoShapeIndex, matchAll))
+              _          <- Elasticsearch.execute(ElasticRequest.create[TestDocument](geoShapeIndex, document).refreshTrue)
+              byEnvelope <- search(geoShape(TestDocument.geoPointField, Envelope(topLeft, bottomRight)))
+              byPolygon  <- search(geoShape(TestDocument.geoPointField, polygon).relation(Within))
+              byCircle   <- search(geoShape(TestDocument.geoPointField, Circle(point, Distance(1, Kilometers))))
+              disjoint   <-
+                search(geoShape(TestDocument.geoPointField, Envelope(topLeft, bottomRight)).relation(Disjoint))
+            } yield assert(byEnvelope)(equalTo(Chunk(document))) &&
+              assert(byPolygon)(equalTo(Chunk(document))) &&
+              assert(byCircle)(equalTo(Chunk(document))) &&
+              assert(disjoint)(Assertion.isEmpty)
+          }
+        } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(geoShapeIndex)).orDie),
+        test("geo-shape query with an inline shape on a geo_shape field") {
+          val indexDefinition =
+            """
+              |{
+              |  "mappings": {
+              |    "properties": {
+              |      "shape": {
+              |        "type": "geo_shape"
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val document = ShapeDocument("POLYGON ((10 10, 20 10, 20 20, 10 20, 10 10))")
+          val outer    = Envelope(GeoPoint(25.0, 5.0), GeoPoint(5.0, 25.0))
+          val inner    = Envelope(GeoPoint(16.0, 14.0), GeoPoint(14.0, 16.0))
+          val circle   = Circle(GeoPoint(15.0, 15.0), Distance(10, Kilometers))
+
+          def search(query: GeoShapeQuery[Any]) =
+            Elasticsearch.execute(ElasticRequest.search(geoShapeIndex, query)).documentAs[ShapeDocument]
+
+          for {
+            _                 <- Elasticsearch.execute(ElasticRequest.createIndex(geoShapeIndex, indexDefinition))
+            _                 <- Elasticsearch.execute(ElasticRequest.create[ShapeDocument](geoShapeIndex, document).refreshTrue)
+            withinOuter       <- search(geoShape("shape", outer).relation(Within))
+            containsInner     <- search(geoShape("shape", inner).relation(Contains))
+            containsOuter     <- search(geoShape("shape", outer).relation(Contains))
+            byCircle          <- search(geoShape("shape", circle))
+            disjointFromInner <- search(geoShape("shape", inner).relation(Disjoint))
+          } yield assert(withinOuter)(equalTo(Chunk(document))) &&
+            assert(containsInner)(equalTo(Chunk(document))) &&
+            assert(containsOuter)(Assertion.isEmpty) &&
+            assert(byCircle)(equalTo(Chunk(document))) &&
+            assert(disjointFromInner)(Assertion.isEmpty)
+        } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(geoShapeIndex)).orDie),
+        test("geo-shape query with an indexed shape") {
+          checkOnce(genTestDocument) { document =>
+            val indexDefinition =
+              """
+                |{
+                |  "mappings": {
+                |    "properties": {
+                |      "geoPointField": {
+                |        "type": "geo_point"
+                |      }
+                |    }
+                |  }
+                |}
+                |""".stripMargin
+
+            val shapeIndexDefinition =
+              """
+                |{
+                |  "mappings": {
+                |    "properties": {
+                |      "shape": {
+                |        "type": "geo_shape"
+                |      }
+                |    }
+                |  }
+                |}
+                |""".stripMargin
+
+            val point            = document.geoPointField
+            val (minLon, maxLon) = (point.lon - 0.1, point.lon + 0.1)
+            val (minLat, maxLat) = (math.max(point.lat - 0.1, -90.0), math.min(point.lat + 0.1, 90.0))
+            val shape            =
+              ShapeDocument(
+                s"POLYGON (($minLon $minLat, $maxLon $minLat, $maxLon $maxLat, $minLon $maxLat, $minLon $minLat))"
+              )
+            val shapeId = DocumentId("shape")
+
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.createIndex(geoShapeIndex, indexDefinition))
+              _ <- Elasticsearch.execute(ElasticRequest.createIndex(geoShapeSourceIndex, shapeIndexDefinition))
+              _ <- Elasticsearch.execute(ElasticRequest.create[TestDocument](geoShapeIndex, document).refreshTrue)
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.create[ShapeDocument](geoShapeSourceIndex, shapeId, shape).refreshTrue
+                   )
+              result <- Elasticsearch
+                          .execute(
+                            ElasticRequest.search(
+                              geoShapeIndex,
+                              geoShape("geoPointField", IndexedShape(geoShapeSourceIndex, shapeId).path("shape"))
+                            )
+                          )
+                          .documentAs[TestDocument]
+            } yield assert(result)(equalTo(Chunk(document)))
+          }
+        } @@ after(
+          Elasticsearch.execute(ElasticRequest.deleteIndex(geoShapeIndex)).orDie *>
+            Elasticsearch.execute(ElasticRequest.deleteIndex(geoShapeSourceIndex)).orDie
+        )
       ),
       suite("intervals query")(
         test("intervalMatch query returns only matching document") {
