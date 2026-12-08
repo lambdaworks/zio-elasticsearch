@@ -253,7 +253,7 @@ object FunctionScoreFunction {
 
   /**
    * Constructs an instance of [[zio.elasticsearch.query.DecayFunction]] with `decayFunctionType` of
-   * [[zio.elasticsearch.query.DecayFunctionType.Exp]] using the specified parameters.
+   * [[zio.elasticsearch.query.DecayFunctionType.Linear]] using the specified parameters.
    * [[zio.elasticsearch.query.DecayFunction]] is used to score a document with a function that decays depending on the
    * distance of a numeric field value of the document from a user given origin. This is similar to
    * [[zio.elasticsearch.query.RangeQuery]], but with smooth edges instead of boxes.
@@ -474,7 +474,7 @@ final case class DecayFunction[S](
     Obj(
       Chunk(
         Some(
-          s"${decayFunctionType.toString.toLowerCase}" -> Obj(
+          decayFunctionType.toString -> Obj(
             Chunk(
               Some(
                 s"$field" -> Obj(
@@ -486,7 +486,7 @@ final case class DecayFunction[S](
                   ).flatten
                 )
               ),
-              multiValueMode.map(m => "multi_value_mode" -> Str(s"${m.toString.toLowerCase}"))
+              multiValueMode.map(m => "multi_value_mode" -> Str(m.toString))
             ).flatten
           )
         ),
@@ -577,7 +577,7 @@ final case class FieldValueFactor[S](
             Chunk(
               Some("field" -> Str(field)),
               factor.map("factor" -> Num(_)),
-              modifier.map(m => "modifier" -> Str(m.toString.toLowerCase)),
+              modifier.map(m => "modifier" -> Str(m.toString)),
               missing.map("missing" -> Num(_))
             ).flatten
           )
@@ -680,57 +680,145 @@ private[elasticsearch] final case class WeightFunction[S](weight: Double, filter
 sealed trait DecayFunctionType
 
 object DecayFunctionType {
-  case object Exp    extends DecayFunctionType
-  case object Gauss  extends DecayFunctionType
-  case object Linear extends DecayFunctionType
+  case object Exp extends DecayFunctionType {
+    override def toString: String = "exp"
+  }
+
+  case object Gauss extends DecayFunctionType {
+    override def toString: String = "gauss"
+  }
+
+  case object Linear extends DecayFunctionType {
+    override def toString: String = "linear"
+  }
 }
 
 sealed trait FunctionScoreBoostMode
 
 object FunctionScoreBoostMode {
-  case object Avg      extends FunctionScoreBoostMode
-  case object Max      extends FunctionScoreBoostMode
-  case object Min      extends FunctionScoreBoostMode
-  case object Multiply extends FunctionScoreBoostMode
-  case object Replace  extends FunctionScoreBoostMode
-  case object Sum      extends FunctionScoreScoreMode
+  case object Avg extends FunctionScoreBoostMode {
+    override def toString: String = "avg"
+  }
+
+  case object Max extends FunctionScoreBoostMode {
+    override def toString: String = "max"
+  }
+
+  case object Min extends FunctionScoreBoostMode {
+    override def toString: String = "min"
+  }
+
+  case object Multiply extends FunctionScoreBoostMode {
+    override def toString: String = "multiply"
+  }
+
+  case object Replace extends FunctionScoreBoostMode {
+    override def toString: String = "replace"
+  }
+
+  case object Sum extends FunctionScoreBoostMode {
+    override def toString: String = "sum"
+  }
 }
 
 sealed trait FunctionScoreScoreMode
 
 object FunctionScoreScoreMode {
-  case object Avg      extends FunctionScoreScoreMode
-  case object First    extends FunctionScoreScoreMode
-  case object Max      extends FunctionScoreScoreMode
-  case object Min      extends FunctionScoreScoreMode
-  case object Multiply extends FunctionScoreScoreMode
-  case object None     extends FunctionScoreScoreMode
-  case object Sum      extends FunctionScoreScoreMode
+  case object Avg extends FunctionScoreScoreMode {
+    override def toString: String = "avg"
+  }
+
+  case object First extends FunctionScoreScoreMode {
+    override def toString: String = "first"
+  }
+
+  case object Max extends FunctionScoreScoreMode {
+    override def toString: String = "max"
+  }
+
+  case object Min extends FunctionScoreScoreMode {
+    override def toString: String = "min"
+  }
+
+  case object Multiply extends FunctionScoreScoreMode {
+    override def toString: String = "multiply"
+  }
+
+  case object None extends FunctionScoreScoreMode {
+    override def toString: String = "none"
+  }
+
+  case object Sum extends FunctionScoreScoreMode {
+    override def toString: String = "sum"
+  }
 }
 
 sealed trait FieldValueFactorFunctionModifier
 
 object FieldValueFactorFunctionModifier {
-  case object Ln         extends FieldValueFactorFunctionModifier
-  case object Ln1p       extends FieldValueFactorFunctionModifier
-  case object Ln2p       extends FieldValueFactorFunctionModifier
-  case object Log        extends FieldValueFactorFunctionModifier
-  case object Log1p      extends FieldValueFactorFunctionModifier
-  case object Log2p      extends FieldValueFactorFunctionModifier
-  case object None       extends FieldValueFactorFunctionModifier
-  case object Reciprocal extends FieldValueFactorFunctionModifier
-  case object Sqrt       extends FieldValueFactorFunctionModifier
-  case object Square     extends FieldValueFactorFunctionModifier
+  case object Ln extends FieldValueFactorFunctionModifier {
+    override def toString: String = "ln"
+  }
+
+  case object Ln1p extends FieldValueFactorFunctionModifier {
+    override def toString: String = "ln1p"
+  }
+
+  case object Ln2p extends FieldValueFactorFunctionModifier {
+    override def toString: String = "ln2p"
+  }
+
+  case object Log extends FieldValueFactorFunctionModifier {
+    override def toString: String = "log"
+  }
+
+  case object Log1p extends FieldValueFactorFunctionModifier {
+    override def toString: String = "log1p"
+  }
+
+  case object Log2p extends FieldValueFactorFunctionModifier {
+    override def toString: String = "log2p"
+  }
+
+  case object None extends FieldValueFactorFunctionModifier {
+    override def toString: String = "none"
+  }
+
+  case object Reciprocal extends FieldValueFactorFunctionModifier {
+    override def toString: String = "reciprocal"
+  }
+
+  case object Sqrt extends FieldValueFactorFunctionModifier {
+    override def toString: String = "sqrt"
+  }
+
+  case object Square extends FieldValueFactorFunctionModifier {
+    override def toString: String = "square"
+  }
 }
 
 sealed trait MultiValueMode
 
 object MultiValueMode {
-  case object Avg    extends MultiValueMode
-  case object Max    extends MultiValueMode
-  case object Median extends MultiValueMode
-  case object Min    extends MultiValueMode
-  case object Sum    extends MultiValueMode
+  case object Avg extends MultiValueMode {
+    override def toString: String = "avg"
+  }
+
+  case object Max extends MultiValueMode {
+    override def toString: String = "max"
+  }
+
+  case object Median extends MultiValueMode {
+    override def toString: String = "median"
+  }
+
+  case object Min extends MultiValueMode {
+    override def toString: String = "min"
+  }
+
+  case object Sum extends MultiValueMode {
+    override def toString: String = "sum"
+  }
 }
 
 private[elasticsearch] final case class SeedAndField(seed: Long, fieldName: String = SeedAndField.DefaultFieldName)

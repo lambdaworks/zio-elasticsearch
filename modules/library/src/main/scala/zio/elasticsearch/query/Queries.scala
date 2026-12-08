@@ -428,11 +428,11 @@ private[elasticsearch] final case class FunctionScore[S](
         Chunk(
           Some("functions" -> Arr(functionScoreFunctions.map(_.toJson))),
           boost.map("boost" -> _.toJson),
-          boostMode.map("boost_mode" -> _.toString.toLowerCase.toJson),
+          boostMode.map("boost_mode" -> _.toString.toJson),
           maxBoost.map("max_boost" -> _.toJson),
           minScore.map("min_score" -> _.toJson),
           query.map("query" -> _.toJson(None)),
-          scoreMode.map("score_mode" -> _.toString.toLowerCase.toJson)
+          scoreMode.map("score_mode" -> _.toString.toJson)
         ).flatten
       )
     )
@@ -763,7 +763,7 @@ private[elasticsearch] final case class HasChild[S](
           innerHitsField.map(_.toStringJsonPair(None)),
           maxChildren.map("max_children" -> _.toJson),
           minChildren.map("min_children" -> _.toJson),
-          scoreMode.map("score_mode" -> _.toString.toLowerCase.toJson)
+          scoreMode.map("score_mode" -> _.toString.toJson)
         ).flatten
       )
     )
@@ -1036,7 +1036,7 @@ private[elasticsearch] final case class Nested[S](
         Chunk(
           Some("path"  -> fieldPath.map(_ + "." + path).map(_.toJson).getOrElse(path.toJson)),
           Some("query" -> query.toJson(fieldPath.map(_ + "." + path).orElse(Some(path)))),
-          scoreMode.map("score_mode" -> _.toString.toLowerCase.toJson),
+          scoreMode.map("score_mode" -> _.toString.toJson),
           ignoreUnmapped.map("ignore_unmapped" -> _.toJson),
           innerHitsField.map(_.toStringJsonPair(fieldPath.map(_ + "." + path).orElse(Some(path))))
         ).flatten

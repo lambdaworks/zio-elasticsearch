@@ -38,7 +38,7 @@ final case class Script private[elasticsearch] (
   private[elasticsearch] def toJson: Json =
     Obj(
       Chunk(
-        self.lang.map(lang => "lang" -> Str(lang.toString.toLowerCase)),
+        self.lang.map(lang => "lang" -> Str(lang.toString)),
         Some("source" -> source.toJson),
         if (params.nonEmpty) {
           Some("params" -> Obj(Chunk.fromIterable(params).map { case (key, value) =>
@@ -68,7 +68,18 @@ object Script {
 
 sealed trait ScriptLang
 
-case object Expression extends ScriptLang
-case object Java       extends ScriptLang
-case object Mustache   extends ScriptLang
-case object Painless   extends ScriptLang
+case object Expression extends ScriptLang {
+  override def toString: String = "expression"
+}
+
+case object Java extends ScriptLang {
+  override def toString: String = "java"
+}
+
+case object Mustache extends ScriptLang {
+  override def toString: String = "mustache"
+}
+
+case object Painless extends ScriptLang {
+  override def toString: String = "painless"
+}
