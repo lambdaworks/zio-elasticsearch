@@ -4702,6 +4702,8 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
           assertZIO(typeCheck("""DateRangeBound().from(java.time.Instant.EPOCH).to(1L)"""))(isRight) &&
           assertZIO(typeCheck("""DateRangeBound().from("2024-01-01").to("now-1M")"""))(isRight) &&
           assertZIO(typeCheck("""DateRangeBound().from(true)"""))(isLeft) &&
+          assertZIO(typeCheck("""DateRangeBound().from(1)"""))(isLeft) &&
+          assertZIO(typeCheck("""DateRangeBound().to(1704067200000f)"""))(isLeft) &&
           assert(DateHistogramBounds().min("now-1M/M").max(LocalDate.of(2024, 1, 31)).toJson)(
             equalTo(Obj("min" -> Str("now-1M/M"), "max" -> Str("2024-01-31")))
           )

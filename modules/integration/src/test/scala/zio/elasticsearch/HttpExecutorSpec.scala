@@ -397,16 +397,16 @@ object HttpExecutorSpec extends IntegrationSpec {
                           key = "*-2024-02-01T00:00:00.000Z",
                           from = None,
                           fromAsString = None,
-                          to = Some(1706745600000.0),
+                          to = Some(1706745600000L),
                           toAsString = Some("2024-02-01T00:00:00.000Z"),
                           docCount = 2,
                           subAggregations = Map("subAggregation" -> MaxAggregationResult(value = Some(25.0)))
                         ),
                         DateRangeAggregationBucketResult(
                           key = "2024-02-01T00:00:00.000Z-2025-01-01T00:00:00.000Z",
-                          from = Some(1706745600000.0),
+                          from = Some(1706745600000L),
                           fromAsString = Some("2024-02-01T00:00:00.000Z"),
-                          to = Some(1735689600000.0),
+                          to = Some(1735689600000L),
                           toAsString = Some("2025-01-01T00:00:00.000Z"),
                           docCount = 1,
                           subAggregations = Map("subAggregation" -> MaxAggregationResult(value = Some(40.0)))
@@ -452,8 +452,8 @@ object HttpExecutorSpec extends IntegrationSpec {
                 isSome(
                   hasSameElements(
                     Chunk(
-                      ("january", Some(1704063600000.0), Some("2024-01-01"), Some("2024-02-01"), 2L),
-                      ("later", Some(1706742000000.0), Some("2024-02-01"), None, 1L)
+                      ("january", Some(1704063600000L), Some("2024-01-01"), Some("2024-02-01"), 2L),
+                      ("later", Some(1706742000000L), Some("2024-02-01"), None, 1L)
                     )
                   )
                 )
