@@ -16,19 +16,18 @@
 
 package example.api
 
-import example.{GitHubRepo, RepositoriesElasticsearch}
-import zio.elasticsearch.ElasticQuery
-import zio.elasticsearch.query.ElasticQuery
+import example.{ArchivedUpdate, GitHubRepo, MultiGetResults, RepositoriesElasticsearch}
 import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome}
 import zio.http._
 import zio.json.EncoderOps
 import zio.schema.Schema
-import zio.{Chunk, ZIO}
+import zio.{Chunk, IO, ZIO}
 
-import CompoundOperator._
-import FilterOperator._
-import StringFilterOperator._
+import java.time.LocalDateTime
 
+/**
+ * The routes that read and write repositories by ID, or change many of them with one request.
+ */
 object Repositories {
 
   private final val BasePath = Root / "api" / "repositories"
@@ -43,11 +42,22 @@ object Repositories {
       },
       Method.GET / BasePath / string("organization") / string("id") -> handler {
         (organization: String, id: String, _: Request) =>
+          found(repositories, organization, id).map(repository => Response.json(repository.toJson))
+      },
+      Method.HEAD / BasePath / string("organization") / string("id") -> handler {
+        (organization: String, id: String, _: Request) =>
           repositories
-            .findById(organization, id)
+            .exists(organization, id)
             .orErrorResponse
-            .someOrFail(notFound(id))
-            .map(repository => Response.json(repository.toJson))
+            .map(exists => Response.status(if (exists) Status.Ok else Status.NotFound))
+      },
+      Method.POST / BasePath / string("organization") / "multi-get" -> handler { (organization: String, req: Request) =>
+        for {
+          ids     <- req.bodyAs(Schema.chunk(Schema[String]))
+          id      <- ZIO.fromOption(ids.headOption).orElseFail(badRequest("At least one ID is required."))
+          results <- repositories.findAllById(organization, id, ids.tail).orErrorResponse
+          found    = MultiGetResults(results.flatten, ids.zip(results).collect { case (id, None) => id })
+        } yield Response.json(found.toJson)
       },
       Method.POST / BasePath -> handler { (req: Request) =>
         for {
@@ -70,13 +80,6 @@ object Repositories {
             _     <- repositories.upsertAll(organization, batch).orErrorResponse
           } yield Response.status(Status.NoContent)
       },
-      Method.POST / BasePath / "search" -> handler { (req: Request) =>
-        for {
-          criteria <- req.bodyAs[Criteria]
-          page     <- req.page
-          found    <- repositories.search(query(criteria), page.offset, page.limit).orErrorResponse
-        } yield Response.json(found.toJson)
-      },
       Method.PUT / BasePath / string("organization") / string("id") -> handler {
         (organization: String, id: String, req: Request) =>
           for {
@@ -90,14 +93,54 @@ object Repositories {
             _ <- repositories.upsert(repository).orErrorResponse
           } yield Response.json(repository.toJson)
       },
+      Method.PUT / BasePath / string("organization") / string("id") / "archived" -> handler {
+        (organization: String, id: String, req: Request) =>
+          for {
+            update     <- req.bodyAs[ArchivedUpdate]
+            updated    <- repositories.setArchived(organization, id, update.archived).orErrorResponse
+            _          <- ZIO.fail(notFound(id)).unless(updated)
+            repository <- found(repositories, organization, id)
+          } yield Response.json(repository.toJson)
+      },
+      Method.POST / BasePath / string("organization") / string("id") / "stars" -> handler {
+        (organization: String, id: String, req: Request) =>
+          for {
+            count      <- req.intParam("count", default = 1, max = 1000)
+            updated    <- repositories.addStars(organization, id, count).orErrorResponse
+            _          <- ZIO.fail(notFound(id)).unless(updated)
+            repository <- found(repositories, organization, id)
+          } yield Response.json(repository.toJson)
+      },
+      Method.POST / BasePath / "archive-inactive" -> handler { (req: Request) =>
+        for {
+          before <- req.requiredParam("before")
+          since  <- ZIO
+                     .attempt(LocalDateTime.parse(before))
+                     .orElseFail(badRequest(s"'before' must be a date and time, e.g. 2024-01-01T00:00:00."))
+          outcome <- repositories.archiveInactive(since).orErrorResponse
+        } yield Response.json(outcome.toJson)
+      },
+      Method.DELETE / BasePath / "archived" -> handler { (_: Request) =>
+        repositories.deleteArchived.orErrorResponse.map(outcome => Response.json(outcome.toJson))
+      },
       Method.DELETE / BasePath / string("organization") / string("id") -> handler {
         (organization: String, id: String, _: Request) =>
           repositories.remove(organization, id).orErrorResponse.flatMap {
             case DeletionOutcome.Deleted  => ZIO.succeed(Response.status(Status.NoContent))
             case DeletionOutcome.NotFound => ZIO.fail(notFound(id))
           }
+      },
+      Method.POST / BasePath / "refresh" -> handler { (_: Request) =>
+        repositories.refresh.orErrorResponse.as(Response.status(Status.NoContent))
       }
     )
+
+  private def found(
+    repositories: RepositoriesElasticsearch,
+    organization: String,
+    id: String
+  ): IO[Response, GitHubRepo] =
+    repositories.findById(organization, id).orErrorResponse.someOrFail(notFound(id))
 
   private def notFound(id: String): Response =
     errorResponse(Status.NotFound, s"Repository $id does not exist.")
@@ -107,47 +150,4 @@ object Repositories {
       s"The organization provided in the path does not match the one of the repositories with IDs: ${ids.mkString(", ")}."
     )
 
-  /**
-   * Builds the query for the criteria with the type-safe accessors of [[GitHubRepo]], so a query on a field of the
-   * wrong type, e.g. a range of dates on `stars`, does not compile.
-   */
-  private def query(criteria: Criteria): ElasticQuery[GitHubRepo] =
-    criteria match {
-      case CompoundCriteria(operator, filters) =>
-        val queries = filters.map(query)
-        operator match {
-          case And => ElasticQuery.must(queries: _*)
-          case Not => ElasticQuery.mustNot(queries: _*)
-          case Or  => ElasticQuery.should(queries: _*)
-        }
-      case DateCriteria(LastCommitAt, operator, value) =>
-        operator match {
-          case GreaterThan => ElasticQuery.range(GitHubRepo.lastCommitAt).gt(value)
-          case LessThan    => ElasticQuery.range(GitHubRepo.lastCommitAt).lt(value)
-          case EqualTo     => ElasticQuery.term(GitHubRepo.lastCommitAt, value)
-        }
-      case IntCriteria(filter, operator, value) =>
-        val field = filter match {
-          case IntFilter.Stars => GitHubRepo.stars
-          case IntFilter.Forks => GitHubRepo.forks
-        }
-        operator match {
-          case GreaterThan => ElasticQuery.range(field).gt(value)
-          case LessThan    => ElasticQuery.range(field).lt(value)
-          case EqualTo     => ElasticQuery.term(field, value)
-        }
-      case StringCriteria(filter, operator, value) =>
-        val field = filter match {
-          case StringFilter.Id           => GitHubRepo.id
-          case StringFilter.Organization => GitHubRepo.organization
-          case StringFilter.Name         => GitHubRepo.name
-          case StringFilter.Url          => GitHubRepo.url
-          case StringFilter.Description  => GitHubRepo.description
-        }
-        operator match {
-          case Contains   => ElasticQuery.contains(field, value)
-          case StartsWith => ElasticQuery.startsWith(field, value)
-          case Pattern    => ElasticQuery.wildcard(field, value)
-        }
-    }
 }

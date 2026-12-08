@@ -27,3 +27,16 @@ object ZIOElasticsearchExample extends ZIOAppDefault {
     )
 }
 ```
+
+## Example application
+
+The [example application](https://github.com/lambdaworks/zio-elasticsearch/tree/main/modules/example) is an HTTP service built with ZIO HTTP. It stores the GitHub repositories of an organization in Elasticsearch, and shows most of the library on that data:
+
+- creating, reading, updating and deleting documents, also in bulk, with routing and `refresh=wait_for`
+- queries built with type-safe field accessors, full-text search with highlights, and function scores
+- sorting, `search_after` paging, and streaming all documents with scroll or `search_after`
+- aggregations, including a search and an aggregation in one request, and multi search
+- multi get, counts, partial updates, updates by script, and updates and deletes by query
+- the structured errors of the library, mapped to HTTP status codes
+
+Its [README](https://github.com/lambdaworks/zio-elasticsearch/tree/main/modules/example#readme) explains how to run it, and describes every endpoint.

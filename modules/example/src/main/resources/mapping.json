@@ -16,13 +16,24 @@
         "type": "keyword"
       },
       "name": {
-        "type": "keyword"
+        "type": "keyword",
+        "fields": {
+          "text": {
+            "type": "text"
+          }
+        }
       },
       "url": {
         "type": "keyword"
       },
       "description": {
         "type": "text"
+      },
+      "language": {
+        "type": "keyword"
+      },
+      "archived": {
+        "type": "boolean"
       },
       "lastCommitAt": {
         "type": "date"

@@ -83,4 +83,6 @@ object StringFilter {
   case object Url extends StringFilter
 
   case object Description extends StringFilter
+
+  case object Language extends StringFilter
 }

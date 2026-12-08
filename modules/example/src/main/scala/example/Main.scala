@@ -16,7 +16,7 @@
 
 package example
 
-import example.api.{HealthCheck, Repositories}
+import example.api.{HealthCheck, Repositories, Search}
 import example.config.{AppConfig, GitHubConfig, HttpConfig}
 import example.external.github.RepoFetcher
 import sttp.client4.httpclient.zio.{HttpClientZioBackend, SttpClient}
@@ -63,6 +63,6 @@ object Main extends ZIOAppDefault {
       port         <- ZIO.serviceWith[HttpConfig](_.port)
       repositories <- ZIO.service[RepositoriesElasticsearch]
       _            <- ZIO.logInfo(s"Starting an HTTP service on port: $port")
-      nothing      <- Server.serve(HealthCheck.health ++ Repositories.routes(repositories))
+      nothing      <- Server.serve(HealthCheck.health ++ Repositories.routes(repositories) ++ Search.routes(repositories))
     } yield nothing
 }
