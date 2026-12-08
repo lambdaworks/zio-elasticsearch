@@ -635,6 +635,165 @@ object DateHistogramBounds {
     new DateHistogramBounds(min, max)
 }
 
+sealed trait DateRangeAggregation
+    extends MultiBucketAggregation
+    with HasFormat[DateRangeAggregation]
+    with HasKeyed[DateRangeAggregation]
+    with HasMeta[DateRangeAggregation]
+    with HasNumericOrDateMissing[DateRangeAggregation]
+    with WithSubAgg[DateRangeAggregation, MultiBucketSubAggregation] {
+
+  /**
+   * Sets the `time_zone` parameter for the [[zio.elasticsearch.aggregation.DateRangeAggregation]]. Dates are stored in
+   * UTC, and the time zone is used to convert dates and date math expressions (e.g. `now/d`) of the ranges that have no
+   * time zone of their own.
+   *
+   * @param value
+   *   the time zone, either a region (e.g. `ZoneId.of("Europe/Belgrade")`) or an offset (e.g. `ZoneOffset.ofHours(1)`)
+   * @return
+   *   an instance of the [[zio.elasticsearch.aggregation.DateRangeAggregation]] enriched with the `time_zone`
+   *   parameter.
+   */
+  def timeZone(value: ZoneId): DateRangeAggregation
+}
+
+private[elasticsearch] final case class DateRange(
+  name: String,
+  field: String,
+  format: Option[String],
+  isKeyed: Boolean,
+  meta: Chunk[(String, Json)],
+  missing: Option[Json],
+  ranges: NonEmptyChunk[DateRangeBound],
+  subAggregations: Chunk[SingleElasticAggregation],
+  timeZone: Option[ZoneId]
+) extends DateRangeAggregation { self =>
+
+  def format(value: String): DateRangeAggregation =
+    self.copy(format = Some(value))
+
+  def keyed: DateRangeAggregation =
+    self.copy(isKeyed = true)
+
+  def meta[B: ElasticPrimitive](key: String, value: B): DateRangeAggregation =
+    self.copy(meta = Params.addMeta(self.meta, key, value.toJson))
+
+  def missing[B: ElasticPrimitive: NumericOrDate](value: B): DateRangeAggregation =
+    self.copy(missing = Some(value.toJson))
+
+  def timeZone(value: ZoneId): DateRangeAggregation =
+    self.copy(timeZone = Some(value))
+
+  def withSubAgg(aggregation: MultiBucketSubAggregation): DateRangeAggregation =
+    self.copy(subAggregations = subAggregations :+ aggregation)
+
+  private[elasticsearch] def aggregationType: String = "date_range"
+
+  private[elasticsearch] def params: Json =
+    Params.ranges(field = field, ranges = ranges.map(_.toJson), isKeyed = isKeyed) merge Params(
+      format.map("format" -> _.toJson),
+      missing.map("missing" -> _),
+      timeZone.map("time_zone" -> _.getId.toJson)
+    )
+}
+
+/**
+ * A range of a [[zio.elasticsearch.aggregation.DateRangeAggregation]], created with `DateRangeBound()`. Each range
+ * includes the `from` value and excludes the `to` value. Each bound is either a date, a number of milliseconds since
+ * the epoch or a date math expression (e.g. `now-10d/d`), and either of them can be omitted. Dates are sent as strings,
+ * so they have to match the `format` of the aggregation, if one is set.
+ */
+final case class DateRangeBound private[elasticsearch] (
+  private[elasticsearch] val from: Option[Json],
+  private[elasticsearch] val key: Option[String],
+  private[elasticsearch] val to: Option[Json]
+) { self =>
+
+  /**
+   * Sets the lower bound (inclusive) of the range to the given date or number of milliseconds since the epoch.
+   *
+   * @param value
+   *   the lower bound
+   * @tparam A
+   *   the type of the bound, a numeric or a date type
+   * @return
+   *   an instance of [[zio.elasticsearch.aggregation.DateRangeBound]] with the given lower bound.
+   */
+  def from[A: ElasticPrimitive: NumericOrDate](value: A): DateRangeBound =
+    self.copy(from = Some(value.toJson))
+
+  /**
+   * Sets the lower bound (inclusive) of the range to the given date string or date math expression (e.g. `now-10d/d`).
+   * A date string has to match the `format` of the aggregation, if one is set.
+   *
+   * @param value
+   *   the lower bound
+   * @return
+   *   an instance of [[zio.elasticsearch.aggregation.DateRangeBound]] with the given lower bound.
+   */
+  def from(value: String): DateRangeBound =
+    self.copy(from = Some(value.toJson))
+
+  /**
+   * Sets the `key` of the range, which is used as the key of its bucket instead of the one Elasticsearch generates.
+   *
+   * @param value
+   *   the key of the range
+   * @return
+   *   an instance of [[zio.elasticsearch.aggregation.DateRangeBound]] with the given key.
+   */
+  def key(value: String): DateRangeBound =
+    self.copy(key = Some(value))
+
+  /**
+   * Sets the upper bound (exclusive) of the range to the given date or number of milliseconds since the epoch.
+   *
+   * @param value
+   *   the upper bound
+   * @tparam A
+   *   the type of the bound, a numeric or a date type
+   * @return
+   *   an instance of [[zio.elasticsearch.aggregation.DateRangeBound]] with the given upper bound.
+   */
+  def to[A: ElasticPrimitive: NumericOrDate](value: A): DateRangeBound =
+    self.copy(to = Some(value.toJson))
+
+  /**
+   * Sets the upper bound (exclusive) of the range to the given date string or date math expression (e.g. `now/d`). A
+   * date string has to match the `format` of the aggregation, if one is set.
+   *
+   * @param value
+   *   the upper bound
+   * @return
+   *   an instance of [[zio.elasticsearch.aggregation.DateRangeBound]] with the given upper bound.
+   */
+  def to(value: String): DateRangeBound =
+    self.copy(to = Some(value.toJson))
+
+  private[elasticsearch] def copy(
+    from: Option[Json] = self.from,
+    key: Option[String] = self.key,
+    to: Option[Json] = self.to
+  ): DateRangeBound =
+    new DateRangeBound(from, key, to)
+
+  private[elasticsearch] def toJson: Json =
+    Params(from.map("from" -> _), key.map("key" -> _.toJson), to.map("to" -> _))
+}
+
+object DateRangeBound {
+
+  /**
+   * Creates an unbounded [[zio.elasticsearch.aggregation.DateRangeBound]], whose bounds are then set with `from` and
+   * `to`.
+   */
+  def apply(): DateRangeBound =
+    new DateRangeBound(None, None, None)
+
+  private[elasticsearch] def apply(from: Option[Json], key: Option[String], to: Option[Json]): DateRangeBound =
+    new DateRangeBound(from, key, to)
+}
+
 sealed trait DerivativeAggregation
     extends SequentialPipelineAggregation
     with HasFormat[DerivativeAggregation]
