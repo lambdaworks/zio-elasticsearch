@@ -17,7 +17,7 @@
 package zio.elasticsearch.executor.response
 
 import zio.Chunk
-import zio.elasticsearch.result.AggregationResult
+import zio.elasticsearch.result.{AggregationResult, Suggestion}
 import zio.json.ast.Json
 import zio.json.ast.Json.Obj
 import zio.json.{DeriveJsonDecoder, JsonDecoder, jsonField}
@@ -34,7 +34,8 @@ private[elasticsearch] final case class SearchWithAggregationsResponse(
   @jsonField("_shards")
   shards: Shards,
   hits: Hits,
-  aggregations: Option[Json]
+  aggregations: Option[Json],
+  suggest: Option[Json]
 ) {
   lazy val innerHitsResults: Either[String, Chunk[Map[String, Chunk[Hit]]]] =
     Validation
@@ -62,6 +63,12 @@ private[elasticsearch] final case class SearchWithAggregationsResponse(
   lazy val aggs: Either[String, Map[String, AggregationResult]] =
     aggregations.fold[Either[String, Map[String, AggregationResult]]](Right(Map.empty)) {
       case Obj(fields) => AggregationResult.decodeAll(fields)
+      case other       => Left(s"Expected an object, got: $other")
+    }
+
+  lazy val suggestions: Either[String, Map[String, Chunk[Suggestion]]] =
+    suggest.fold[Either[String, Map[String, Chunk[Suggestion]]]](Right(Map.empty)) {
+      case Obj(fields) => Suggestion.decodeAll(fields)
       case other       => Left(s"Expected an object, got: $other")
     }
 }

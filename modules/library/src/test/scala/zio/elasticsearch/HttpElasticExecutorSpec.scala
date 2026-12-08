@@ -18,6 +18,7 @@ package zio.elasticsearch
 
 import zio.elasticsearch.ElasticAggregation.termsAggregation
 import zio.elasticsearch.ElasticQuery.{kNN, matchAll, term}
+import zio.elasticsearch.ElasticSuggester.termSuggester
 import zio.elasticsearch.domain.TestDocument
 import zio.elasticsearch.executor.response.{
   BulkResponse,
@@ -42,6 +43,8 @@ import zio.elasticsearch.result.{
   MultiSearchItem,
   MultiSearchResult,
   SearchAndAggregateResult,
+  Suggestion,
+  TermSuggestOption,
   TermsAggregationBucketResult,
   TermsAggregationResult,
   UpdateByQueryResult,
@@ -471,6 +474,7 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
           new SearchAndAggregateResult(
             hits = Chunk(Item(raw = source, index = "repositories", id = documentId)),
             aggs = Map.empty,
+            suggests = Map.empty,
             fullResponse = SearchWithAggregationsResponse(
               pitId = None,
               scrollId = None,
@@ -478,7 +482,8 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
               timedOut = false,
               shards = Shards(total = 1, successful = 1, failed = 0),
               hits = Hits(total = None, hits = Chunk.empty),
-              aggregations = None
+              aggregations = None,
+              suggest = None
             )
           )
 
@@ -517,6 +522,29 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
             .documentAs[TestDocument]
 
         assertZIO(executorSearch)(equalTo(Chunk(doc))) && assertZIO(executorSearchWithTerms)(equalTo(Chunk(doc)))
+      },
+      test("search with suggesters") {
+        val request =
+          ElasticRequest
+            .search(selectors = IndexName("suggestions"), query = matchAll)
+            .suggest(termSuggester(name = "spelling", field = "stringField", text = "tset"))
+
+        val expected =
+          Chunk(
+            Suggestion(
+              text = "tset",
+              offset = 0,
+              length = 4,
+              options = Chunk(TermSuggestOption(text = "test", score = 0.75, freq = 3))
+            )
+          )
+
+        assertZIO(Elasticsearch.execute(request).suggestions)(equalTo(Map("spelling" -> expected))) &&
+        assertZIO(Elasticsearch.execute(request).suggestion("spelling"))(isSome(equalTo(expected))) &&
+        assertZIO(Elasticsearch.execute(request).suggestion("missing"))(isNone) &&
+        assertZIO(Elasticsearch.execute(request.aggregate(termsAggregation("terms", "name"))).suggestions)(
+          equalTo(Map("spelling" -> expected))
+        )
       },
       test("search returns the hit metadata") {
         val items =
