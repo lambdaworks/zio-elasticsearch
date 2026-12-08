@@ -14,9 +14,9 @@ import zio.elasticsearch.ElasticQuery._
 val query: ParentIdQuery = parentId(childType = "answer", id = "1")
 ```
 
-To ignore an unmapped `childType` and return no documents instead of an error, use the `ignoreUnmapped` method:
+To ignore an unmapped `childType` and return no documents instead of an error, use the `ignoreUnmapped` method (`ignoreUnmappedTrue` and `ignoreUnmappedFalse` are shorthands for it):
 ```scala
-val queryWithIgnoreUnmapped: ParentIdQuery = parentId(childType = "answer", id = "1").ignoreUnmappedTrue
+val queryWithIgnoreUnmapped: ParentIdQuery = parentId(childType = "answer", id = "1").ignoreUnmapped(true)
 ```
 
 You can find more information about `ParentId` query [here](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-parent-id-query).

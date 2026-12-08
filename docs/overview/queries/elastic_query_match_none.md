@@ -4,7 +4,7 @@ title: "Match None Query"
 description: "How to match no documents with the Elasticsearch Match None query in ZIO Elasticsearch."
 ---
 
-The inverse of the [`MatchAll`](https://lambdaworks.github.io/zio-elasticsearch/overview/queries/elastic_query_match_all) query, which matches no documents.
+The `MatchNone` query matches no documents. It is the inverse of the [`MatchAll`](https://lambdaworks.github.io/zio-elasticsearch/overview/queries/elastic_query_match_all) query.
 
 To create a `MatchNone` query do the following:
 ```scala
