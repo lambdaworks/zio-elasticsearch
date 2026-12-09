@@ -22,24 +22,7 @@ import zio.prelude.Newtype
 trait IndexPatternNewtype {
   object IndexPattern extends Newtype[String] {
     override def assertion = assertCustom { (pattern: String) => // scalafix:ok
-      if (IndexPatternValidation.isValid(pattern)) {
-        Right(())
-      } else {
-        Left(
-          failure(
-            s"""
-               |   - Must be lower case only
-               |   - Cannot include \\, /, ?, ", <, >, |, ` `(space character), `,`(comma), #.
-               |   - Cannot include ":"(since 7.0).
-               |   - Cannot be empty
-               |   - Cannot start with +.
-               |   - Cannot be `.` or `..`.
-               |   - Cannot be longer than 255 bytes (note it is bytes, so multi-byte characters will count towards the 255 limit faster).
-               |   - Patterns starting with . are deprecated, except for hidden indices and internal indices managed by plugins.
-               |""".stripMargin
-          )
-        )
-      }
+      if (IndexPatternValidation.isValid(pattern)) Right(()) else Left(failure(IndexPatternValidation.ErrorMessage))
     }
   }
   type IndexPattern = IndexPattern.Type
