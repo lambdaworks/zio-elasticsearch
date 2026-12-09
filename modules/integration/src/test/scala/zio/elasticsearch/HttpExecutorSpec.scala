@@ -33,7 +33,16 @@ import zio.elasticsearch.aggregation.{
 }
 import zio.elasticsearch.data.GeoShape.{Circle, Envelope, Polygon}
 import zio.elasticsearch.data.{GeoPoint, IndexedShape}
-import zio.elasticsearch.domain.{NumericDocument, PartialTestDocument, ShapeDocument, TestDocument, TestSubDocument}
+import zio.elasticsearch.domain.{
+  ChildJoinDocument,
+  JoinRelation,
+  NumericDocument,
+  ParentJoinDocument,
+  PartialTestDocument,
+  ShapeDocument,
+  TestDocument,
+  TestSubDocument
+}
 import zio.elasticsearch.query.DistanceUnit.Kilometers
 import zio.elasticsearch.query.FunctionScoreFunction.randomScoreFunction
 import zio.elasticsearch.query.GeoShapeRelation.{Contains, Disjoint, Within}
@@ -47,7 +56,8 @@ import zio.elasticsearch.query.{
   FunctionScoreFunction,
   GeoShapeQuery,
   InnerHits,
-  MinimumShouldMatch
+  MinimumShouldMatch,
+  ParentIdQuery
 }
 import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome}
 import zio.elasticsearch.result.{
@@ -2939,6 +2949,21 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
+        test("match none query") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              res <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchNone)).documentAs[TestDocument]
+              all <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchAll)).documentAs[TestDocument]
+            } yield assert(res)(isEmpty) && assert(all)(equalTo(Chunk(document)))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
         test("match phrase query with multi index") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
@@ -4934,6 +4959,55 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.deleteIndex(geoShapeIndex)).orDie *>
             Elasticsearch.execute(ElasticRequest.deleteIndex(geoShapeSourceIndex)).orDie
         )
+      ),
+      suite("parent-id")(
+        test("parent id query returns only children of the given parent") {
+          val indexDefinition =
+            """
+              |{
+              |  "mappings": {
+              |    "properties": {
+              |      "relation": {
+              |        "type": "join",
+              |        "relations": {
+              |          "question": "answer"
+              |        }
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val firstAnswer  = ChildJoinDocument("first answer", JoinRelation("answer", "first-question"))
+          val secondAnswer = ChildJoinDocument("second answer", JoinRelation("answer", "first-question"))
+          val otherAnswer  = ChildJoinDocument("other answer", JoinRelation("answer", "second-question"))
+
+          def createQuestion(id: DocumentId) =
+            Elasticsearch.execute(
+              ElasticRequest.create[ParentJoinDocument](joinIndex, id, ParentJoinDocument("question", "question"))
+            )
+
+          def createAnswer(id: DocumentId, routing: Routing, answer: ChildJoinDocument) =
+            Elasticsearch.execute(ElasticRequest.create[ChildJoinDocument](joinIndex, id, answer).routing(routing))
+
+          def search(query: ParentIdQuery) =
+            Elasticsearch.execute(ElasticRequest.search(joinIndex, query)).documentAs[ChildJoinDocument]
+
+          for {
+            _               <- Elasticsearch.execute(ElasticRequest.createIndex(joinIndex, indexDefinition))
+            _               <- createQuestion(DocumentId("first-question"))
+            _               <- createQuestion(DocumentId("second-question"))
+            _               <- createAnswer(DocumentId("first-answer"), Routing("first-question"), firstAnswer)
+            _               <- createAnswer(DocumentId("second-answer"), Routing("first-question"), secondAnswer)
+            _               <- createAnswer(DocumentId("other-answer"), Routing("second-question"), otherAnswer)
+            _               <- Elasticsearch.execute(ElasticRequest.refresh(joinIndex))
+            firstAnswers    <- search(parentId("answer", "first-question"))
+            secondAnswers   <- search(parentId("answer", "second-question"))
+            unmappedAnswers <- search(parentId("comment", "first-question").ignoreUnmappedTrue)
+          } yield assert(firstAnswers)(hasSameElements(Chunk(firstAnswer, secondAnswer))) &&
+            assert(secondAnswers)(equalTo(Chunk(otherAnswer))) &&
+            assert(unmappedAnswers)(isEmpty)
+        } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(joinIndex)).orDie)
       ),
       suite("intervals query")(
         test("intervalMatch query returns only matching document") {

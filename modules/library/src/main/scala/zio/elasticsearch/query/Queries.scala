@@ -886,6 +886,14 @@ private[elasticsearch] final case class MatchAll(boost: Option[Double]) extends 
     Obj("match_all" -> Obj(Chunk.fromIterable(boost.map("boost" -> _.toJson))))
 }
 
+sealed trait MatchNoneQuery extends ElasticQuery[Any]
+
+private[elasticsearch] case object MatchNone extends MatchNoneQuery {
+
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
+    Obj("match_none" -> Obj())
+}
+
 sealed trait MatchBooleanPrefixQuery[S] extends ElasticQuery[S] with HasMinimumShouldMatch[MatchBooleanPrefixQuery[S]]
 
 private[elasticsearch] final case class MatchBooleanPrefix[S, A: ElasticPrimitive](
@@ -1039,6 +1047,26 @@ private[elasticsearch] final case class Nested[S](
           scoreMode.map("score_mode" -> _.toString.toLowerCase.toJson),
           ignoreUnmapped.map("ignore_unmapped" -> _.toJson),
           innerHitsField.map(_.toStringJsonPair(fieldPath.map(_ + "." + path).orElse(Some(path))))
+        ).flatten
+      )
+    )
+}
+
+sealed trait ParentIdQuery extends ElasticQuery[Any] with HasIgnoreUnmapped[ParentIdQuery]
+
+private[elasticsearch] final case class ParentId(childType: String, id: String, ignoreUnmapped: Option[Boolean])
+    extends ParentIdQuery { self =>
+
+  def ignoreUnmapped(value: Boolean): ParentIdQuery =
+    self.copy(ignoreUnmapped = Some(value))
+
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
+    Obj(
+      "parent_id" -> Obj(
+        Chunk(
+          Some("type" -> childType.toJson),
+          Some("id"   -> id.toJson),
+          ignoreUnmapped.map("ignore_unmapped" -> _.toJson)
         ).flatten
       )
     )
