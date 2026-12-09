@@ -16,94 +16,71 @@
 
 package zio.elasticsearch.executor.response
 
-import zio.json.{DeriveJsonDecoder, JsonDecoder, jsonField, jsonHint}
+import zio.json.ast.Json
+import zio.json.{DeriveJsonDecoder, JsonDecoder, jsonField}
 
-sealed trait BulkResponseItem {
-  def index: String
-  def id: String
-  def version: Option[Int]
-  def result: Option[String]
-  def shards: Option[Shards]
-  def status: Option[Int]
-  def error: Option[Error]
-}
+/**
+ * The outcome of one operation of a bulk request.
+ *
+ * @param operation
+ *   the operation the item belongs to
+ * @param version
+ *   the document version after the operation, if it succeeded
+ * @param error
+ *   the reason the operation failed, if it did
+ */
+final case class BulkResponseItem private[elasticsearch] (
+  operation: BulkOperation,
+  index: String,
+  id: String,
+  version: Option[Long],
+  result: Option[String],
+  shards: Option[Shards],
+  status: Option[Int],
+  error: Option[Error]
+)
 
 private[elasticsearch] object BulkResponseItem {
-  implicit val decoder: JsonDecoder[BulkResponseItem] = DeriveJsonDecoder.gen[BulkResponseItem]
+  implicit val decoder: JsonDecoder[BulkResponseItem] =
+    JsonDecoder[Json.Obj].mapOrFail { item =>
+      item.fields.toList match {
+        case (name, fields) :: Nil =>
+          for {
+            operation <- BulkOperation.fromString(name).toRight(s"Unknown bulk operation: $name")
+            fields    <- fields.as[BulkResponseItemFields].left.map(error => s".$name$error")
+          } yield fields.toItem(operation)
+        case _ =>
+          Left("Expected exactly one bulk operation per item")
+      }
+    }
 }
 
-@jsonHint("create")
-final case class CreateBulkResponse private[elasticsearch] (
+private[response] final case class BulkResponseItemFields(
   @jsonField("_index")
   index: String,
   @jsonField("_id")
   id: String,
   @jsonField("_version")
-  version: Option[Int],
+  version: Option[Long],
   result: Option[String],
   @jsonField("_shards")
   shards: Option[Shards],
   status: Option[Int],
   error: Option[Error]
-) extends BulkResponseItem
-
-private[elasticsearch] object CreateBulkResponse {
-  implicit val decoder: JsonDecoder[CreateBulkResponse] = DeriveJsonDecoder.gen[CreateBulkResponse]
+) {
+  def toItem(operation: BulkOperation): BulkResponseItem =
+    BulkResponseItem(
+      operation = operation,
+      index = index,
+      id = id,
+      version = version,
+      result = result,
+      shards = shards,
+      status = status,
+      error = error
+    )
 }
 
-@jsonHint("delete")
-final case class DeleteBulkResponse private[elasticsearch] (
-  @jsonField("_index")
-  index: String,
-  @jsonField("_id")
-  id: String,
-  @jsonField("_version")
-  version: Option[Int],
-  result: Option[String],
-  @jsonField("_shards")
-  shards: Option[Shards],
-  status: Option[Int],
-  error: Option[Error]
-) extends BulkResponseItem
-
-private[elasticsearch] object DeleteBulkResponse {
-  implicit val decoder: JsonDecoder[DeleteBulkResponse] = DeriveJsonDecoder.gen[DeleteBulkResponse]
-}
-
-@jsonHint("index")
-final case class IndexBulkResponse private[elasticsearch] (
-  @jsonField("_index")
-  index: String,
-  @jsonField("_id")
-  id: String,
-  @jsonField("_version")
-  version: Option[Int],
-  result: Option[String],
-  @jsonField("_shards")
-  shards: Option[Shards],
-  status: Option[Int],
-  error: Option[Error]
-) extends BulkResponseItem
-
-private[elasticsearch] object IndexBulkResponse {
-  implicit val decoder: JsonDecoder[IndexBulkResponse] = DeriveJsonDecoder.gen[IndexBulkResponse]
-}
-
-@jsonHint("update")
-final case class UpdateBulkResponse private[elasticsearch] (
-  @jsonField("_index")
-  index: String,
-  @jsonField("_id")
-  id: String,
-  @jsonField("_version")
-  version: Option[Int],
-  result: Option[String],
-  @jsonField("_shards")
-  shards: Option[Shards],
-  status: Option[Int],
-  error: Option[Error]
-) extends BulkResponseItem
-
-private[elasticsearch] object UpdateBulkResponse {
-  implicit val decoder: JsonDecoder[UpdateBulkResponse] = DeriveJsonDecoder.gen[UpdateBulkResponse]
+private[response] object BulkResponseItemFields {
+  implicit val decoder: JsonDecoder[BulkResponseItemFields] = DeriveJsonDecoder.gen[BulkResponseItemFields]
 }
