@@ -369,7 +369,6 @@ sealed trait FunctionScoreQuery[S] extends ElasticQuery[S] with HasBoost[Functio
    *   - [[zio.elasticsearch.query.FunctionScoreScoreMode.Max]]
    *   - [[zio.elasticsearch.query.FunctionScoreScoreMode.Min]]
    *   - [[zio.elasticsearch.query.FunctionScoreScoreMode.Multiply]]
-   *   - [[zio.elasticsearch.query.FunctionScoreScoreMode.None]]
    *   - [[zio.elasticsearch.query.FunctionScoreScoreMode.Sum]]
    * @return
    *   an instance of [[zio.elasticsearch.query.FunctionScoreQuery]] enriched with the `scoreMode` parameter.

@@ -744,6 +744,10 @@ object FunctionScoreScoreMode {
     override def toString: String = "multiply"
   }
 
+  @deprecated(
+    "Elasticsearch rejects `none` as a function_score `score_mode`. Use one of the other score modes instead.",
+    "0.7.0"
+  )
   case object None extends FunctionScoreScoreMode {
     override def toString: String = "none"
   }
