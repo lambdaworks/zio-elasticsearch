@@ -29,7 +29,9 @@ import zio.elasticsearch.request.options._
 import zio.elasticsearch.result.{
   AggregateResult,
   DeleteByQueryResult,
+  GetMappingResult,
   GetResult,
+  GetSettingsResult,
   KNNSearchResult,
   MultiGetResult,
   MultiSearchResult,
@@ -95,6 +97,19 @@ object ElasticRequest {
    */
   final def bulk(index: IndexName, requests: BulkableRequest[_, _]*): BulkRequest =
     Bulk(requests = Chunk.fromIterable(requests), index = Some(index), refresh = None, routing = None)
+
+  /**
+   * Constructs an instance of [[CloseIndexRequest]] used for closing the specified indices. A closed index blocks read
+   * and write operations, and allows static settings to be updated. Since Elasticsearch 8, closing indices by an index
+   * pattern is rejected unless the cluster setting `action.destructive_requires_name` is set to `false`.
+   *
+   * @param index
+   *   the index, indices or index pattern to close
+   * @return
+   *   an instance of [[CloseIndexRequest]] that represents the close index operation to be performed.
+   */
+  final def closeIndex[I: IndexSelector](index: I): CloseIndexRequest =
+    CloseIndex(selectors = index.toSelector)
 
   /**
    * Constructs an instance of [[CountRequest]] for counting all documents in the specified indices. If an index named
@@ -296,6 +311,28 @@ object ElasticRequest {
     GetById(index = index, id = id, refresh = None, routing = None)
 
   /**
+   * Constructs an instance of [[GetMappingRequest]] used for retrieving the mappings of the specified indices.
+   *
+   * @param index
+   *   the index, indices or index pattern to retrieve the mappings of
+   * @return
+   *   an instance of [[GetMappingRequest]] that represents the get mapping operation to be performed.
+   */
+  final def getMapping[I: IndexSelector](index: I): GetMappingRequest =
+    GetMapping(selectors = index.toSelector)
+
+  /**
+   * Constructs an instance of [[GetSettingsRequest]] used for retrieving the settings of the specified indices.
+   *
+   * @param index
+   *   the index, indices or index pattern to retrieve the settings of
+   * @return
+   *   an instance of [[GetSettingsRequest]] that represents the get settings operation to be performed.
+   */
+  final def getSettings[I: IndexSelector](index: I): GetSettingsRequest =
+    GetSettings(selectors = index.toSelector)
+
+  /**
    * Constructs an instance of [[KNNRequest]] used for performing a k-nearest neighbour (kNN) search. Given a query
    * vector, it finds the k closest vectors and returns those documents as search hits. Requires Elasticsearch 8.4 or
    * newer.
@@ -367,6 +404,32 @@ object ElasticRequest {
    */
   final def multiSearch(request: MultiSearchableRequest[_], requests: MultiSearchableRequest[_]*): MultiSearchRequest =
     MultiSearch(requests = Chunk.fromIterable(request +: requests), maxConcurrentSearches = None)
+
+  /**
+   * Constructs an instance of [[OpenIndexRequest]] used for opening the specified closed indices.
+   *
+   * @param index
+   *   the index, indices or index pattern to open
+   * @return
+   *   an instance of [[OpenIndexRequest]] that represents the open index operation to be performed.
+   */
+  final def openIndex[I: IndexSelector](index: I): OpenIndexRequest =
+    OpenIndex(selectors = index.toSelector)
+
+  /**
+   * Constructs an instance of [[PutMappingRequest]] used for adding properties to the mappings of the specified
+   * indices, or for changing the parameters of existing properties that can be updated. Elasticsearch rejects changes
+   * to the type of an existing property.
+   *
+   * @param index
+   *   the index, indices or index pattern whose mappings are updated
+   * @param mapping
+   *   the mapping to apply, as JSON (e.g. `{"properties":{"name":{"type":"keyword"}}}`)
+   * @return
+   *   an instance of [[PutMappingRequest]] that represents the put mapping operation to be performed.
+   */
+  final def putMapping[I: IndexSelector](index: I, mapping: String): PutMappingRequest =
+    PutMapping(selectors = index.toSelector, body = mapping)
 
   /**
    * Constructs an instance of [[RefreshRequest]] used for refreshing an index with the specified name.
@@ -537,6 +600,20 @@ object ElasticRequest {
     )
 
   /**
+   * Constructs an instance of [[UpdateSettingsRequest]] used for updating the settings of the specified indices. Static
+   * settings can only be updated on closed indices.
+   *
+   * @param index
+   *   the index, indices or index pattern whose settings are updated
+   * @param settings
+   *   the settings to apply, as JSON (e.g. `{"index":{"number_of_replicas":2}}`)
+   * @return
+   *   an instance of [[UpdateSettingsRequest]] that represents the update settings operation to be performed.
+   */
+  final def updateSettings[I: IndexSelector](index: I, settings: String): UpdateSettingsRequest =
+    UpdateSettings(selectors = index.toSelector, body = settings)
+
+  /**
    * Constructs an instance of [[CreateOrUpdateRequest]] used for creating or updating the document in the specified
    * index with specified ID.
    *
@@ -654,6 +731,10 @@ object ElasticRequest {
         )
     }.mkString(start = "", sep = "\n", end = "\n")
   }
+
+  sealed trait CloseIndexRequest extends ElasticRequest[Unit, Executable]
+
+  private[elasticsearch] final case class CloseIndex(selectors: String) extends CloseIndexRequest
 
   sealed trait CountRequest extends ElasticRequest[Long, Executable] with HasRouting[CountRequest]
 
@@ -833,6 +914,14 @@ object ElasticRequest {
       self.copy(routing = Some(value))
   }
 
+  sealed trait GetMappingRequest extends ElasticRequest[GetMappingResult, Executable]
+
+  private[elasticsearch] final case class GetMapping(selectors: String) extends GetMappingRequest
+
+  sealed trait GetSettingsRequest extends ElasticRequest[GetSettingsResult, Executable]
+
+  private[elasticsearch] final case class GetSettings(selectors: String) extends GetSettingsRequest
+
   sealed trait GetByIdRequest
       extends ElasticRequest[GetResult, Executable]
       with HasRefresh[GetByIdRequest]
@@ -981,6 +1070,14 @@ object ElasticRequest {
         .flatMap(r => Chunk(getMultiSearchHeader(selectors = r.selectors, routing = r.routing), r.toJson))
         .mkString(start = "", sep = "\n", end = "\n")
   }
+
+  sealed trait OpenIndexRequest extends ElasticRequest[Unit, Executable]
+
+  private[elasticsearch] final case class OpenIndex(selectors: String) extends OpenIndexRequest
+
+  sealed trait PutMappingRequest extends ElasticRequest[Unit, Executable]
+
+  private[elasticsearch] final case class PutMapping(selectors: String, body: String) extends PutMappingRequest
 
   sealed trait RefreshRequest extends ElasticRequest[Boolean, Executable]
 
@@ -1239,6 +1336,10 @@ object ElasticRequest {
         scriptJson merge Obj("query" -> q.toJson(fieldPath = None))
       )
   }
+
+  sealed trait UpdateSettingsRequest extends ElasticRequest[Unit, Executable]
+
+  private[elasticsearch] final case class UpdateSettings(selectors: String, body: String) extends UpdateSettingsRequest
 
   private def getMultiSearchHeader(selectors: String, routing: Option[Routing]): Json =
     Obj("index" -> selectors.toJson) merge routing.fold(Obj())(r => Obj("routing" -> Routing.unwrap(r).toJson))

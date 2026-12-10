@@ -19,6 +19,7 @@ using Newtypes from ZIO Prelude, to increase type-safety with no runtime overhea
 
 Elastic requests for creating and deleting return `CreationOutcome` and `DeletionOutcome` respectively, notifying us of the outcome of the request.
 The exception is `deleteByQuery`, which returns a `DeleteByQueryResult` with the number of deleted documents.
+Mappings and settings of existing indices are managed with `putMapping`, `getMapping`, `updateSettings` and `getSettings`, and indices are closed and opened with `closeIndex` and `openIndex`.
 
 ```scala
 import zio._

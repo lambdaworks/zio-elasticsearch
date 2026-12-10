@@ -95,6 +95,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     request match {
       case r: Aggregate                  => executeAggregate(r)
       case r: Bulk                       => executeBulk(r)
+      case r: CloseIndex                 => executeCloseIndex(r)
       case r: Count                      => executeCount(r)
       case r: Create[Executable]         => executeCreate(r)
       case r: CreateWithId[Executable]   => executeCreateWithId(r)
@@ -105,14 +106,19 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       case r: DeleteIndex                => executeDeleteIndex(r)
       case r: Exists                     => executeExists(r)
       case r: GetById                    => executeGetById(r)
+      case r: GetMapping                 => executeGetMapping(r)
+      case r: GetSettings                => executeGetSettings(r)
       case r: KNN                        => executeKnn(r)
       case r: MultiGet                   => executeMultiGet(r)
       case r: MultiSearch                => executeMultiSearch(r)
+      case r: OpenIndex                  => executeOpenIndex(r)
+      case r: PutMapping                 => executePutMapping(r)
       case r: Refresh                    => executeRefresh(r)
       case r: Search                     => executeSearch(r)
       case r: SearchAndAggregate         => executeSearchAndAggregate(r)
       case r: Update[Executable]         => executeUpdate(r)
       case r: UpdateByQuery              => executeUpdateByQuery(r)
+      case r: UpdateSettings             => executeUpdateSettings(r)
     }
 
   def stream(r: SearchRequest): Stream[Throwable, Item] =
@@ -142,6 +148,9 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       case (HttpOk, body) => decode[BulkResponse](body)
     }
   }
+
+  private def executeCloseIndex(r: CloseIndex): Task[Unit] =
+    send(post(uri"${esConfig.uri}/${r.selectors}/$Close")) { case (HttpOk, body) => acknowledged(body) }
 
   private def executeCount(r: Count): Task[Long] = {
     val req = baseRequest
@@ -293,6 +302,16 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         ZIO.succeed(new GetResult(doc = None))
     }
 
+  private def executeGetMapping(r: GetMapping): Task[GetMappingResult] =
+    send(baseRequest.get(uri"${esConfig.uri}/${r.selectors}/$Mapping")) { case (HttpOk, body) =>
+      byIndex(body, field = "mappings").map(new GetMappingResult(_))
+    }
+
+  private def executeGetSettings(r: GetSettings): Task[GetSettingsResult] =
+    send(baseRequest.get(uri"${esConfig.uri}/${r.selectors}/$Settings")) { case (HttpOk, body) =>
+      byIndex(body, field = "settings").map(new GetSettingsResult(_))
+    }
+
   private def executeGetByScroll(scrollId: String, config: StreamConfig): Task[(Chunk[Item], Option[String])] =
     send(
       jsonRequest(
@@ -362,6 +381,14 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       ).contentType(ApplicationNdJson).body(r.body)
     ) { case (HttpOk, body) =>
       decode[MultiSearchResponse](body).map(response => new MultiSearchResult(response.responses.map(multiSearchItem)))
+    }
+
+  private def executeOpenIndex(r: OpenIndex): Task[Unit] =
+    send(post(uri"${esConfig.uri}/${r.selectors}/$Open")) { case (HttpOk, body) => acknowledged(body) }
+
+  private def executePutMapping(r: PutMapping): Task[Unit] =
+    send(baseRequest.put(uri"${esConfig.uri}/${r.selectors}/$Mapping").contentType(ApplicationJson).body(r.body)) {
+      case (HttpOk, body) => acknowledged(body)
     }
 
   private def executeRefresh(r: Refresh): Task[Boolean] =
@@ -486,10 +513,42 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         )
     }
 
+  private def executeUpdateSettings(r: UpdateSettings): Task[Unit] =
+    send(baseRequest.put(uri"${esConfig.uri}/${r.selectors}/$Settings").contentType(ApplicationJson).body(r.body)) {
+      case (HttpOk, body) => acknowledged(body)
+    }
+
+  /**
+   * Succeeds if Elasticsearch acknowledged the request, and fails with [[zio.elasticsearch.result.ElasticException]] if
+   * it responded with `acknowledged: false`, which means the change was not confirmed by the cluster before the timeout
+   * and may not be in effect yet.
+   */
+  private def acknowledged(body: String): Task[Unit] =
+    decode[AcknowledgedResponse](body).flatMap { response =>
+      if (response.acknowledged) ZIO.unit
+      else ZIO.fail(new ElasticException("The request was not acknowledged by Elasticsearch before the timeout."))
+    }
+
   private def aggregations(
     response: SearchWithAggregationsResponse
   ): IO[DecodingException, Map[String, AggregationResult]] =
     ZIO.fromEither(response.aggs).mapError(error => DecodingException(s"Could not parse aggregations: $error"))
+
+  /**
+   * Decodes a response that holds an object for each index, such as the response of get mapping or get settings, and
+   * takes the given field of the object of each index.
+   */
+  private def byIndex(body: String, field: String): IO[DecodingException, Map[String, Json]] =
+    decode[Map[String, Json]](body).flatMap { indices =>
+      ZIO
+        .foreach(indices) { case (index, json) =>
+          json.get(JsonCursor.field(field)) match {
+            case Right(value) => ZIO.succeed(index -> value)
+            case Left(_)      =>
+              ZIO.fail(DecodingException(s"Could not parse the response: missing field $field of index $index."))
+          }
+        }
+    }
 
   private def decode[A: JsonDecoder](body: String, subject: String = "the response"): IO[DecodingException, A] =
     ZIO.fromEither(body.fromJson[A]).mapError(error => DecodingException(s"Could not parse $subject: $error"))
@@ -717,18 +776,22 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
 private[elasticsearch] object HttpExecutor {
 
   private final val Bulk          = "_bulk"
+  private final val Close         = "_close"
   private final val Count         = "_count"
   private final val Create        = "_create"
   private final val DeleteByQuery = "_delete_by_query"
   private final val Doc           = "_doc"
   private final val KeepAlive     = "keep_alive"
+  private final val Mapping       = "_mapping"
   private final val Mget          = "_mget"
   private final val Msearch       = "_msearch"
+  private final val Open          = "_open"
   private final val PointInTime   = "_pit"
   private final val Refresh       = "_refresh"
   private final val Scroll        = "scroll"
   private final val ScrollId      = "scroll_id"
   private final val Search        = "_search"
+  private final val Settings      = "_settings"
   private final val ShardDoc      = "_shard_doc"
   private final val Update        = "_update"
   private final val UpdateByQuery = "_update_by_query"
@@ -750,6 +813,12 @@ private[elasticsearch] object HttpExecutor {
   private[elasticsearch] final val NodeDownTimeout: Duration = 30.seconds
 
   private final case class SearchAfterPage(items: Chunk[Item], pitId: String, searchAfter: Option[Json])
+
+  private[elasticsearch] final case class AcknowledgedResponse(acknowledged: Boolean)
+  object AcknowledgedResponse {
+    implicit val decoder: JsonDecoder[AcknowledgedResponse] =
+      DeriveJsonDecoder.gen[AcknowledgedResponse]
+  }
 
   private[elasticsearch] final case class PointInTimeResponse(id: String)
   object PointInTimeResponse {

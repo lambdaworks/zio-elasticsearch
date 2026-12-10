@@ -376,6 +376,11 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           ) &&
           assert(RefreshPolicy.WaitFor.toString)(equalTo("wait_for"))
         },
+        test("closeIndex") {
+          assert(closeIndex(Index))(equalTo(CloseIndex(Index.toSelector))) &&
+          assert(closeIndex(Indices))(equalTo(CloseIndex(Indices.toSelector))) &&
+          assert(closeIndex(Pattern))(equalTo(CloseIndex(Pattern.toSelector)))
+        },
         test("count") {
           val countRequest              = count(Index)
           val countRequestWithQuery     = count(Index, Query)
@@ -627,6 +632,11 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           assert(existsRequest)(equalTo(Exists(index = Index, id = DocId, routing = None))) &&
           assert(existsRequestWithRouting)(equalTo(Exists(index = Index, id = DocId, routing = Some(RoutingValue))))
         },
+        test("getMapping") {
+          assert(getMapping(Index))(equalTo(GetMapping(Index.toSelector))) &&
+          assert(getMapping(Indices))(equalTo(GetMapping(Indices.toSelector))) &&
+          assert(getMapping(Pattern))(equalTo(GetMapping(Pattern.toSelector)))
+        },
         test("getById") {
           val getByIdRequest              = getById(index = Index, id = DocId)
           val getByIdRequestWithRefresh   = getById(index = Index, id = DocId).refreshTrue
@@ -641,6 +651,11 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           ) && assert(getByIdRequestWithAllParams)(
             equalTo(GetById(index = Index, id = DocId, refresh = Some(true), routing = Some(RoutingValue)))
           )
+        },
+        test("getSettings") {
+          assert(getSettings(Index))(equalTo(GetSettings(Index.toSelector))) &&
+          assert(getSettings(Indices))(equalTo(GetSettings(Indices.toSelector))) &&
+          assert(getSettings(Pattern))(equalTo(GetSettings(Pattern.toSelector)))
         },
         test("knnSearch") {
           val knnSearchRequest            = knnSearch(selectors = Index, query = KnnQuery)
@@ -741,6 +756,22 @@ object ElasticRequestSpec extends ZIOSpecDefault {
             equalTo(
               MultiSearch(requests = Chunk(search(selectors = Index, query = Query)), maxConcurrentSearches = Some(2))
             )
+          )
+        },
+        test("openIndex") {
+          assert(openIndex(Index))(equalTo(OpenIndex(Index.toSelector))) &&
+          assert(openIndex(Indices))(equalTo(OpenIndex(Indices.toSelector))) &&
+          assert(openIndex(Pattern))(equalTo(OpenIndex(Pattern.toSelector)))
+        },
+        test("putMapping") {
+          assert(putMapping(index = Index, mapping = "definition"))(
+            equalTo(PutMapping(selectors = Index.toSelector, body = "definition"))
+          ) &&
+          assert(putMapping(index = Indices, mapping = "definition"))(
+            equalTo(PutMapping(selectors = Indices.toSelector, body = "definition"))
+          ) &&
+          assert(putMapping(index = Pattern, mapping = "definition"))(
+            equalTo(PutMapping(selectors = Pattern.toSelector, body = "definition"))
           )
         },
         test("refresh") {
@@ -1297,6 +1328,17 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                 routing = Some(RoutingValue)
               )
             )
+          )
+        },
+        test("updateSettings") {
+          assert(updateSettings(index = Index, settings = "definition"))(
+            equalTo(UpdateSettings(selectors = Index.toSelector, body = "definition"))
+          ) &&
+          assert(updateSettings(index = Indices, settings = "definition"))(
+            equalTo(UpdateSettings(selectors = Indices.toSelector, body = "definition"))
+          ) &&
+          assert(updateSettings(index = Pattern, settings = "definition"))(
+            equalTo(UpdateSettings(selectors = Pattern.toSelector, body = "definition"))
           )
         },
         test("updateByScript") {
@@ -2371,6 +2413,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
   private val DocId2           = DocumentId("documentid2")
   private val Index            = IndexName("index")
   private val Index2           = IndexName("index2")
+  private val Pattern          = IndexPattern("index*")
   private val MaxAggregation   = ElasticAggregation.maxAggregation(name = "aggregation", field = TestDocument.intField)
   private val Indices          = MultiIndex.names(Index, IndexName("index2"))
   private val Query            = ElasticQuery.range(TestDocument.intField).gte(10)
