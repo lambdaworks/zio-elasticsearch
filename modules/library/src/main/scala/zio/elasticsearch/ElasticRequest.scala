@@ -22,6 +22,7 @@ import zio.elasticsearch.IndexSelector.IndexNameSyntax
 import zio.elasticsearch.aggregation.ElasticAggregation
 import zio.elasticsearch.executor.response.BulkResponse
 import zio.elasticsearch.highlights.Highlights
+import zio.elasticsearch.mappings.Mapping
 import zio.elasticsearch.query.sort.Sort
 import zio.elasticsearch.query.{ElasticQuery, KNNQuery}
 import zio.elasticsearch.request._
@@ -229,6 +230,51 @@ object ElasticRequest {
     CreateIndex(index = index, definition = Some(definition))
 
   /**
+   * Constructs an instance of [[CreateIndexRequest]] used for creating an index with the specified mapping.
+   *
+   * @param index
+   *   the name of the index to be created
+   * @param mapping
+   *   the [[zio.elasticsearch.mappings.Mapping]] of the index
+   * @return
+   *   an instance of [[CreateIndexRequest]] that represents the create index operation to be performed.
+   */
+  final def createIndex(index: IndexName, mapping: Mapping): CreateIndexRequest =
+    CreateIndex(index = index, definition = Some(Obj("mappings" -> mapping.toJson).toString))
+
+  /**
+   * Constructs an instance of [[CreateIndexRequest]] used for creating an index with the specified settings.
+   *
+   * @param index
+   *   the name of the index to be created
+   * @param settings
+   *   the [[zio.elasticsearch.request.IndexSettings]] of the index
+   * @return
+   *   an instance of [[CreateIndexRequest]] that represents the create index operation to be performed.
+   */
+  final def createIndex(index: IndexName, settings: IndexSettings): CreateIndexRequest =
+    CreateIndex(index = index, definition = Some(Obj("settings" -> settings.toJson).toString))
+
+  /**
+   * Constructs an instance of [[CreateIndexRequest]] used for creating an index with the specified settings and
+   * mapping.
+   *
+   * @param index
+   *   the name of the index to be created
+   * @param settings
+   *   the [[zio.elasticsearch.request.IndexSettings]] of the index
+   * @param mapping
+   *   the [[zio.elasticsearch.mappings.Mapping]] of the index
+   * @return
+   *   an instance of [[CreateIndexRequest]] that represents the create index operation to be performed.
+   */
+  final def createIndex(index: IndexName, settings: IndexSettings, mapping: Mapping): CreateIndexRequest =
+    CreateIndex(
+      index = index,
+      definition = Some(Obj("settings" -> settings.toJson, "mappings" -> mapping.toJson).toString)
+    )
+
+  /**
    * Constructs an instance of [[DeleteByIdRequest]] used for deleting a document from the specified index by specified
    * ID.
    *
@@ -424,6 +470,20 @@ object ElasticRequest {
    * @param index
    *   the index, indices or index pattern whose mappings are updated
    * @param mapping
+   *   the [[zio.elasticsearch.mappings.Mapping]] to apply
+   * @return
+   *   an instance of [[PutMappingRequest]] that represents the put mapping operation to be performed.
+   */
+  final def putMapping[I: IndexSelector](index: I, mapping: Mapping): PutMappingRequest =
+    PutMapping(selectors = index.toSelector, body = mapping.toJson.toString)
+
+  /**
+   * Constructs an instance of [[PutMappingRequest]] used for updating the mappings of the specified indices with a
+   * mapping given as JSON.
+   *
+   * @param index
+   *   the index, indices or index pattern whose mappings are updated
+   * @param mapping
    *   the mapping to apply, as JSON (e.g. `{"properties":{"name":{"type":"keyword"}}}`)
    * @return
    *   an instance of [[PutMappingRequest]] that represents the put mapping operation to be performed.
@@ -602,6 +662,20 @@ object ElasticRequest {
   /**
    * Constructs an instance of [[UpdateSettingsRequest]] used for updating the settings of the specified indices. Static
    * settings can only be updated on closed indices.
+   *
+   * @param index
+   *   the index, indices or index pattern whose settings are updated
+   * @param settings
+   *   the [[zio.elasticsearch.request.IndexSettings]] to apply
+   * @return
+   *   an instance of [[UpdateSettingsRequest]] that represents the update settings operation to be performed.
+   */
+  final def updateSettings[I: IndexSelector](index: I, settings: IndexSettings): UpdateSettingsRequest =
+    UpdateSettings(selectors = index.toSelector, body = settings.toJson.toString)
+
+  /**
+   * Constructs an instance of [[UpdateSettingsRequest]] used for updating the settings of the specified indices with
+   * settings given as JSON.
    *
    * @param index
    *   the index, indices or index pattern whose settings are updated

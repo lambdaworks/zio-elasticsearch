@@ -19,7 +19,7 @@ using Newtypes from ZIO Prelude, to increase type-safety with no runtime overhea
 
 Elastic requests for creating and deleting return `CreationOutcome` and `DeletionOutcome` respectively, notifying us of the outcome of the request.
 The exception is `deleteByQuery`, which returns a `DeleteByQueryResult` with the number of deleted documents.
-Mappings and settings of existing indices are managed with `putMapping`, `getMapping`, `updateSettings` and `getSettings`, and indices are closed and opened with `closeIndex` and `openIndex`.
+Mappings and settings of existing indices are managed with `putMapping`, `getMapping`, `updateSettings` and `getSettings`, and indices are closed and opened with `closeIndex` and `openIndex` (see [Mappings and Settings](elastic_mapping.md)).
 
 ```scala
 import zio._
@@ -31,6 +31,9 @@ val createIndexWithoutMappingResult: RIO[Elasticsearch, CreationOutcome] =
         
 val createIndexWithMappingResult: RIO[Elasticsearch, CreationOutcome] =
   Elasticsearch.execute(createIndex(IndexName("index"), "..."))
+
+val createIndexWithTypedMappingResult: RIO[Elasticsearch, CreationOutcome] =
+  Elasticsearch.execute(createIndex(IndexName("index"), ElasticMapping.mapping(ElasticMapping.keywordProperty("id"))))
       
 val deleteIndexResult: RIO[Elasticsearch, DeletionOutcome] =
   Elasticsearch.execute(deleteIndex(IndexName("index")))

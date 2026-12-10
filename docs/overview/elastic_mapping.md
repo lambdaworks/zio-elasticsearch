@@ -1,0 +1,119 @@
+---
+id: overview_elastic_mapping
+title: "Mappings and Settings"
+description: "How to describe Elasticsearch index mappings and index settings with the typed Mapping and IndexSettings DSL in ZIO Elasticsearch."
+---
+
+The mapping of an index describes its fields (properties) and how they are indexed, while its settings configure the index itself, such as its number of replicas or how often it is refreshed.
+Both can be described with typed values, used when [creating an index](requests/elastic_request_create_index.md), [updating mappings](requests/elastic_request_put_mapping.md) or [updating settings](requests/elastic_request_update_settings.md).
+Every request that accepts a typed mapping or typed settings also accepts them as JSON, for the parts of the Elasticsearch API that the DSL does not cover.
+
+## Mapping
+
+A mapping is described with the `Mapping` data type, which can be constructed from the DSL methods found under the following import:
+```scala
+import zio.elasticsearch.ElasticMapping._
+```
+
+You can create a `Mapping` from one or more properties using the `mapping` method:
+```scala
+import zio.elasticsearch.mappings.Mapping
+
+val userMapping: Mapping =
+  mapping(
+    keywordProperty("id"),
+    textProperty("name"),
+    integerProperty("age"),
+    dateProperty("registeredAt").format("yyyy-MM-dd")
+  )
+```
+
+Properties can also be created from [type-safe](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_zio_prelude_schema) fields:
+```scala
+val typeSafeMapping: Mapping = mapping(keywordProperty(User.id), textProperty(User.name), integerProperty(User.age))
+```
+
+You can choose how fields of a document that are not in the mapping are handled with `dynamic`:
+```scala
+import zio.elasticsearch.mappings.DynamicMapping
+
+val strictMapping: Mapping = mapping(keywordProperty("id")).dynamic(DynamicMapping.Strict)
+```
+
+`DynamicMapping` can be `True` (the default, new fields are added to the mapping), `False` (new fields are kept in `_source` but not indexed), `Strict` (documents with new fields are rejected) or `Runtime` (new fields are added as runtime fields, Elasticsearch 7.11 or newer).
+
+### Properties
+
+The following properties are available:
+
+| DSL method                                | Elasticsearch type                                    | Parameters                                                                     |
+|-------------------------------------------|-------------------------------------------------------|--------------------------------------------------------------------------------|
+| `booleanProperty`                         | `boolean`                                             | `docValues`, `index`, `store`                                                  |
+| `byteProperty`, `shortProperty`, `integerProperty`, `longProperty`, `floatProperty`, `doubleProperty` | `byte`, `short`, `integer`, `long`, `float`, `double` | `docValues`, `index`, `store` |
+| `dateProperty`                            | `date`                                                | `docValues`, `format`, `index`, `store`                                        |
+| `denseVectorProperty(field, dims)`        | `dense_vector`                                        |                                                                                |
+| `geoPointProperty`                        | `geo_point`                                           | `docValues`, `index`, `store`                                                  |
+| `geoShapeProperty`                        | `geo_shape`                                           |                                                                                |
+| `keywordProperty`                         | `keyword`                                             | `docValues`, `fields`, `ignoreAbove`, `index`, `normalizer`, `store`           |
+| `nestedProperty(field, properties*)`      | `nested`                                              | `dynamic`                                                                      |
+| `objectProperty(field, properties*)`      | `object`                                              | `dynamic`                                                                      |
+| `textProperty`                            | `text`                                                | `analyzer`, `fields`, `index`, `searchAnalyzer`, `store`                       |
+
+For example:
+```scala
+val keyword = keywordProperty("tag").ignoreAbove(256).normalizer("lowercase")
+val text    = textProperty("description").analyzer("english").searchAnalyzer("standard")
+val number  = longProperty("views").index(false)
+```
+
+When several properties have the same name, the last one wins. Properties of `object` and `nested` fields are named relative to the field they belong to, so type-safe fields used inside them should be fields of the inner type:
+```scala
+val addresses =
+  nestedProperty(
+    "addresses",
+    keywordProperty("city"),
+    objectProperty("location", geoPointProperty("point"))
+  )
+```
+
+Multi-fields index the same value in other ways. They are added to `keyword` and `text` properties with `fields`, and are searched as `field.name`. Any property except `object` and `nested` ones can be a multi-field:
+```scala
+// `title` can be searched as text, and `title.raw` as a keyword
+val title = textProperty("title").fields(keywordProperty("raw"))
+```
+
+## Settings
+
+Index settings are described with the `IndexSettings` data type, built from `IndexSettings.empty`:
+```scala
+import zio._
+import zio.elasticsearch.request.IndexSettings
+
+val settings: IndexSettings =
+  IndexSettings.empty
+    .numberOfShards(3)
+    .numberOfReplicas(1)
+    .refreshInterval(30.seconds)
+    .maxResultWindow(20000)
+```
+
+| Method                  | Elasticsearch setting                                            |
+|-------------------------|------------------------------------------------------------------|
+| `numberOfShards(n)`     | `index.number_of_shards` (static, can only be set at creation)   |
+| `numberOfReplicas(n)`   | `index.number_of_replicas`                                       |
+| `refreshInterval(d)`    | `index.refresh_interval` (a negative interval disables refresh)  |
+| `disableRefresh`        | `index.refresh_interval` set to `-1`                             |
+| `maxResultWindow(n)`    | `index.max_result_window`                                        |
+| `setting(name, value)`  | any other setting, for example `index.blocks.write`              |
+
+Disabling the periodic refresh speeds up the indexing of many documents:
+```scala
+val bulkLoadSettings: IndexSettings = IndexSettings.empty.disableRefresh.numberOfReplicas(0)
+```
+
+Settings without a dedicated method can be set with `setting`. The `index.` prefix is added to names that do not start with it:
+```scala
+val readOnly: IndexSettings = IndexSettings.empty.setting("index.blocks.write", true)
+```
+
+When the same setting is set more than once, the last value wins.
