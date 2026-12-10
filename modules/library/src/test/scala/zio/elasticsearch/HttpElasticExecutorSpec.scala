@@ -29,13 +29,15 @@ import zio.elasticsearch.executor.response.{
   Shards
 }
 import zio.elasticsearch.request.CreationOutcome.{AlreadyExists, Created}
-import zio.elasticsearch.request.DeletionOutcome.Deleted
+import zio.elasticsearch.request.DeletionOutcome.{Deleted, NotFound}
 import zio.elasticsearch.request.UpdateConflicts.{Abort, Proceed}
-import zio.elasticsearch.request.UpdateOutcome
+import zio.elasticsearch.request.{AliasAction, UpdateOutcome}
 import zio.elasticsearch.result.{
   DecodingException,
   DeleteByQueryResult,
   ElasticException,
+  ElasticHttpException,
+  IndexAlias,
   Item,
   MultiGetItem,
   MultiGetResult,
@@ -80,6 +82,13 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
           )
 
         assertZIO(executorAggregate)(equalTo(expectedTermsAggregationResult))
+      },
+      test("aliasExists") {
+        val executorAliasExists        = Elasticsearch.execute(ElasticRequest.aliasExists(IndexName("alias")))
+        val executorMissingAliasExists =
+          Elasticsearch.execute(ElasticRequest.aliasExists(index = index, alias = IndexName("missing-alias")))
+
+        assertZIO(executorAliasExists)(isTrue) && assertZIO(executorMissingAliasExists)(isFalse)
       },
       test("bulk") {
         val executorBulk = Elasticsearch.execute(ElasticRequest.bulk(ElasticRequest.create(index, doc)).refreshTrue)
@@ -227,6 +236,13 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
           fails(isSubtype[ElasticException](hasMessage(containsString("mapper_parsing_exception"))))
         )
       },
+      test("deleteAlias") {
+        val executorDeleteAlias        = Elasticsearch.execute(ElasticRequest.deleteAlias(index, IndexName("alias")))
+        val executorDeleteMissingAlias =
+          Elasticsearch.execute(ElasticRequest.deleteAlias(index, IndexName("missing-alias")))
+
+        assertZIO(executorDeleteAlias)(equalTo(Deleted)) && assertZIO(executorDeleteMissingAlias)(equalTo(NotFound))
+      },
       test("deleteById") {
         val executorDeleteById =
           Elasticsearch.execute(
@@ -276,6 +292,71 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
           )
 
         assertZIO(executorExists)(isTrue)
+      },
+      test("getAlias") {
+        val executorGetAlias        = Elasticsearch.execute(ElasticRequest.getAlias(IndexName("alias")))
+        val executorGetMissingAlias =
+          Elasticsearch.execute(ElasticRequest.getAlias(index = index, alias = IndexName("missing-alias")))
+
+        assertZIO(executorGetAlias)(
+          equalTo(
+            Chunk(
+              IndexAlias(
+                index = "repositories",
+                alias = "alias",
+                filter = Some(Obj("term" -> Obj("booleanField" -> Json.Bool(true)))),
+                indexRouting = Some(Routing("routing")),
+                searchRouting = Some(Routing("routing")),
+                isWriteIndex = Some(true)
+              ),
+              IndexAlias(index = "repositories-2", alias = "alias")
+            )
+          )
+        ) && assertZIO(executorGetMissingAlias)(isEmpty)
+      },
+      test("getAliases") {
+        val executorGetAliases = Elasticsearch.execute(ElasticRequest.getAliases(index))
+
+        assertZIO(executorGetAliases)(
+          equalTo(
+            Chunk(
+              IndexAlias(index = "repositories", alias = "first", indexRouting = Some(Routing("routing"))),
+              IndexAlias(index = "repositories", alias = "second")
+            )
+          )
+        )
+      },
+      test("getAliases of an index named status") {
+        val executorGetAliases = Elasticsearch.execute(ElasticRequest.getAliases(IndexName("status")))
+
+        assertZIO(executorGetAliases)(equalTo(Chunk(IndexAlias(index = "status", alias = "alias"))))
+      },
+      test("getAliases fails when an index does not exist") {
+        val executorGetAliases = Elasticsearch.execute(ElasticRequest.getAliases(IndexName("missing-index")))
+
+        assertZIO(executorGetAliases.exit)(
+          fails(
+            isSubtype[ElasticHttpException](
+              hasField[ElasticHttpException, Int]("status", _.status, equalTo(404)) &&
+                hasField[ElasticHttpException, Option[String]](
+                  "type",
+                  _.`type`,
+                  isSome(equalTo("index_not_found_exception"))
+                )
+            )
+          )
+        )
+      },
+      test("getAliases fails when the response cannot be decoded") {
+        val executorGetAliases = Elasticsearch.execute(ElasticRequest.getAliases(IndexName("undecodable-aliases")))
+
+        assertZIO(executorGetAliases.exit)(
+          fails(
+            isSubtype[DecodingException](
+              hasMessage(startsWithString("Could not parse aliases: alias [undecodable-aliases/alias]"))
+            )
+          )
+        )
       },
       test("getById") {
         val executorGetById =
@@ -575,6 +656,45 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
           )
 
         assertZIO(executorUpdate)(equalTo(UpdateOutcome.Updated))
+      },
+      test("updateAliases") {
+        val executorUpdateAliases =
+          Elasticsearch.execute(
+            ElasticRequest.updateAliases(
+              AliasAction.add(index = index, alias = IndexName("alias")).filter(matchAll).isWriteIndex(true),
+              AliasAction.remove(index = IndexName("old-repositories"), alias = IndexName("alias"))
+            )
+          )
+
+        assertZIO(executorUpdateAliases)(isUnit)
+      },
+      test("updateAliases fails when an action fails") {
+        val executorUpdateAliases =
+          Elasticsearch.execute(
+            ElasticRequest.updateAliases(
+              AliasAction.add(index = index, alias = IndexName("alias")),
+              AliasAction.remove(index = index, alias = IndexName("missing-alias"))
+            )
+          )
+
+        assertZIO(executorUpdateAliases.exit)(
+          fails(
+            isSubtype[ElasticHttpException](
+              hasField[ElasticHttpException, Int]("status", _.status, equalTo(404)) &&
+                hasField[ElasticHttpException, Option[String]](
+                  "type",
+                  _.`type`,
+                  isSome(equalTo("aliases_not_found_exception"))
+                ) &&
+                hasMessage(
+                  equalTo(
+                    "Elasticsearch responded with status 404, aliases_not_found_exception: aliases [missing-alias] missing"
+                  )
+                ) &&
+                hasField[ElasticHttpException, String]("body", _.body, containsString("action_results"))
+            )
+          )
+        )
       },
       test("updateAllByQuery") {
         val executorUpdateAllByQuery =

@@ -30,6 +30,7 @@ import zio.elasticsearch.result.{
   AggregateResult,
   DeleteByQueryResult,
   GetResult,
+  IndexAlias,
   KNNSearchResult,
   MultiGetResult,
   MultiSearchResult,
@@ -70,6 +71,31 @@ object ElasticRequest {
    */
   final def aggregate[I: IndexSelector](selectors: I, aggregation: ElasticAggregation): AggregateRequest =
     Aggregate(selectors = selectors.toSelector, aggregation = aggregation)
+
+  /**
+   * Constructs an instance of [[AliasExistsRequest]] used for checking whether an alias exists.
+   *
+   * @param alias
+   *   the name of the alias to check for existence
+   * @return
+   *   an instance of [[AliasExistsRequest]] that represents the alias exists operation to be performed.
+   */
+  final def aliasExists(alias: IndexName): AliasExistsRequest =
+    AliasExists(selectors = None, alias = alias)
+
+  /**
+   * Constructs an instance of [[AliasExistsRequest]] used for checking whether an alias points to any of the specified
+   * indices. If an index does not exist, the alias is reported as missing.
+   *
+   * @param index
+   *   the index, indices or index pattern the alias should point to
+   * @param alias
+   *   the name of the alias to check for existence
+   * @return
+   *   an instance of [[AliasExistsRequest]] that represents the alias exists operation to be performed.
+   */
+  final def aliasExists[I: IndexSelector](index: I, alias: IndexName): AliasExistsRequest =
+    AliasExists(selectors = Some(index.toSelector), alias = alias)
 
   /**
    * Constructs an instance of [[BulkRequest]] using the specified requests.
@@ -214,6 +240,20 @@ object ElasticRequest {
     CreateIndex(index = index, definition = Some(definition))
 
   /**
+   * Constructs an instance of [[DeleteAliasRequest]] used for removing an alias from the specified indices. The result
+   * is `NotFound` if the alias or an index does not exist.
+   *
+   * @param index
+   *   the index, indices or index pattern to remove the alias from
+   * @param alias
+   *   the name of the alias to remove
+   * @return
+   *   an instance of [[DeleteAliasRequest]] that represents the delete alias operation to be performed.
+   */
+  final def deleteAlias[I: IndexSelector](index: I, alias: IndexName): DeleteAliasRequest =
+    DeleteAlias(selectors = index.toSelector, alias = alias)
+
+  /**
    * Constructs an instance of [[DeleteByIdRequest]] used for deleting a document from the specified index by specified
    * ID.
    *
@@ -280,6 +320,45 @@ object ElasticRequest {
    */
   final def exists(index: IndexName, id: DocumentId): ExistsRequest =
     Exists(index = index, id = id, routing = None)
+
+  /**
+   * Constructs an instance of [[GetAliasesRequest]] used for retrieving the indices an alias points to, together with
+   * the options of the alias for each index. The result is empty if the alias does not exist.
+   *
+   * @param alias
+   *   the name of the alias to retrieve
+   * @return
+   *   an instance of [[GetAliasesRequest]] that represents the get aliases operation to be performed.
+   */
+  final def getAlias(alias: IndexName): GetAliasesRequest =
+    GetAliases(selectors = None, alias = Some(alias))
+
+  /**
+   * Constructs an instance of [[GetAliasesRequest]] used for retrieving an alias of the specified indices. The result
+   * is empty if the alias does not point to any of the indices, and the request fails with an
+   * `index_not_found_exception` if an index does not exist.
+   *
+   * @param index
+   *   the index, indices or index pattern to retrieve the alias of
+   * @param alias
+   *   the name of the alias to retrieve
+   * @return
+   *   an instance of [[GetAliasesRequest]] that represents the get aliases operation to be performed.
+   */
+  final def getAlias[I: IndexSelector](index: I, alias: IndexName): GetAliasesRequest =
+    GetAliases(selectors = Some(index.toSelector), alias = Some(alias))
+
+  /**
+   * Constructs an instance of [[GetAliasesRequest]] used for retrieving all aliases of the specified indices. The
+   * request fails with an `index_not_found_exception` if an index does not exist.
+   *
+   * @param index
+   *   the index, indices or index pattern to retrieve the aliases of
+   * @return
+   *   an instance of [[GetAliasesRequest]] that represents the get aliases operation to be performed.
+   */
+  final def getAliases[I: IndexSelector](index: I): GetAliasesRequest =
+    GetAliases(selectors = Some(index.toSelector), alias = None)
 
   /**
    * Constructs an instance of [[GetByIdRequest]] used for retrieving the document from specified index, by specified
@@ -465,6 +544,24 @@ object ElasticRequest {
     )
 
   /**
+   * Constructs an instance of [[UpdateAliasesRequest]] used for adding and removing aliases and deleting indices in a
+   * single atomic request, built with the [[zio.elasticsearch.request.AliasAction]] constructors. If an action fails,
+   * the request fails with an [[zio.elasticsearch.result.ElasticHttpException]] describing the error of the first
+   * failed action, and the whole response is available in its `body`. Note that Elasticsearch 8.14 and later still
+   * apply the other actions of a request with several actions, and that older versions ignore the removal of a missing
+   * alias if another action of the request succeeds.
+   *
+   * @param action
+   *   the first [[zio.elasticsearch.request.AliasAction]] to perform
+   * @param actions
+   *   the rest of the [[zio.elasticsearch.request.AliasAction]]s to perform
+   * @return
+   *   an instance of [[UpdateAliasesRequest]] that represents the update aliases operation to be performed.
+   */
+  final def updateAliases(action: AliasAction, actions: AliasAction*): UpdateAliasesRequest =
+    UpdateAliases(actions = Chunk.fromIterable(action +: actions))
+
+  /**
    * Constructs an instance of [[UpdateByQueryRequest]] used for updating all documents in the specified indices. Note
    * that a pattern or `MultiIndex` targets every matching index, and that a pattern that matches no index succeeds
    * without changing anything. If an index named in a `MultiIndex` does not exist, the request fails with an
@@ -581,6 +678,11 @@ object ElasticRequest {
 
     private[elasticsearch] def toJson: Json = Obj("size" -> 0.toJson, "aggs" -> aggregation.toJson)
   }
+
+  sealed trait AliasExistsRequest extends ElasticRequest[Boolean, Executable]
+
+  private[elasticsearch] final case class AliasExists(selectors: Option[String], alias: IndexName)
+      extends AliasExistsRequest
 
   sealed trait BulkRequest
       extends ElasticRequest[BulkResponse, Executable]
@@ -755,6 +857,10 @@ object ElasticRequest {
       document.json
   }
 
+  sealed trait DeleteAliasRequest extends ElasticRequest[DeletionOutcome, Executable]
+
+  private[elasticsearch] final case class DeleteAlias(selectors: String, alias: IndexName) extends DeleteAliasRequest
+
   sealed trait DeleteByIdRequest[X <: IsExecutable]
       extends BulkableRequest[DeletionOutcome, X]
       with HasRefreshPolicy[DeleteByIdRequest[X]]
@@ -832,6 +938,11 @@ object ElasticRequest {
     def routing(value: Routing): ExistsRequest =
       self.copy(routing = Some(value))
   }
+
+  sealed trait GetAliasesRequest extends ElasticRequest[Chunk[IndexAlias], Executable]
+
+  private[elasticsearch] final case class GetAliases(selectors: Option[String], alias: Option[IndexName])
+      extends GetAliasesRequest
 
   sealed trait GetByIdRequest
       extends ElasticRequest[GetResult, Executable]
@@ -1197,6 +1308,13 @@ object ElasticRequest {
 
       body.append('}').toString
     }
+  }
+
+  sealed trait UpdateAliasesRequest extends ElasticRequest[Unit, Executable]
+
+  private[elasticsearch] final case class UpdateAliases(actions: Chunk[AliasAction]) extends UpdateAliasesRequest {
+    private[elasticsearch] def toJson: Json =
+      Obj("actions" -> Arr(actions.map(_.toJson)))
   }
 
   sealed trait UpdateByQueryRequest

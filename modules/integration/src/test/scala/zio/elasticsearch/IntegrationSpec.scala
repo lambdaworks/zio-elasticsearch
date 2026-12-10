@@ -40,6 +40,12 @@ trait IntegrationSpec extends ZIOSpecDefault {
 
   val index: IndexName = IndexName("users")
 
+  val firstAliasIndex: IndexName = IndexName("alias-index-1")
+
+  val secondAliasIndex: IndexName = IndexName("alias-index-2")
+
+  val testAlias: IndexName = IndexName("alias-test")
+
   val deleteByQueryIndex: IndexName = IndexName("delete-by-query-index")
 
   val firstSearchIndex: IndexName = IndexName("search-index-1")

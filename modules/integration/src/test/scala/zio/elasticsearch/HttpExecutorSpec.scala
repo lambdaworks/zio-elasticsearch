@@ -59,7 +59,7 @@ import zio.elasticsearch.query.{
   MinimumShouldMatch,
   ParentIdQuery
 }
-import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome}
+import zio.elasticsearch.request.{AliasAction, CreationOutcome, DeletionOutcome}
 import zio.elasticsearch.result.{
   BucketMetricValueAggregationResult,
   DateHistogramAggregationBucketResult,
@@ -73,6 +73,7 @@ import zio.elasticsearch.result.{
   FiltersAggregationResult,
   HistogramAggregationBucketResult,
   HistogramAggregationResult,
+  IndexAlias,
   IpRangeAggregationBucketResult,
   IpRangeAggregationResult,
   Item,
@@ -107,6 +108,13 @@ object HttpExecutorSpec extends IntegrationSpec {
   private val deleteSelectorIndices: URIO[Elasticsearch, Unit] =
     Elasticsearch.execute(ElasticRequest.deleteIndex(firstSelectorIndex)).ignore *>
       Elasticsearch.execute(ElasticRequest.deleteIndex(secondSelectorIndex)).ignore
+
+  /**
+   * The second index is deleted first, as the first index is replaced by an alias of the second index in one test.
+   */
+  private val deleteAliasIndices: URIO[Elasticsearch, Unit] =
+    Elasticsearch.execute(ElasticRequest.deleteIndex(secondAliasIndex)).ignore *>
+      Elasticsearch.execute(ElasticRequest.deleteIndex(firstAliasIndex)).ignore
 
   def spec: Spec[TestEnvironment, Any] = {
     (suite("Executor")(
@@ -1984,6 +1992,174 @@ object HttpExecutorSpec extends IntegrationSpec {
               assert(res2)(equalTo(DeletionOutcome.NotFound))
           }
         }
+      ),
+      suite("aliases")(
+        test("add aliases with options and retrieve, check and delete them") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstId, firstDocument, secondId, secondDocument) =>
+              for {
+                _ <- Elasticsearch.execute(
+                       ElasticRequest.upsert[TestDocument](firstAliasIndex, firstId, firstDocument.copy(intField = 1))
+                     )
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .upsert[TestDocument](firstAliasIndex, secondId, secondDocument.copy(intField = 2))
+                         .refreshTrue
+                     )
+                _ <- Elasticsearch.execute(
+                       ElasticRequest.updateAliases(
+                         AliasAction
+                           .add(index = firstAliasIndex, alias = testAlias)
+                           .filter(term(TestDocument.intField, 1)),
+                         AliasAction
+                           .add(index = secondAliasIndex, alias = testAlias)
+                           .routing(Routing("routing"))
+                           .isWriteIndex(true)
+                       )
+                     )
+                aliases       <- Elasticsearch.execute(ElasticRequest.getAlias(testAlias))
+                indexAliases  <- Elasticsearch.execute(ElasticRequest.getAliases(IndexPattern("alias-index-*")))
+                exists        <- Elasticsearch.execute(ElasticRequest.aliasExists(testAlias))
+                existsOnIndex <-
+                  Elasticsearch.execute(ElasticRequest.aliasExists(index = secondAliasIndex, alias = testAlias))
+                found   <- Elasticsearch.execute(ElasticRequest.search(testAlias, matchAll)).flatMap(_.items)
+                deleted <-
+                  Elasticsearch.execute(ElasticRequest.deleteAlias(index = secondAliasIndex, alias = testAlias))
+                existsOnIndexAfterDelete <-
+                  Elasticsearch.execute(ElasticRequest.aliasExists(index = secondAliasIndex, alias = testAlias))
+                aliasesAfterDelete <- Elasticsearch.execute(ElasticRequest.getAlias(testAlias))
+              } yield assert(aliases.map(alias => (alias.index, alias.alias)))(
+                equalTo(Chunk(("alias-index-1", "alias-test"), ("alias-index-2", "alias-test")))
+              ) &&
+                assert(aliases.headOption.flatMap(_.filter))(isSome) &&
+                assert(aliases.lift(1))(
+                  isSome(
+                    equalTo(
+                      IndexAlias(
+                        index = "alias-index-2",
+                        alias = "alias-test",
+                        indexRouting = Some(Routing("routing")),
+                        searchRouting = Some(Routing("routing")),
+                        isWriteIndex = Some(true)
+                      )
+                    )
+                  )
+                ) &&
+                assert(indexAliases)(equalTo(aliases)) &&
+                assert(exists)(isTrue) &&
+                assert(existsOnIndex)(isTrue) &&
+                assert(found.map(_.id))(equalTo(Chunk(firstId))) &&
+                assert(deleted)(equalTo(DeletionOutcome.Deleted)) &&
+                assert(existsOnIndexAfterDelete)(isFalse) &&
+                assert(aliasesAfterDelete.map(_.index))(equalTo(Chunk("alias-index-1")))
+          }
+        },
+        test("report missing aliases") {
+          for {
+            exists         <- Elasticsearch.execute(ElasticRequest.aliasExists(testAlias))
+            aliases        <- Elasticsearch.execute(ElasticRequest.getAlias(testAlias))
+            aliasesOnIndex <- Elasticsearch.execute(ElasticRequest.getAlias(index = firstAliasIndex, alias = testAlias))
+            indexAliases   <- Elasticsearch.execute(ElasticRequest.getAliases(firstAliasIndex))
+            deleted        <- Elasticsearch.execute(ElasticRequest.deleteAlias(index = firstAliasIndex, alias = testAlias))
+          } yield assert(exists)(isFalse) &&
+            assert(aliases)(isEmpty) &&
+            assert(aliasesOnIndex)(isEmpty) &&
+            assert(indexAliases)(isEmpty) &&
+            assert(deleted)(equalTo(DeletionOutcome.NotFound))
+        },
+        test("swap an index for an alias atomically") {
+          for {
+            _ <- Elasticsearch.execute(
+                   ElasticRequest.updateAliases(
+                     AliasAction.add(index = secondAliasIndex, alias = firstAliasIndex),
+                     AliasAction.removeIndex(firstAliasIndex)
+                   )
+                 )
+            aliases <- Elasticsearch.execute(ElasticRequest.getAlias(firstAliasIndex))
+          } yield assert(aliases)(equalTo(Chunk(IndexAlias(index = "alias-index-2", alias = "alias-index-1"))))
+        },
+        test("add an alias to several indices and remove it from them") {
+          val indices = MultiIndex.names(firstAliasIndex, secondAliasIndex)
+
+          for {
+            _ <-
+              Elasticsearch.execute(ElasticRequest.updateAliases(AliasAction.add(index = indices, alias = testAlias)))
+            added <- Elasticsearch.execute(ElasticRequest.getAlias(testAlias))
+            _     <- Elasticsearch.execute(
+                   ElasticRequest.updateAliases(AliasAction.remove(index = indices, alias = testAlias))
+                 )
+            removed <- Elasticsearch.execute(ElasticRequest.aliasExists(testAlias))
+          } yield assert(added.map(_.index))(equalTo(Chunk("alias-index-1", "alias-index-2"))) &&
+            assert(removed)(isFalse)
+        },
+        test("fail to update aliases when an action fails") {
+          for {
+            missingIndex <- Elasticsearch
+                              .execute(
+                                ElasticRequest.updateAliases(
+                                  AliasAction.add(index = IndexName("missing-alias-index"), alias = testAlias)
+                                )
+                              )
+                              .exit
+            missingAlias <- Elasticsearch
+                              .execute(
+                                ElasticRequest.updateAliases(
+                                  AliasAction.remove(index = firstAliasIndex, alias = IndexName("missing-alias"))
+                                )
+                              )
+                              .exit
+          } yield assert(missingIndex)(
+            fails(
+              isSubtype[ElasticHttpException](
+                hasField[ElasticHttpException, Option[String]](
+                  "type",
+                  _.`type`,
+                  isSome(equalTo("index_not_found_exception"))
+                )
+              )
+            )
+          ) && assert(missingAlias)(
+            fails(
+              isSubtype[ElasticHttpException](
+                hasField[ElasticHttpException, Int]("status", _.status, equalTo(404)) &&
+                  hasField[ElasticHttpException, Option[String]](
+                    "type",
+                    _.`type`,
+                    isSome(equalTo("aliases_not_found_exception"))
+                  )
+              )
+            )
+          )
+        },
+        test("fail to update aliases when one of several actions fails") {
+          // older versions ignore the removal of a missing alias if another action of the request succeeds
+          for {
+            result <- Elasticsearch
+                        .execute(
+                          ElasticRequest.updateAliases(
+                            AliasAction.add(index = firstAliasIndex, alias = testAlias),
+                            AliasAction.remove(index = firstAliasIndex, alias = IndexName("missing-alias"))
+                          )
+                        )
+                        .exit
+          } yield assert(result)(
+            fails(
+              isSubtype[ElasticHttpException](
+                hasField[ElasticHttpException, Int]("status", _.status, equalTo(404)) &&
+                  hasField[ElasticHttpException, Option[String]](
+                    "type",
+                    _.`type`,
+                    isSome(equalTo("aliases_not_found_exception"))
+                  )
+              )
+            )
+          )
+        } @@ requiresElasticsearch(major = 8, minor = 14)
+      ) @@ around(
+        deleteAliasIndices *>
+          Elasticsearch.execute(ElasticRequest.createIndex(firstAliasIndex)) *>
+          Elasticsearch.execute(ElasticRequest.createIndex(secondAliasIndex)),
+        deleteAliasIndices
       ),
       suite("finding document")(
         test("exists and not exists") {
