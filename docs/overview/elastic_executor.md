@@ -54,7 +54,7 @@ result.provide(
 `ElasticConfig` also configures how the executor connects to Elasticsearch:
  - `credentials` authenticates requests with a username and a password (`ElasticCredentials("username", "password")`), an API key (`ElasticCredentials.ApiKey(encoded)`, or `ElasticCredentials.ApiKey(id, apiKey)`), or a bearer token (`ElasticCredentials.BearerToken(token)`),
  - `pathPrefix` sends requests under a path, e.g. when Elasticsearch runs behind a reverse proxy at `https://host/es` (give the path unencoded, it is percent-encoded for you),
- - `requestTimeout` limits the response wait for each node attempt. If a connection timeout triggers failover, the next attempt gets its own timeout. It must be positive. Without it, the sttp backend's default read timeout of one minute applies, so set a longer timeout for long-running requests such as large delete or update by query requests, or `Duration.Infinity` to disable it.
+ - `requestTimeout` limits the response wait for each node attempt. If a connection timeout triggers failover, the next attempt gets its own timeout. It must be positive. Without it, the sttp backend's default read timeout of one minute applies, so set a longer timeout for long-running requests such as large delete by query, update by query or reindex requests, or `Duration.Infinity` to disable it.
 
 ```scala
 import zio._
@@ -97,7 +97,7 @@ A request that fails after the connection was made, for example because of a rea
 
 Requests that Elasticsearch rejects fail with an `ElasticException`:
 - `UnauthorizedException` for a `401 Unauthorized` response and `ForbiddenException` for a `403 Forbidden` response,
-- `VersionConflictException` when an update by query or a delete by query request fails because of version conflicts,
+- `VersionConflictException` when an update by query, a delete by query or a reindex request fails because of version conflicts,
 - `DecodingException` when the response cannot be decoded,
 - `ElasticHttpException` for any other unexpected response.
 

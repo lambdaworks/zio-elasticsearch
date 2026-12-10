@@ -58,6 +58,12 @@ trait IntegrationSpec extends ZIOSpecDefault {
 
   val updateByQueryIndex: IndexName = IndexName("update-by-query-index")
 
+  val firstReindexSourceIndex: IndexName = IndexName("reindex-source-index-1")
+
+  val secondReindexSourceIndex: IndexName = IndexName("reindex-source-index-2")
+
+  val reindexDestIndex: IndexName = IndexName("reindex-dest-index")
+
   val geoBoundingBoxIndex: IndexName = IndexName("geo-bounding-box-index")
 
   val geoDistanceIndex: IndexName = IndexName("geo-distance-index")

@@ -26,6 +26,12 @@ package object elasticsearch extends IndexNameNewtype with IndexPatternNewtype w
   object DocumentId extends Newtype[String]
   type DocumentId = DocumentId.Type
 
+  /**
+   * The ID of a task that Elasticsearch runs in the background, in the form `nodeId:taskNumber`.
+   */
+  object TaskId extends Newtype[String]
+  type TaskId = TaskId.Type
+
   final implicit class ZIOAggregationsOps[R](zio: RIO[R, ResultWithAggregation])
       extends AggregationAccessors[R, Throwable] {
 
