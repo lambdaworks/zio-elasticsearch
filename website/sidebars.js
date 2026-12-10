@@ -118,6 +118,7 @@ module.exports = {
                     'overview/requests/elastic_request_update_settings',
                 ],
             },
+            'overview/overview_elastic_mapping',
             'overview/overview_elastic_sort',
             'overview/overview_elastic_highlight',
             'overview/overview_zio_prelude_schema',

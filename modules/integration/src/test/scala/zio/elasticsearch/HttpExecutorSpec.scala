@@ -19,6 +19,7 @@ package zio.elasticsearch
 import zio.elasticsearch.ElasticAggregation._
 import zio.elasticsearch.ElasticHighlight.highlight
 import zio.elasticsearch.ElasticIntervalRule.intervalMatch
+import zio.elasticsearch.ElasticMapping.{dateProperty, keywordProperty, longProperty, nestedProperty, textProperty}
 import zio.elasticsearch.ElasticQuery.{contains => _, _}
 import zio.elasticsearch.ElasticSort.sortBy
 import zio.elasticsearch.aggregation.{
@@ -43,6 +44,7 @@ import zio.elasticsearch.domain.{
   TestDocument,
   TestSubDocument
 }
+import zio.elasticsearch.mappings.DynamicMapping
 import zio.elasticsearch.query.DistanceUnit.Kilometers
 import zio.elasticsearch.query.FunctionScoreFunction.randomScoreFunction
 import zio.elasticsearch.query.GeoShapeRelation.{Contains, Disjoint, Within}
@@ -59,7 +61,7 @@ import zio.elasticsearch.query.{
   MinimumShouldMatch,
   ParentIdQuery
 }
-import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome}
+import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome, IndexSettings}
 import zio.elasticsearch.result.{
   BucketMetricValueAggregationResult,
   DateHistogramAggregationBucketResult,
@@ -1954,23 +1956,18 @@ object HttpExecutorSpec extends IntegrationSpec {
         }
       ) @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(createIndexTestName)).orDie),
       suite("index mappings and settings")(
-        test("get the mapping and settings of an index") {
-          val definition =
-            """
-              |{
-              |  "settings": { "index.number_of_shards": 1, "index.number_of_replicas": 0 },
-              |  "mappings": {
-              |    "dynamic": "strict",
-              |    "properties": {
-              |      "stringField": { "type": "keyword", "ignore_above": 256 },
-              |      "subDocumentList": { "type": "nested", "properties": { "intField": { "type": "long" } } }
-              |    }
-              |  }
-              |}
-              |""".stripMargin
+        test("create index with typed settings and mapping") {
+          val settings = IndexSettings.empty.numberOfShards(1).numberOfReplicas(0)
+          val mapping  =
+            ElasticMapping
+              .mapping(
+                keywordProperty(TestDocument.stringField).ignoreAbove(256),
+                nestedProperty(TestDocument.subDocumentList, longProperty(TestSubDocument.intField))
+              )
+              .dynamic(DynamicMapping.Strict)
 
           for {
-            created      <- Elasticsearch.execute(ElasticRequest.createIndex(firstMappingSettingsIndex, definition))
+            created      <- Elasticsearch.execute(ElasticRequest.createIndex(firstMappingSettingsIndex, settings, mapping))
             mappings     <- Elasticsearch.execute(ElasticRequest.getMapping(firstMappingSettingsIndex))
             allSettings  <- Elasticsearch.execute(ElasticRequest.getSettings(firstMappingSettingsIndex))
             indexMapping  = mappings.mapping(firstMappingSettingsIndex)
@@ -1991,13 +1988,16 @@ object HttpExecutorSpec extends IntegrationSpec {
             _ <- Elasticsearch.execute(
                    ElasticRequest.createIndex(
                      firstMappingSettingsIndex,
-                     """{"mappings":{"properties":{"stringField":{"type":"keyword"}}}}"""
+                     ElasticMapping.mapping(keywordProperty(TestDocument.stringField))
                    )
                  )
             _ <- Elasticsearch.execute(
                    ElasticRequest.putMapping(
                      firstMappingSettingsIndex,
-                     """{"properties":{"addedLater":{"type":"date","format":"yyyy-MM-dd"},"title":{"type":"text","fields":{"raw":{"type":"keyword"}}}}}"""
+                     ElasticMapping.mapping(
+                       dateProperty("addedLater").format("yyyy-MM-dd"),
+                       textProperty("title").fields(keywordProperty("raw"))
+                     )
                    )
                  )
             _ <- Elasticsearch.execute(
@@ -2011,7 +2011,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                           .execute(
                             ElasticRequest.putMapping(
                               firstMappingSettingsIndex,
-                              """{"properties":{"stringField":{"type":"long"}}}"""
+                              ElasticMapping.mapping(longProperty(TestDocument.stringField))
                             )
                           )
                           .exit
@@ -2042,7 +2042,7 @@ object HttpExecutorSpec extends IntegrationSpec {
             _ <- Elasticsearch.execute(
                    ElasticRequest.updateSettings(
                      firstMappingSettingsIndex,
-                     """{"index.number_of_replicas":0,"index.refresh_interval":"30s"}"""
+                     IndexSettings.empty.numberOfReplicas(0).refreshInterval(Duration.ofSeconds(30))
                    )
                  )
             _ <- Elasticsearch.execute(
@@ -2065,7 +2065,7 @@ object HttpExecutorSpec extends IntegrationSpec {
             _            <- Elasticsearch.execute(
                    ElasticRequest.updateSettings(
                      firstMappingSettingsIndex,
-                     """{"index":{"codec":"best_compression"}}"""
+                     IndexSettings.empty.setting("index.codec", "best_compression")
                    )
                  )
             _            <- Elasticsearch.execute(ElasticRequest.openIndex(firstMappingSettingsIndex))
@@ -2087,7 +2087,7 @@ object HttpExecutorSpec extends IntegrationSpec {
             assert(jsonAt(indexSettings, "index", "codec"))(isSome(equalTo(Str("best_compression"))))
         },
         test("get mappings and settings of several indices") {
-          val mapping = """{"mappings":{"properties":{"stringField":{"type":"keyword"}}}}"""
+          val mapping = ElasticMapping.mapping(keywordProperty(TestDocument.stringField))
 
           for {
             _        <- Elasticsearch.execute(ElasticRequest.createIndex(firstMappingSettingsIndex, mapping))
@@ -2125,12 +2125,13 @@ object HttpExecutorSpec extends IntegrationSpec {
             getMapping <- Elasticsearch.execute(ElasticRequest.getMapping(missing)).exit
             putMapping <-
               Elasticsearch
-                .execute(ElasticRequest.putMapping(missing, """{"properties":{"name":{"type":"keyword"}}}"""))
+                .execute(ElasticRequest.putMapping(missing, ElasticMapping.mapping(keywordProperty("name"))))
                 .exit
             getSettings    <- Elasticsearch.execute(ElasticRequest.getSettings(missing)).exit
-            updateSettings <- Elasticsearch
-                                .execute(ElasticRequest.updateSettings(missing, """{"index.number_of_replicas":0}"""))
-                                .exit
+            updateSettings <-
+              Elasticsearch
+                .execute(ElasticRequest.updateSettings(missing, IndexSettings.empty.numberOfReplicas(0)))
+                .exit
             openIndex  <- Elasticsearch.execute(ElasticRequest.openIndex(missing)).exit
             closeIndex <- Elasticsearch.execute(ElasticRequest.closeIndex(missing)).exit
           } yield assert(getMapping)(indexNotFound) &&
