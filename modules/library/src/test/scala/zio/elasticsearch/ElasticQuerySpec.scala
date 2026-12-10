@@ -1532,6 +1532,9 @@ object ElasticQuerySpec extends ZIOSpecDefault {
             equalTo(Match[TestDocument, Double](field = "doubleField", value = 3.14))
           )
         },
+        test("matchNone") {
+          assert(matchNone)(equalTo(MatchNone))
+        },
         test("matchPhrase") {
           val query           = matchPhrase("stringField", "this is a test")
           val queryTs         = matchPhrase(TestDocument.stringField, "this is a test")
@@ -1774,6 +1777,19 @@ object ElasticQuerySpec extends ZIOSpecDefault {
                 )
               )
             )
+          )
+        },
+        test("parentId") {
+          val query                        = parentId("answer", "1")
+          val queryWithIgnoreUnmappedTrue  = parentId("answer", "1").ignoreUnmappedTrue
+          val queryWithIgnoreUnmappedFalse = parentId("answer", "1").ignoreUnmappedFalse
+
+          assert(query)(equalTo(ParentId(childType = "answer", id = "1", ignoreUnmapped = None))) &&
+          assert(queryWithIgnoreUnmappedTrue)(
+            equalTo(ParentId(childType = "answer", id = "1", ignoreUnmapped = Some(true)))
+          ) &&
+          assert(queryWithIgnoreUnmappedFalse)(
+            equalTo(ParentId(childType = "answer", id = "1", ignoreUnmapped = Some(false)))
           )
         },
         test("prefix") {
@@ -4516,6 +4532,17 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryTsInt.toJson(fieldPath = None))(equalTo(expectedTsInt.toJson)) &&
           assert(queryTsString.toJson(fieldPath = None))(equalTo(expectedTsString.toJson))
         },
+        test("matchNone") {
+          val expected =
+            """
+              |{
+              |  "match_none": {}
+              |}
+              |""".stripMargin
+
+          assert(matchNone.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
+          assert(matchNone.toJson(fieldPath = Some("nested")))(equalTo(expected.toJson))
+        },
         test("matchPhrase") {
           val querySimple            = matchPhrase("stringField", "this is a test")
           val queryRaw               = matchPhrase("stringField.raw", "this is a test")
@@ -4888,6 +4915,34 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryWithInnerHitsEmpty.toJson(fieldPath = None))(equalTo(expectedWithInnerHitsEmpty.toJson)) &&
           assert(queryWithScoreMode.toJson(fieldPath = None))(equalTo(expectedWithScoreMode.toJson)) &&
           assert(queryWithAllParams.toJson(fieldPath = None))(equalTo(expectedWithAllParams.toJson))
+        },
+        test("parentId") {
+          val query                   = parentId("answer", "1")
+          val queryWithIgnoreUnmapped = parentId("answer", "1").ignoreUnmappedTrue
+
+          val expected =
+            """
+              |{
+              |  "parent_id": {
+              |    "type": "answer",
+              |    "id": "1"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithIgnoreUnmapped =
+            """
+              |{
+              |  "parent_id": {
+              |    "type": "answer",
+              |    "id": "1",
+              |    "ignore_unmapped": true
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(query.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
+          assert(queryWithIgnoreUnmapped.toJson(fieldPath = None))(equalTo(expectedWithIgnoreUnmapped.toJson))
         },
         test("prefix") {
           val query                    = prefix(TestDocument.stringField, "test")

@@ -76,6 +76,8 @@ trait IntegrationSpec extends ZIOSpecDefault {
 
   val geoShapeSourceIndex: IndexName = IndexName("geo-shape-source-index")
 
+  val joinIndex: IndexName = IndexName("join-index")
+
   val suggesterIndex: IndexName = IndexName("suggester-index")
 
   val prepareElasticsearchIndexForTests: TestAspect[Nothing, Any, Throwable, Any] = beforeAll((for {

@@ -16,42 +16,10 @@
 
 package zio.elasticsearch
 
-import org.apache.commons.lang3.StringUtils
-import org.apache.commons.lang3.StringUtils.{equalsAny, startsWithAny}
-import zio.Chunk
 import zio.prelude.{AssertionError, Validator}
 
-import java.nio.charset.StandardCharsets
-
 object IndexNameValidator
-    extends Validator[String](name => {
-      def containsAny(string: String, params: Chunk[String]): Boolean =
-        params.exists(StringUtils.contains(string, _))
-
-      def isValid(name: String): Boolean =
-        name.toLowerCase == name &&
-          !startsWithAny(name, "+", "-", "_") &&
-          name.nonEmpty &&
-          !containsAny(string = name, params = Chunk("\\", "/", "*", "?", "\"", "<", ">", "|", " ", ",", "#", ":")) &&
-          !equalsAny(name, ".", "..") &&
-          name.getBytes(StandardCharsets.UTF_8).length <= 255
-
-      if (isValid(name)) {
-        Right(())
-      } else {
-        Left(
-          AssertionError.Failure(
-            s"""
-               |   - Must be lower case only
-               |   - Cannot include \\, /, *, ?, ", <, >, |, ` `(space character), `,`(comma), #.
-               |   - Cannot include ":"(since 7.0).
-               |   - Cannot be empty
-               |   - Cannot start with -, _, +.
-               |   - Cannot be `.` or `..`.
-               |   - Cannot be longer than 255 bytes (note it is bytes, so multi-byte characters will count towards the 255 limit faster).
-               |   - Names starting with . are deprecated, except for hidden indices and internal indices managed by plugins.
-               |""".stripMargin
-          )
-        )
-      }
-    })
+    extends Validator[String](name =>
+      if (IndexNameValidation.isValid(name)) Right(())
+      else Left(AssertionError.Failure(IndexNameValidation.ErrorMessage))
+    )

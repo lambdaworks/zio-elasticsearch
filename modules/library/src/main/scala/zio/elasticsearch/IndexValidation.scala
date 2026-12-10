@@ -17,21 +17,17 @@
 package zio.elasticsearch
 
 import org.apache.commons.lang3.StringUtils
-import org.apache.commons.lang3.StringUtils.{equalsAny, startsWithAny}
+import org.apache.commons.lang3.StringUtils.equalsAny
 import zio.Chunk
 
 import java.nio.charset.StandardCharsets
 
-object IndexPatternValidation {
-  def isValid(pattern: String): Boolean = {
-    def containsAny(string: String, params: Chunk[String]): Boolean =
-      params.exists(StringUtils.contains(string, _))
-
-    pattern.toLowerCase == pattern &&
-    pattern.nonEmpty &&
-    !startsWithAny(pattern, "+") &&
-    !containsAny(string = pattern, params = Chunk("\\", "/", "?", "\"", "<", ">", "|", " ", ",", "#", ":")) &&
-    !equalsAny(pattern, ".", "..") &&
-    pattern.getBytes(StandardCharsets.UTF_8).length <= 255
-  }
+private[elasticsearch] object IndexValidation {
+  def isValid(value: String, invalidPrefixes: Chunk[String], invalidChars: Chunk[String]): Boolean =
+    value.toLowerCase == value &&
+      value.nonEmpty &&
+      !invalidPrefixes.exists(value.startsWith) &&
+      !invalidChars.exists(StringUtils.contains(value, _)) &&
+      !equalsAny(value, ".", "..") &&
+      value.getBytes(StandardCharsets.UTF_8).length <= 255
 }
