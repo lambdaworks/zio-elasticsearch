@@ -3724,10 +3724,17 @@ object HttpExecutorSpec extends IntegrationSpec {
                          .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
                          .refreshTrue
                      )
-                result   <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchAll).terminateAfter(1))
-                items    <- result.items
-                response <- result.response
-              } yield assert(items)(hasSize(equalTo(1))) && assert(response.terminatedEarly)(isSome(isTrue))
+                request          = ElasticRequest.search(firstSearchIndex, matchAll).terminateAfter(1)
+                result          <- Elasticsearch.execute(request)
+                items           <- result.items
+                terminatedEarly <- result.terminatedEarly
+                aggregated      <-
+                  Elasticsearch.execute(request.aggregate(maxAggregation("max", TestDocument.intField)))
+                aggregatedTerminatedEarly <- aggregated.terminatedEarly
+                notTerminated             <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchAll))
+                notTerminatedEarly        <- notTerminated.terminatedEarly
+              } yield assert(items)(hasSize(equalTo(1))) && assert(terminatedEarly)(isTrue) &&
+                assert(aggregatedTerminatedEarly)(isTrue) && assert(notTerminatedEarly)(isFalse)
           }
         },
         test("return only the documents with at least the given score when minScore is set") {

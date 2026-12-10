@@ -542,7 +542,8 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
           )
 
         assertZIO(result.flatMap(_.documentAs[TestDocument]))(equalTo(Chunk(doc))) &&
-        assertZIO(result.flatMap(_.response).map(_.terminatedEarly))(isSome(isTrue)) &&
+        assertZIO(result.flatMap(_.terminatedEarly))(isTrue) &&
+        assertZIO(result.flatMap(_.timedOut))(isFalse) &&
         assertZIO(result.flatMap(_.items).map(_.map(_.explanation)))(
           equalTo(Chunk(Some(Obj("value" -> Num(1), "description" -> Str("*:*"), "details" -> Arr()))))
         )
@@ -580,7 +581,11 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
             .aggregations
 
         assertZIO(executorSearchAggregations)(equalTo(expectedTermsAggregationResult)) &&
-        assertZIO(executorSearchAggregationsWithRouting)(equalTo(expectedTermsAggregationResult))
+        assertZIO(executorSearchAggregationsWithRouting)(equalTo(expectedTermsAggregationResult)) &&
+        assertZIO(Elasticsearch.execute(ElasticRequest.search(index, matchAll, terms)).flatMap(_.terminatedEarly))(
+          isFalse
+        ) &&
+        assertZIO(Elasticsearch.execute(ElasticRequest.search(index, matchAll, terms)).flatMap(_.timedOut))(isFalse)
       },
       test("update") {
         val executorUpdate =

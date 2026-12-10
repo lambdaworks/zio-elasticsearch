@@ -139,18 +139,22 @@ val request1WithSort: SearchRequest = search(selectors = IndexName("index"), que
 val request2WithSort: SearchAndAggregateRequest = search(selectors = IndexName("index"), query = matchAll, aggregation = maxAggregation(name = "aggregation", field = "intField")).sort(sortBy("intField").missing(First))
 ```
 
-If you want to change the `terminate_after`, you can use the `terminateAfter` method on both requests. Each shard stops collecting documents once it reaches the given number, and `terminatedEarly` of the response is then `Some(true)`:
+If you want to change the `terminate_after`, you can use the `terminateAfter` method on both requests. Each shard stops collecting documents once it reaches the given number, and `terminatedEarly` of the result is then `true`:
 ```scala
 val request1WithTerminateAfter: SearchRequest = search(selectors = IndexName("index"), query = matchAll).terminateAfter(100)
 val request2WithTerminateAfter: SearchAndAggregateRequest = search(selectors = IndexName("index"), query = matchAll, aggregation = maxAggregation(name = "aggregation", field = "intField")).terminateAfter(100)
+
+val terminatedEarly: RIO[Elasticsearch, Boolean] = Elasticsearch.execute(request1WithTerminateAfter).flatMap(_.terminatedEarly)
 ```
 
-If you want to change the `timeout`, you can use the `timeout` method on both requests. Shards that time out return the hits they collected so far, and `timedOut` of the response is then `true`:
+If you want to change the `timeout`, you can use the `timeout` method on both requests. Shards that time out return the hits they collected so far, and `timedOut` of the result is then `true`:
 ```scala
 import zio._
 
 val request1WithTimeout: SearchRequest = search(selectors = IndexName("index"), query = matchAll).timeout(2.seconds)
 val request2WithTimeout: SearchAndAggregateRequest = search(selectors = IndexName("index"), query = matchAll, aggregation = maxAggregation(name = "aggregation", field = "intField")).timeout(500.millis)
+
+val timedOut: RIO[Elasticsearch, Boolean] = Elasticsearch.execute(request1WithTimeout).flatMap(_.timedOut)
 ```
 
 The `allowPartialSearchResults`, `preference`, `routing` and `searchType` parameters are also sent when the request is part of a `MultiSearch` request or is streamed.
