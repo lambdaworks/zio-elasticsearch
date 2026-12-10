@@ -20,9 +20,11 @@ import sttp.client4.httpclient.zio.{HttpClientZioBackend, SttpClient}
 import sttp.client4.testing.{ResponseStub, StubBody}
 import sttp.client4.{GenericRequest, Response, StringBody}
 import sttp.model.{Method, StatusCode}
+import zio.elasticsearch.ElasticCollapse.collapse
 import zio.elasticsearch.ElasticHighlight.highlight
 import zio.elasticsearch.ElasticQuery.matchAll
 import zio.elasticsearch.ElasticSort.sortBy
+import zio.elasticsearch.query.InnerHits
 import zio.elasticsearch.result.{ElasticException, Item}
 import zio.elasticsearch.utils._
 import zio.json.DecoderOps
@@ -97,6 +99,35 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
             assert(requests.head.body)(
               isSome(equalTo("""{ "query": { "match_all": {} }, "sort": ["intField"] }""".toJson))
             )
+        },
+        test("streams a collapsed request with search_after, since collapsing doesn't support scroll") {
+          for {
+            backend <- RecordingBackend.make(pages = 1)
+            items   <- runStream(
+                       backend,
+                       ElasticRequest.search(index, matchAll).collapse(collapse("group")),
+                       StreamConfig.Scroll
+                     )
+            requests <- backend.requests
+          } yield assert(pagesOf(items))(equalTo(Chunk(1))) &&
+            assert(requests.map(r => (r.method, r.uri)))(
+              equalTo(
+                Chunk(
+                  (Method.POST, s"$url/repositories/_pit?keep_alive=1m"),
+                  (Method.POST, s"$url/_search"),
+                  (Method.POST, s"$url/_search"),
+                  (Method.DELETE, s"$url/_pit")
+                )
+              )
+            )
+        },
+        test("keeps the inner hits of the streamed documents") {
+          for {
+            backend <- RecordingBackend.make(pages = 2)
+            items   <- runStream(backend, ElasticRequest.search(index, matchAll), StreamConfig.Scroll)
+          } yield assert(items.map(_.innerHit("top").map(_.map(_.id))))(
+            equalTo(Chunk(Some(Chunk(DocumentId("1-inner"))), Some(Chunk(DocumentId("2-inner")))))
+          )
         },
         test("clears the scroll context when the stream is terminated early") {
           for {
@@ -235,6 +266,48 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
             fails(isSubtype[ElasticException](hasMessage(containsString("requires the request to be sorted"))))
           ) && assert(requests)(isEmpty)
         },
+        test("sorts a collapsed request on the collapse field and pages on its value") {
+          val request =
+            ElasticRequest.search(index, matchAll).collapse(collapse("group").innerHits(InnerHits().name("top")))
+
+          for {
+            backend  <- RecordingBackend.make(pages = 2, pitTiebreaker = true)
+            items    <- runStream(backend, request, StreamConfig.SearchAfter)
+            requests <- backend.requests
+          } yield assert(pagesOf(items))(equalTo(Chunk(1, 2))) &&
+            assert(items.map(_.innerHit("top").map(_.map(_.id))))(
+              equalTo(Chunk(Some(Chunk(DocumentId("1-inner"))), Some(Chunk(DocumentId("2-inner")))))
+            ) &&
+            assert(requests(1).body)(
+              isSome(
+                equalTo(
+                  """
+                    |{
+                    |  "query": { "match_all": {} },
+                    |  "collapse": { "field": "group", "inner_hits": { "name": "top" } },
+                    |  "pit": { "id": "pit-0", "keep_alive": "1m" },
+                    |  "sort": ["group"],
+                    |  "track_total_hits": false
+                    |}
+                    |""".stripMargin.toJson
+                )
+              )
+            ) &&
+            assert(requests.slice(2, 4).map(_.body.flatMap(searchAfterOf)))(
+              equalTo(Chunk(Some(Arr(Num(1))), Some(Arr(Num(2)))))
+            )
+        },
+        test("streams a collapsed request with search_after set without a sort") {
+          val request = ElasticRequest.search(index, matchAll).collapse(collapse("group")).searchAfter(Arr(Num(10)))
+
+          for {
+            backend  <- RecordingBackend.make(pages = 1)
+            items    <- runStream(backend, request, StreamConfig.SearchAfter)
+            requests <- backend.requests
+          } yield assert(pagesOf(items))(equalTo(Chunk(1))) &&
+            assert(requests(1).body.flatMap(searchAfterOf))(isSome(equalTo(Arr(Num(10))))) &&
+            assert(requests(1).body.flatMap(sortOf))(isSome(equalTo(Arr(Str("group")))))
+        },
         test("keeps the previous point in time ID when the response doesn't contain one") {
           for {
             backend  <- RecordingBackend.make(pages = 2, omitPitId = true)
@@ -284,7 +357,8 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
    * Stub of Elasticsearch which serves `pages` pages with a single hit each (followed by an empty page) for both
    * streaming modes and records every request it receives. It fails when serving `failingPage`, serves a response that
    * can't be decoded for `undecodablePage`, leaves out `pit_id` from search responses when `omitPitId` is set, never
-   * responds to release requests when `hangOnRelease` is set, and delays the first page by `firstPageDelay`.
+   * responds to release requests when `hangOnRelease` is set, and delays the first page by `firstPageDelay`. Each hit
+   * has an inner hit named `top`, and its sort values end with a `_shard_doc` tiebreaker when `pitTiebreaker` is set.
    */
   private final class RecordingBackend(
     pages: Int,
@@ -292,7 +366,8 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
     undecodablePage: Option[Int],
     omitPitId: Boolean,
     hangOnRelease: Boolean,
-    firstPageDelay: Option[Duration]
+    firstPageDelay: Option[Duration],
+    pitTiebreaker: Boolean
   ) {
     private val recorded = new ConcurrentLinkedQueue[RecordedRequest]()
     private val served   = new AtomicInteger(0)
@@ -340,10 +415,19 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
         else
           Chunk(
             Obj(
-              "_index"  -> Str("repositories"),
-              "_id"     -> Str(page.toString),
-              "_source" -> Obj("page" -> Num(page)),
-              "sort"    -> Arr(Num(page))
+              "_index"     -> Str("repositories"),
+              "_id"        -> Str(page.toString),
+              "_source"    -> Obj("page" -> Num(page)),
+              "sort"       -> (if (pitTiebreaker) Arr(Num(page), Num(0)) else Arr(Num(page))),
+              "inner_hits" -> Obj(
+                "top" -> Obj(
+                  "hits" -> Obj(
+                    "hits" -> Arr(
+                      Obj("_index" -> Str("repositories"), "_id" -> Str(s"$page-inner"), "_source" -> Obj())
+                    )
+                  )
+                )
+              )
             )
           )
 
@@ -371,9 +455,20 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
       undecodablePage: Option[Int] = None,
       omitPitId: Boolean = false,
       hangOnRelease: Boolean = false,
-      firstPageDelay: Option[Duration] = None
+      firstPageDelay: Option[Duration] = None,
+      pitTiebreaker: Boolean = false
     ): UIO[RecordingBackend] =
-      ZIO.succeed(new RecordingBackend(pages, failingPage, undecodablePage, omitPitId, hangOnRelease, firstPageDelay))
+      ZIO.succeed(
+        new RecordingBackend(
+          pages,
+          failingPage,
+          undecodablePage,
+          omitPitId,
+          hangOnRelease,
+          firstPageDelay,
+          pitTiebreaker
+        )
+      )
   }
 
   private val index: IndexName = IndexName("repositories")
@@ -405,6 +500,12 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
   private def searchAfterOf(body: Json): Option[Json] =
     body match {
       case Obj(fields) => fields.collectFirst { case ("search_after", searchAfter) => searchAfter }
+      case _           => None
+    }
+
+  private def sortOf(body: Json): Option[Json] =
+    body match {
+      case Obj(fields) => fields.collectFirst { case ("sort", sort) => sort }
       case _           => None
     }
 }

@@ -39,6 +39,29 @@ import zio.elasticsearch.ElasticAggregation._
 val requestWithAggregation: SearchAndAggregateRequest = search(selectors = IndexName("index"), query = matchAll).aggregate(aggregation = maxAggregation(name = "aggregation", field = "intField"))
 ```
 
+If you want to collapse the search results, so that only the top document of each group of documents sharing a field value is returned, you can use the `collapse` method on both requests.
+The collapse field has to be a single-valued `keyword` or numeric field with doc values.
+To get the documents of each group, expand the groups with one or more `InnerHits` (give each a different `name`), and read them with `item.innerHit(name)` or `item.innerHitAs[A](name)`.
+With `maxConcurrentGroupSearches` you can limit the number of concurrent searches Elasticsearch runs to expand the groups:
+```scala
+import zio.elasticsearch.ElasticCollapse.collapse
+import zio.elasticsearch.query.InnerHits
+
+val request1WithCollapse: SearchRequest = search(selectors = IndexName("index"), query = matchAll).collapse(collapse("stringField.keyword"))
+val request2WithCollapse: SearchAndAggregateRequest = search(selectors = IndexName("index"), query = matchAll, aggregation = maxAggregation(name = "aggregation", field = "intField")).collapse(collapse("intField"))
+// type-safe fields, with inner hits:
+val requestTsWithCollapse: SearchRequest =
+  search(selectors = IndexName("index"), query = matchAll)
+    .collapse(
+      collapse(Document.stringField.keyword)
+        .innerHits(InnerHits().name("cheapest").size(3), InnerHits().name("newest").size(1))
+        .maxConcurrentGroupSearches(4)
+    )
+```
+
+Collapsing can be combined with `searchAfter` only when the request is sorted on the collapse field alone.
+Since Elasticsearch doesn't support collapsing with the Scroll API, collapsed search results are always streamed with `search_after` and a point in time (more about streaming [here](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_streaming)).
+
 If you want to change the `excludes`, you can use the `excludes` method on both requests:
 ```scala
 val request1WithExcludes: SearchRequest = search(selectors = IndexName("index"), query = matchAll).excludes("longField")

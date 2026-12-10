@@ -121,7 +121,9 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
   def stream(request: SearchRequest, config: StreamConfig): Stream[Throwable, Item] =
     request match {
       case r: Search =>
-        if (config.searchAfter) streamWithSearchAfter(r, config) else streamWithScroll(r, config)
+        // Elasticsearch doesn't support collapsing with the scroll API, so a collapsed request uses search_after.
+        if (config.searchAfter || r.params.collapse.isDefined) streamWithSearchAfter(r, config)
+        else streamWithScroll(r, config)
     }
 
   def streamAs[A: Schema](request: SearchRequest): Stream[Throwable, A] =
@@ -300,8 +302,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         Obj(ScrollId                                      -> scrollId.toJson)
       )
     ) { case (HttpOk, body) =>
-      decode[SearchWithAggregationsResponse](body).map(response =>
-        (itemsFromHits(response.hits.hits), response.scrollId)
+      decode[SearchWithAggregationsResponse](body).flatMap(response =>
+        itemsWithInnerHits(response).map((_, response.scrollId))
       )
     }
 
@@ -382,12 +384,9 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
   private def executeSearch(r: Search): Task[SearchResult] =
     send(jsonRequest(post(searchUri(r.selectors), RoutingParam -> r.routing), r.toJson)) { case (HttpOk, body) =>
       for {
-        response  <- decode[SearchWithAggregationsResponse](body)
-        innerHits <- innerHits(response)
-      } yield new SearchResult(
-        itemsFromHitsWithInnerHits(response.hits.hits, innerHits),
-        response
-      )
+        response <- decode[SearchWithAggregationsResponse](body)
+        items    <- itemsWithInnerHits(response)
+      } yield new SearchResult(items, response)
     }
 
   private def executeSearchAfterRequest(
@@ -405,7 +404,9 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       )
 
     val defaultSortJson =
-      if (r.params.sortBy.isEmpty) Obj("sort" -> Arr(ShardDoc.toJson), "track_total_hits" -> false.toJson) else Obj()
+      if (r.params.sortBy.isEmpty)
+        Obj("sort" -> Arr(r.params.collapse.fold(ShardDoc)(_.field).toJson), "track_total_hits" -> false.toJson)
+      else Obj()
 
     send(
       jsonRequest(
@@ -416,21 +417,22 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
           searchAfter.fold(Obj())(sa => Obj("search_after" -> sa))
       )
     ) { case (HttpOk, body) =>
-      decode[SearchWithAggregationsResponse](body).flatMap { response =>
-        val items = itemsFromHits(response.hits.hits)
-        val page  = SearchAfterPage(items = items, pitId = response.pitId.getOrElse(pitId), searchAfter = None)
-
-        if (items.isEmpty) {
-          ZIO.succeed(page)
-        } else {
-          response.lastSortField match {
-            case Some(newSearchAfter) =>
-              ZIO.succeed(page.copy(searchAfter = Some(newSearchAfter)))
-            case None =>
-              ZIO.fail(new ElasticException("Unexpected response from Elasticsearch, search_after field is missing."))
+      for {
+        response <- decode[SearchWithAggregationsResponse](body)
+        items    <- itemsWithInnerHits(response)
+        page      = SearchAfterPage(items = items, pitId = response.pitId.getOrElse(pitId), searchAfter = None)
+        result   <-
+          if (items.isEmpty) {
+            ZIO.succeed(page)
+          } else {
+            response.lastSortField match {
+              case Some(lastSort) =>
+                ZIO.succeed(page.copy(searchAfter = Some(nextSearchAfter(r, lastSort))))
+              case None =>
+                ZIO.fail(new ElasticException("Unexpected response from Elasticsearch, search_after field is missing."))
+            }
           }
-        }
-      }
+      } yield result
     }
   }
 
@@ -438,10 +440,10 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     send(jsonRequest(post(searchUri(r.selectors), RoutingParam -> r.routing, TypedKeysParam -> Some(true)), r.toJson)) {
       case (HttpOk, body) =>
         for {
-          response  <- decode[SearchWithAggregationsResponse](body)
-          aggs      <- aggregations(response)
-          innerHits <- innerHits(response)
-        } yield new SearchAndAggregateResult(itemsFromHitsWithInnerHits(response.hits.hits, innerHits), aggs, response)
+          response <- decode[SearchWithAggregationsResponse](body)
+          aggs     <- aggregations(response)
+          items    <- itemsWithInnerHits(response)
+        } yield new SearchAndAggregateResult(items, aggs, response)
     }
 
   private def executeSearchWithScroll(r: Search, config: StreamConfig): Task[(Chunk[Item], Option[String])] =
@@ -452,8 +454,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       )
     ) { case (HttpOk, body) =>
       decode[SearchWithAggregationsResponse](body)
+        .flatMap(response => itemsWithInnerHits(response).map((_, response.scrollId)))
         .tapError(_ => ZIO.foreachDiscard(scrollIdOf(body))(executeClearScroll))
-        .map(response => (itemsFromHits(response.hits.hits), response.scrollId))
     }
 
   private def executeUpdate(r: Update[Executable]): Task[UpdateOutcome] =
@@ -518,6 +520,9 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
   private def itemsFromHitsWithInnerHits(hits: Chunk[Hit], innerHits: Chunk[Map[String, Chunk[Hit]]]): Chunk[Item] =
     hits.zip(innerHits).map { case (hit, innerHits) => Item.fromHit(hit, innerHits = innerHits) }
 
+  private def itemsWithInnerHits(response: SearchWithAggregationsResponse): IO[DecodingException, Chunk[Item]] =
+    innerHits(response).map(itemsFromHitsWithInnerHits(response.hits.hits, _))
+
   private def jsonRequest(req: Request[String], body: Json): Request[String] =
     req.contentType(ApplicationJson).body(asJson(body))
 
@@ -544,6 +549,17 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
 
     item.fold(error => MultiSearchItem.Undecodable(status = status, response = json, message = error), identity)
   }
+
+  /**
+   * The `search_after` value of the page after the one whose last hit has the given sort values. Elasticsearch adds an
+   * implicit `_shard_doc` tiebreaker to the sort values of a search with a point in time, but accepts only the value of
+   * the collapse field as `search_after` of a collapsed search, so the tiebreaker is left out for a collapsed search.
+   */
+  private def nextSearchAfter(r: Search, lastSort: Json): Json =
+    (r.params.collapse, lastSort) match {
+      case (Some(_), Arr(values)) => Arr(values.take(1))
+      case _                      => lastSort
+    }
 
   private def post(uri: Uri, params: (String, Option[Any])*): Request[String] =
     baseRequest.post(withQueryParams(uri, params: _*))
@@ -671,7 +687,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       }
 
   private def streamWithSearchAfter(r: Search, config: StreamConfig): Stream[Throwable, Item] =
-    if (r.params.searchAfter.isDefined && r.params.sortBy.isEmpty) {
+    if (r.params.searchAfter.isDefined && r.params.sortBy.isEmpty && r.params.collapse.isEmpty) {
       ZStream.fail(
         new ElasticException(
           "Streaming with search_after requires the request to be sorted when its searchAfter value is set."
