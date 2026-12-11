@@ -42,6 +42,25 @@ private[elasticsearch] sealed trait DocumentResult[F[_]] {
   def documentAs[A: Schema]: Task[F[A]]
 }
 
+private[elasticsearch] sealed trait ResultWithSuggestions {
+
+  /**
+   * Returns the suggestions of the suggester with the given name.
+   *
+   * @param name
+   *   the name of the suggester
+   * @return
+   *   an effect that produces the entries of the suggester result, or `None` if there is no suggester with the given
+   *   name.
+   */
+  def suggestion(name: String): UIO[Option[Chunk[Suggestion]]]
+
+  /**
+   * Returns the suggestions of every suggester of the request, by suggester name.
+   */
+  def suggestions: UIO[Map[String, Chunk[Suggestion]]]
+}
+
 final class AggregateResult private[elasticsearch] (
   private val aggs: Map[String, AggregationResult]
 ) extends ResultWithAggregation {
@@ -214,8 +233,10 @@ object MultiSearchResult {
 
 final class SearchResult private[elasticsearch] (
   private val hits: Chunk[Item],
+  private val suggests: Map[String, Chunk[Suggestion]],
   private val fullResponse: SearchWithAggregationsResponse
-) extends DocumentResult[Chunk] {
+) extends DocumentResult[Chunk]
+    with ResultWithSuggestions {
 
   def documentAs[A: Schema]: IO[DecodingException, Chunk[A]] =
     ZIO.fromEither {
@@ -230,6 +251,11 @@ final class SearchResult private[elasticsearch] (
 
   lazy val response: UIO[SearchWithAggregationsResponse] = ZIO.succeed(fullResponse)
 
+  def suggestion(name: String): UIO[Option[Chunk[Suggestion]]] =
+    ZIO.succeed(suggests.get(name))
+
+  lazy val suggestions: UIO[Map[String, Chunk[Suggestion]]] = ZIO.succeed(suggests)
+
   lazy val total: IO[ElasticException, Long] =
     ZIO
       .fromOption(fullResponse.hits.total)
@@ -239,9 +265,11 @@ final class SearchResult private[elasticsearch] (
 final class SearchAndAggregateResult private[elasticsearch] (
   private[elasticsearch] val hits: Chunk[Item],
   private val aggs: Map[String, AggregationResult],
+  private val suggests: Map[String, Chunk[Suggestion]],
   private val fullResponse: SearchWithAggregationsResponse
 ) extends ResultWithAggregation
-    with DocumentResult[Chunk] {
+    with DocumentResult[Chunk]
+    with ResultWithSuggestions {
 
   def aggregation(name: String): Task[Option[AggregationResult]] =
     ZIO.succeed(aggs.get(name))
@@ -263,6 +291,11 @@ final class SearchAndAggregateResult private[elasticsearch] (
   lazy val lastSortValue: UIO[Option[Json]] = ZIO.succeed(fullResponse.lastSortField)
 
   lazy val response: UIO[SearchWithAggregationsResponse] = ZIO.succeed(fullResponse)
+
+  def suggestion(name: String): UIO[Option[Chunk[Suggestion]]] =
+    ZIO.succeed(suggests.get(name))
+
+  lazy val suggestions: UIO[Map[String, Chunk[Suggestion]]] = ZIO.succeed(suggests)
 
   lazy val total: IO[ElasticException, Long] =
     ZIO

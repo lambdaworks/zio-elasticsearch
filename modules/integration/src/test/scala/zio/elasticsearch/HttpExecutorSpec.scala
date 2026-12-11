@@ -21,6 +21,7 @@ import zio.elasticsearch.ElasticHighlight.highlight
 import zio.elasticsearch.ElasticIntervalRule.intervalMatch
 import zio.elasticsearch.ElasticQuery.{contains => _, _}
 import zio.elasticsearch.ElasticSort.sortBy
+import zio.elasticsearch.ElasticSuggester.{completionSuggester, phraseSuggester, termSuggester}
 import zio.elasticsearch.aggregation.{
   AggregationOrder,
   CalendarInterval,
@@ -54,6 +55,7 @@ import zio.elasticsearch.query.{
   Distance,
   FunctionScoreBoostMode,
   FunctionScoreFunction,
+  Fuzziness,
   GeoShapeQuery,
   InnerHits,
   MinimumShouldMatch,
@@ -62,6 +64,7 @@ import zio.elasticsearch.query.{
 import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome}
 import zio.elasticsearch.result.{
   BucketMetricValueAggregationResult,
+  CompletionSuggestOption,
   DateHistogramAggregationBucketResult,
   DateHistogramAggregationResult,
   DecodingException,
@@ -80,12 +83,14 @@ import zio.elasticsearch.result.{
   MissingAggregationResult,
   MultiGetItem,
   MultiSearchItem,
+  PhraseSuggestOption,
   RangeAggregationBucketResult,
   RangeAggregationResult,
   SamplerAggregationResult,
   SimpleValueAggregationResult,
   StatsAggregationResult,
   SumAggregationResult,
+  TermSuggestOption,
   TermsAggregationBucketResult,
   TermsAggregationResult,
   UpdateByQueryResult
@@ -3716,6 +3721,190 @@ object HttpExecutorSpec extends IntegrationSpec {
         Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
         Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
       ) @@ shrinks(0),
+      suite("search with suggesters")(
+        test("term suggester suggests corrections for each misspelled term") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _      <- indexSuggesterDocument(documentId, document)
+              result <-
+                Elasticsearch
+                  .execute(
+                    ElasticRequest
+                      .search(suggesterIndex, matchAll)
+                      .size(0)
+                      .suggest(
+                        termSuggester(name = "spelling", field = TestDocument.stringField, text = "quikc brwn fox")
+                      )
+                  )
+                  .suggestion("spelling")
+            } yield assert(result.map(_.map(entry => entry.text -> entry.options.map(_.text))))(
+              isSome(equalTo(Chunk("quikc" -> Chunk("quick"), "brwn" -> Chunk("brown"), "fox" -> Chunk.empty[String])))
+            ) && assert(result.flatMap(_.headOption).flatMap(_.options.headOption))(
+              isSome(isSubtype[TermSuggestOption](hasField("freq", _.freq, equalTo(1L))))
+            ) && assert(result.map(_.map(entry => (entry.offset, entry.length))))(
+              isSome(equalTo(Chunk((0, 5), (6, 4), (11, 3))))
+            )
+          }
+        },
+        test("phrase suggester suggests a corrected phrase") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _      <- indexSuggesterDocument(documentId, document)
+              result <-
+                Elasticsearch
+                  .execute(
+                    ElasticRequest
+                      .search(suggesterIndex, matchAll)
+                      .size(0)
+                      .suggest(
+                        phraseSuggester(name = "phrase", field = "stringField", text = "quikc brown fox")
+                          .highlight(preTag = "<em>", postTag = "</em>")
+                          .size(1)
+                      )
+                  )
+                  .suggestion("phrase")
+              options = result.toList.flatMap(_.flatMap(_.options))
+            } yield assert(result.map(_.map(_.text)))(isSome(equalTo(Chunk("quikc brown fox")))) &&
+              assert(options.map(_.text))(equalTo(List("quick brown fox"))) &&
+              assert(options.collect { case option: PhraseSuggestOption => option.highlighted })(
+                equalTo(List(Some("<em>quick</em> brown fox")))
+              )
+          }
+        },
+        test("completion suggester suggests completions with their documents") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              indexed <- indexSuggesterDocument(documentId, document)
+              result  <-
+                Elasticsearch.execute(
+                  ElasticRequest
+                    .search(suggesterIndex, matchAll)
+                    .size(0)
+                    .suggest(
+                      completionSuggester(name = "exact", field = "stringField.completion", prefix = "quick b"),
+                      completionSuggester(name = "fuzzy", field = "stringField.completion", prefix = "qiuck")
+                        .fuzziness(Fuzziness.Auto)
+                        .skipDuplicates(true)
+                        .size(5),
+                      completionSuggester(name = "none", field = "stringField.completion", prefix = "slow")
+                    )
+                )
+              exact <- result.suggestion("exact")
+              fuzzy <- result.suggestion("fuzzy")
+              none  <- result.suggestion("none")
+              option = exact.flatMap(_.headOption).flatMap(_.options.headOption)
+            } yield assert(exact.map(_.map(_.text)))(isSome(equalTo(Chunk("quick b")))) &&
+              assert(option.map(_.text))(isSome(equalTo("quick brown fox"))) &&
+              assert(option)(
+                isSome(
+                  isSubtype[CompletionSuggestOption](
+                    hasField[CompletionSuggestOption, (String, DocumentId)](
+                      "doc",
+                      o => (o.index, o.id),
+                      equalTo((IndexName.unwrap(suggesterIndex), documentId))
+                    ) &&
+                      hasField(
+                        "document",
+                        _.documentAs[TestDocument].map(d => withoutVectors(Chunk(d))),
+                        isRight(equalTo(withoutVectors(Chunk(indexed))))
+                      )
+                  )
+                )
+              ) &&
+              assert(fuzzy.map(_.flatMap(_.options.map(_.text))))(isSome(equalTo(Chunk("quick brown fox")))) &&
+              assert(none.map(_.flatMap(_.options)))(isSome(isEmpty))
+          }
+        },
+        test("suggestions are returned by search + aggregate and multi search") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            val suggester = termSuggester(name = "spelling", field = "stringField", text = "quikc")
+            val request   = ElasticRequest.search(suggesterIndex, matchAll).suggest(suggester)
+
+            for {
+              _                  <- indexSuggesterDocument(documentId, document)
+              searchAndAggregate <-
+                Elasticsearch
+                  .execute(request.aggregate(maxAggregation(name = "maxInt", field = TestDocument.intField)))
+                  .suggestions
+              multiSearch         <- Elasticsearch.execute(ElasticRequest.multiSearch(request)).flatMap(_.results)
+              multiSearchSuggests <- ZIO.foreach(multiSearch)(_.suggestions)
+              expected             = Map("spelling" -> Chunk("quick"))
+            } yield assert(searchAndAggregate.map { case (name, entries) =>
+              name -> entries.flatMap(_.options.map(_.text))
+            })(
+              equalTo(expected)
+            ) && assert(multiSearchSuggests.map(_.map { case (name, entries) =>
+              name -> entries.flatMap(_.options.map(_.text))
+            }))(equalTo(Chunk(expected)))
+          }
+        },
+        test("streaming a search ignores its suggesters") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            val request =
+              ElasticRequest
+                .search(suggesterIndex, matchAll)
+                .suggest(termSuggester(name = "spelling", field = "stringField", text = "quikc"))
+
+            for {
+              indexed <- indexSuggesterDocument(documentId, document)
+              scroll  <- Elasticsearch.streamAs[TestDocument](request).runCollect
+              pit     <- Elasticsearch.streamAs[TestDocument](request, StreamConfig.SearchAfter).runCollect
+            } yield assert(withoutVectors(scroll))(equalTo(withoutVectors(Chunk(indexed)))) &&
+              assert(withoutVectors(pit))(equalTo(withoutVectors(Chunk(indexed))))
+          }
+        },
+        test(
+          "fails with an Elasticsearch error when a completion suggester targets a field that is not a completion field"
+        ) {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _      <- indexSuggesterDocument(documentId, document)
+              result <-
+                Elasticsearch
+                  .execute(
+                    ElasticRequest
+                      .search(suggesterIndex, matchAll)
+                      .suggest(completionSuggester(name = "songs", field = TestDocument.stringField, prefix = "qui"))
+                  )
+                  .exit
+            } yield assert(result)(
+              fails(
+                isSubtype[ElasticHttpException](
+                  hasField[ElasticHttpException, Int]("status", _.status, equalTo(400)) &&
+                    hasField[ElasticHttpException, Chunk[Option[String]]](
+                      "rootCause",
+                      _.rootCause.map(_.reason),
+                      Assertion.exists(isSome(containsString("is not a completion suggest field")))
+                    )
+                )
+              )
+            )
+          }
+        }
+      ) @@ around(
+        Elasticsearch.execute(
+          ElasticRequest.createIndex(
+            suggesterIndex,
+            """
+              |{
+              |  "mappings": {
+              |    "properties": {
+              |      "stringField": {
+              |        "type": "text",
+              |        "fields": {
+              |          "completion": {
+              |            "type": "completion"
+              |          }
+              |        }
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+          )
+        ),
+        Elasticsearch.execute(ElasticRequest.deleteIndex(suggesterIndex)).orDie
+      ) @@ shrinks(0),
       suite("search with highlights")(
         test("highlight") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
@@ -5170,6 +5359,22 @@ object HttpExecutorSpec extends IntegrationSpec {
     )).provideSomeShared[Annotations](
       elasticsearchLayer
     )
+  }
+
+  /**
+   * Replaces every document of the suggester index with the given document, with the string field set to
+   * `quick brown fox`, and returns the indexed document.
+   */
+  private def indexSuggesterDocument(
+    documentId: DocumentId,
+    document: TestDocument
+  ): ZIO[Elasticsearch, Throwable, TestDocument] = {
+    val indexed = document.copy(stringField = "quick brown fox")
+
+    for {
+      _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(suggesterIndex, matchAll).refreshTrue)
+      _ <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](suggesterIndex, documentId, indexed).refreshTrue)
+    } yield indexed
   }
 
   /**

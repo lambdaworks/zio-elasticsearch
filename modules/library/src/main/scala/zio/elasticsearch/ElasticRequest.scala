@@ -38,6 +38,7 @@ import zio.elasticsearch.result.{
   UpdateByQueryResult
 }
 import zio.elasticsearch.script.Script
+import zio.elasticsearch.suggester.ElasticSuggester
 import zio.json.ast.Json
 import zio.json.ast.Json.{Arr, Obj}
 import zio.schema.Schema
@@ -995,6 +996,7 @@ object ElasticRequest {
       with HasSize[SearchRequest]
       with HasSort[SearchRequest]
       with HasSourceFiltering[SearchRequest]
+      with HasSuggesters[SearchRequest]
       with HasVersioning[SearchRequest] {
 
     /**
@@ -1033,6 +1035,7 @@ object ElasticRequest {
       with HasSize[SearchAndAggregateRequest]
       with HasSort[SearchAndAggregateRequest]
       with HasSourceFiltering[SearchAndAggregateRequest]
+      with HasSuggesters[SearchAndAggregateRequest]
       with HasVersioning[SearchAndAggregateRequest]
 
   private[elasticsearch] final case class SearchAndAggregate(aggregation: ElasticAggregation, params: SearchParams)
@@ -1062,6 +1065,7 @@ object ElasticRequest {
     searchAfter: Option[Json] = None,
     seqNoPrimaryTerm: Option[Boolean] = None,
     size: Option[Int] = None,
+    suggesters: Chunk[ElasticSuggester] = Chunk.empty,
     version: Option[Boolean] = None
   ) {
 
@@ -1088,7 +1092,8 @@ object ElasticRequest {
           searchAfter.map(sa => "search_after" -> sa),
           seqNoPrimaryTerm.map(value => "seq_no_primary_term" -> value.toJson),
           version.map(value => "version" -> value.toJson),
-          sourceJson
+          sourceJson,
+          if (suggesters.nonEmpty) Some("suggest" -> Obj(suggesters.map(s => s.name -> s.toJson))) else None
         ).flatten
       )
     }
@@ -1140,6 +1145,13 @@ object ElasticRequest {
 
     final def sort(sort: Sort, sorts: Sort*): R =
       withParams(p => p.copy(sortBy = p.sortBy ++ (sort +: sorts)))
+
+    final def suggest(suggester: ElasticSuggester, suggesters: ElasticSuggester*): R =
+      withParams(p =>
+        p.copy(suggesters = (suggester +: suggesters).foldLeft(p.suggesters) { (added, suggester) =>
+          added.filterNot(_.name == suggester.name) :+ suggester
+        })
+      )
   }
 
   sealed trait UpdateRequest[X <: IsExecutable]

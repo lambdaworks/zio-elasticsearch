@@ -114,6 +114,7 @@ module.exports = {
             },
             'overview/overview_elastic_sort',
             'overview/overview_elastic_highlight',
+            'overview/overview_elastic_suggester',
             'overview/overview_zio_prelude_schema',
             'overview/overview_elastic_executor',
             'overview/overview_fluent_api',
