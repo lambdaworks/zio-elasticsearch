@@ -63,6 +63,153 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
 
   private val url = "http://localhost:9200"
 
+  private val aliasExistsRequestStub: StubMapping = StubMapping(
+    request = r => r.method == Method.HEAD && r.uri.toString == s"$url/_alias/alias",
+    response = ResponseStub.exact("Ok")
+  )
+
+  private val aliasExistsMissingRequestStub: StubMapping = StubMapping(
+    request = r => r.method == Method.HEAD && r.uri.toString == s"$url/repositories/_alias/missing-alias",
+    response = ResponseStub.exact("Not Found", StatusCode.NotFound)
+  )
+
+  private val deleteAliasRequestStub: StubMapping = StubMapping(
+    request = r => r.method == Method.DELETE && r.uri.toString == s"$url/repositories/_alias/alias",
+    response = ResponseStub.adjust("""{"acknowledged":true}""")
+  )
+
+  private val deleteAliasMissingRequestStub: StubMapping = StubMapping(
+    request = r => r.method == Method.DELETE && r.uri.toString == s"$url/repositories/_alias/missing-alias",
+    response = ResponseStub.adjust(
+      """
+        |{
+        |  "error": {
+        |    "root_cause": [
+        |      {
+        |        "type": "aliases_not_found_exception",
+        |        "reason": "aliases [missing-alias] missing",
+        |        "resource.type": "aliases",
+        |        "resource.id": "missing-alias"
+        |      }
+        |    ],
+        |    "type": "aliases_not_found_exception",
+        |    "reason": "aliases [missing-alias] missing",
+        |    "resource.type": "aliases",
+        |    "resource.id": "missing-alias"
+        |  },
+        |  "status": 404
+        |}""".stripMargin,
+      StatusCode.NotFound
+    )
+  )
+
+  private val getAliasRequestStub: StubMapping = StubMapping(
+    request = r => r.method == Method.GET && r.uri.toString == s"$url/_alias/alias",
+    response = ResponseStub.adjust(
+      """
+        |{
+        |  "repositories-2": {
+        |    "aliases": {
+        |      "alias": {}
+        |    }
+        |  },
+        |  "repositories": {
+        |    "aliases": {
+        |      "alias": {
+        |        "filter": {
+        |          "term": {
+        |            "booleanField": true
+        |          }
+        |        },
+        |        "index_routing": "routing",
+        |        "search_routing": "routing",
+        |        "is_write_index": true
+        |      }
+        |    }
+        |  }
+        |}""".stripMargin
+    )
+  )
+
+  private val getAliasMissingRequestStub: StubMapping = StubMapping(
+    request = r => r.method == Method.GET && r.uri.toString == s"$url/repositories/_alias/missing-alias",
+    response = ResponseStub.adjust("""{"error":"alias [missing-alias] missing","status":404}""", StatusCode.NotFound)
+  )
+
+  private val getAliasesRequestStub: StubMapping = StubMapping(
+    request = r => r.method == Method.GET && r.uri.toString == s"$url/repositories/_alias",
+    response = ResponseStub.adjust("""{"repositories":{"aliases":{"second":{},"first":{"index_routing":"routing"}}}}""")
+  )
+
+  private val getAliasesMissingIndexRequestStub: StubMapping = StubMapping(
+    request = r => r.method == Method.GET && r.uri.toString == s"$url/missing-index/_alias",
+    response = ResponseStub.adjust(
+      """
+        |{
+        |  "error": {
+        |    "root_cause": [
+        |      {
+        |        "type": "index_not_found_exception",
+        |        "reason": "no such index [missing-index]",
+        |        "index_uuid": "_na_",
+        |        "index": "missing-index"
+        |      }
+        |    ],
+        |    "type": "index_not_found_exception",
+        |    "reason": "no such index [missing-index]",
+        |    "index_uuid": "_na_",
+        |    "index": "missing-index"
+        |  },
+        |  "status": 404
+        |}""".stripMargin,
+      StatusCode.NotFound
+    )
+  )
+
+  private val getAliasesOfIndexNamedStatusRequestStub: StubMapping = StubMapping(
+    request = r => r.method == Method.GET && r.uri.toString == s"$url/status/_alias",
+    response = ResponseStub.adjust("""{"status":{"aliases":{"alias":{}}}}""")
+  )
+
+  private val getAliasesUndecodableRequestStub: StubMapping = StubMapping(
+    request = r => r.method == Method.GET && r.uri.toString == s"$url/undecodable-aliases/_alias",
+    response = ResponseStub.adjust("""{"undecodable-aliases":{"aliases":{"alias":{"is_write_index":"yes"}}}}""")
+  )
+
+  private val updateAliasesRequestStub: StubMapping = StubMapping(
+    request =
+      r => r.method == Method.POST && r.uri.toString == s"$url/_aliases" && !requestBodyContains(r, "missing-alias"),
+    response = ResponseStub.adjust("""{"acknowledged":true,"errors":false}""")
+  )
+
+  private val updateAliasesWithFailedActionRequestStub: StubMapping = StubMapping(
+    request =
+      r => r.method == Method.POST && r.uri.toString == s"$url/_aliases" && requestBodyContains(r, "missing-alias"),
+    response = ResponseStub.adjust(
+      """
+        |{
+        |  "acknowledged": true,
+        |  "errors": true,
+        |  "action_results": [
+        |    {
+        |      "action": { "type": "add", "indices": ["repositories"], "aliases": ["alias"] },
+        |      "status": 200
+        |    },
+        |    {
+        |      "action": { "type": "remove", "indices": ["repositories"], "aliases": ["missing-alias"] },
+        |      "status": 404,
+        |      "error": {
+        |        "type": "aliases_not_found_exception",
+        |        "reason": "aliases [missing-alias] missing",
+        |        "resource.type": "aliases",
+        |        "resource.id": "missing-alias"
+        |      }
+        |    }
+        |  ]
+        |}""".stripMargin
+    )
+  )
+
   private val bulkRequestStub: StubMapping = StubMapping(
     request = r => r.method == Method.POST && r.uri.toString == s"$url/_bulk?refresh=true",
     response = ResponseStub.adjust(
@@ -778,6 +925,8 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
   )
 
   private val stubs: List[StubMapping] = List(
+    aliasExistsRequestStub,
+    aliasExistsMissingRequestStub,
     bulkRequestStub,
     bulkWithErrorRequestStub,
     countRequestStub,
@@ -790,12 +939,20 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
     createOrUpdateRequestStub,
     createRequestWithGivenIdStub,
     createRequestWithGivenIdAndWaitForRefreshStub,
+    deleteAliasRequestStub,
+    deleteAliasMissingRequestStub,
     deleteByIdRequestStub,
     deleteByQueryRequestStub,
     deleteByQueryProceedOnConflictsRequestStub,
     deleteByQueryVersionConflictRequestStub,
     deleteIndexRequestStub,
     existsRequestStub,
+    getAliasRequestStub,
+    getAliasMissingRequestStub,
+    getAliasesRequestStub,
+    getAliasesMissingIndexRequestStub,
+    getAliasesOfIndexNamedStatusRequestStub,
+    getAliasesUndecodableRequestStub,
     getByIdRequestStub,
     getByIdUndecodableRequestStub,
     multiGetRequestStub,
@@ -805,10 +962,18 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
     searchRequestStub,
     searchWithAggregationRequestStub,
     updateRequestStub,
+    updateAliasesRequestStub,
+    updateAliasesWithFailedActionRequestStub,
     updateByQueryRequestStub,
     updateByQueryLargeCountsRequestStub,
     updateByQueryVersionConflictRequestStub
   )
+
+  private def requestBodyContains(request: GenericRequest[_, _], value: String): Boolean =
+    request.body match {
+      case StringBody(body, _, _) => body.contains(value)
+      case _                      => false
+    }
 
   private val sttpBackendStubLayer: ULayer[SttpClient] =
     ZLayer.succeed(stubs.foldLeft(HttpClientZioBackend.stub)(_.addStubMapping(_)))
