@@ -17,6 +17,7 @@
 package zio.elasticsearch
 
 import zio.elasticsearch.ElasticAggregation._
+import zio.elasticsearch.ElasticCollapse.collapse
 import zio.elasticsearch.ElasticHighlight.highlight
 import zio.elasticsearch.ElasticIntervalRule.intervalMatch
 import zio.elasticsearch.ElasticQuery.{contains => _, _}
@@ -3661,6 +3662,158 @@ object HttpExecutorSpec extends IntegrationSpec {
               """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
             )
           ),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        )
+      ) @@ shrinks(0),
+      suite("search with collapse")(
+        test("collapse search results on a keyword field and expand the groups with inner hits") {
+          checkOnce(genTestDocument) { document =>
+            for {
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              reqs = (1 to 5).map { i =>
+                       ElasticRequest.create[TestDocument](
+                         firstSearchIndex,
+                         document.copy(stringField = s"group-${i % 2}", intField = i)
+                       )
+                     }
+              _      <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              result <- Elasticsearch.execute(
+                          ElasticRequest
+                            .search(firstSearchIndex, matchAll)
+                            .collapse(
+                              collapse(TestDocument.stringField.keyword)
+                                .innerHits(InnerHits().name("group").size(5))
+                                .maxConcurrentGroupSearches(2)
+                            )
+                        )
+              items <- result.items
+            } yield assert(items.flatMap(_.documentAs[TestDocument].toOption).map(_.stringField))(
+              hasSameElements(Chunk("group-0", "group-1"))
+            ) && assert(items.map(_.innerHitAs[TestDocument]("group").map(_.map(_.intField).sorted)))(
+              hasSameElements(
+                Chunk[Either[DecodingException, Chunk[Int]]](Right(Chunk(2, 4)), Right(Chunk(1, 3, 5)))
+              )
+            )
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("collapse search results on a numeric field and expand the groups with multiple inner hits") {
+          checkOnce(genTestDocument) { document =>
+            for {
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              reqs = (1 to 5).map { i =>
+                       ElasticRequest.create[TestDocument](
+                         firstSearchIndex,
+                         document.copy(stringField = s"document-$i", intField = i % 2)
+                       )
+                     }
+              _      <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              result <- Elasticsearch.execute(
+                          ElasticRequest
+                            .search(firstSearchIndex, matchAll)
+                            .collapse(
+                              collapse("intField")
+                                .innerHits(InnerHits().name("first").size(1), InnerHits().name("all").size(5))
+                            )
+                        )
+              items <- result.items
+            } yield assert(items.flatMap(_.documentAs[TestDocument].toOption).map(_.intField))(
+              hasSameElements(Chunk(0, 1))
+            ) && assert(items.map(_.innerHit("first").map(_.size)))(equalTo(Chunk(Some(1), Some(1)))) &&
+              assert(items.map(_.innerHit("all").map(_.size)))(hasSameElements(Chunk(Some(2), Some(3))))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("collapse search results with search after") {
+          checkOnce(genTestDocument) { document =>
+            val request =
+              ElasticRequest
+                .search(firstSearchIndex, matchAll)
+                .collapse(collapse(TestDocument.stringField.keyword))
+                .sort(sortBy(TestDocument.stringField.keyword))
+                .size(2)
+
+            for {
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              reqs =
+                (0 until 10).map { i =>
+                  ElasticRequest.create[TestDocument](firstSearchIndex, document.copy(stringField = s"group-${i % 5}"))
+                }
+              _            <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              firstPage    <- Elasticsearch.execute(request)
+              firstGroups  <- firstPage.documentAs[TestDocument].map(_.map(_.stringField))
+              searchAfter  <- firstPage.lastSortValue
+              secondGroups <- Elasticsearch
+                                .execute(request.searchAfter(searchAfter.get))
+                                .documentAs[TestDocument]
+                                .map(_.map(_.stringField))
+            } yield assert(firstGroups)(equalTo(Chunk("group-0", "group-1"))) &&
+              assert(secondGroups)(equalTo(Chunk("group-2", "group-3")))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("PIT stream collapsed search results") {
+          checkOnce(genTestDocument) { document =>
+            val request =
+              ElasticRequest
+                .search(firstSearchIndex, matchAll)
+                .collapse(collapse(TestDocument.stringField.keyword).innerHits(InnerHits().name("group").size(5)))
+            val config = StreamConfig.SearchAfter.withPageSize(3)
+
+            for {
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              reqs =
+                (0 until 30).map { i =>
+                  ElasticRequest.create[TestDocument](firstSearchIndex, document.copy(stringField = s"group-${i % 10}"))
+                }
+              _          <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              ascending  <- Elasticsearch.stream(request, config).runCollect
+              descending <-
+                Elasticsearch
+                  .stream(request.sort(sortBy(TestDocument.stringField.keyword).order(Desc)), config)
+                  .runCollect
+              groups = (0 until 10).map(i => s"group-$i")
+            } yield assert(ascending.flatMap(_.documentAs[TestDocument].toOption).map(_.stringField))(
+              equalTo(Chunk.fromIterable(groups))
+            ) && assert(ascending.map(_.innerHit("group").map(_.size)))(forall(isSome(equalTo(3)))) &&
+              assert(descending.flatMap(_.documentAs[TestDocument].toOption).map(_.stringField))(
+                equalTo(Chunk.fromIterable(groups.reverse))
+              )
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("stream collapsed search results with search after when the scroll API is configured") {
+          checkOnce(genTestDocument) { document =>
+            for {
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              reqs =
+                (0 until 6).map { i =>
+                  ElasticRequest.create[TestDocument](firstSearchIndex, document.copy(stringField = s"group-${i % 3}"))
+                }
+              _      <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              before <- openSearchContexts
+              result <- Elasticsearch
+                          .streamAs[TestDocument](
+                            ElasticRequest
+                              .search(firstSearchIndex, matchAll)
+                              .collapse(collapse(TestDocument.stringField.keyword)),
+                            StreamConfig.Scroll.withPageSize(2)
+                          )
+                          .runCollect
+              after <- openSearchContexts
+            } yield assert(result.map(_.stringField))(equalTo(Chunk("group-0", "group-1", "group-2"))) &&
+              assert(after)(isLessThanEqualTo(before))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
       ) @@ shrinks(0),
