@@ -16,6 +16,7 @@
 
 package zio.elasticsearch.result
 
+import zio.elasticsearch.IndexName
 import zio.elasticsearch.executor.response.SearchWithAggregationsResponse
 import zio.json.ast.Json
 import zio.prelude.ZValidation
@@ -51,6 +52,48 @@ final class AggregateResult private[elasticsearch] (
 
   def aggregations: Task[Map[String, AggregationResult]] =
     ZIO.succeed(aggs)
+}
+
+/**
+ * The result of a [[zio.elasticsearch.ElasticRequest.GetMappingRequest]]: the mappings of the matched indices.
+ */
+final class GetMappingResult private[elasticsearch] (private val values: Map[String, Json]) {
+
+  /**
+   * The mappings of all matched indices, as JSON, by the name of the index. The keys are the names of the indices, not
+   * of the aliases the request may have used.
+   */
+  def allMappings: Map[String, Json] = values
+
+  /**
+   * The mapping of the specified index, as JSON, or `None` if the request did not match an index with that name. An
+   * alias is not resolved: use the name of the index it points to.
+   *
+   * @param index
+   *   the name of the index
+   */
+  def mapping(index: IndexName): Option[Json] = values.get(IndexName.unwrap(index))
+}
+
+/**
+ * The result of a [[zio.elasticsearch.ElasticRequest.GetSettingsRequest]]: the settings of the matched indices.
+ */
+final class GetSettingsResult private[elasticsearch] (private val values: Map[String, Json]) {
+
+  /**
+   * The settings of all matched indices, as JSON, by the name of the index. The keys are the names of the indices, not
+   * of the aliases the request may have used.
+   */
+  def allSettings: Map[String, Json] = values
+
+  /**
+   * The settings of the specified index, as JSON, or `None` if the request did not match an index with that name. An
+   * alias is not resolved: use the name of the index it points to.
+   *
+   * @param index
+   *   the name of the index
+   */
+  def settings(index: IndexName): Option[Json] = values.get(IndexName.unwrap(index))
 }
 
 final class GetResult private[elasticsearch] (private val doc: Option[Item]) extends DocumentResult[Option] {

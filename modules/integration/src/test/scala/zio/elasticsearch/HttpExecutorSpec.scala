@@ -91,7 +91,8 @@ import zio.elasticsearch.result.{
   UpdateByQueryResult
 }
 import zio.elasticsearch.script.{Painless, Script}
-import zio.json.ast.Json.{Arr, Obj, Str}
+import zio.json.ast.Json
+import zio.json.ast.Json.{Arr, Num, Obj, Str}
 import zio.schema.codec.JsonCodec
 import zio.stream.{Sink, ZSink}
 import zio.test.Assertion._
@@ -103,6 +104,10 @@ import java.time.{Duration, LocalDate, ZoneOffset}
 import scala.util.Random
 
 object HttpExecutorSpec extends IntegrationSpec {
+
+  private val deleteMappingSettingsIndices: URIO[Elasticsearch, Unit] =
+    Elasticsearch.execute(ElasticRequest.deleteIndex(firstMappingSettingsIndex)).ignore *>
+      Elasticsearch.execute(ElasticRequest.deleteIndex(secondMappingSettingsIndex)).ignore
 
   private val deleteSelectorIndices: URIO[Elasticsearch, Unit] =
     Elasticsearch.execute(ElasticRequest.deleteIndex(firstSelectorIndex)).ignore *>
@@ -1948,6 +1953,194 @@ object HttpExecutorSpec extends IntegrationSpec {
           )
         }
       ) @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(createIndexTestName)).orDie),
+      suite("index mappings and settings")(
+        test("get the mapping and settings of an index") {
+          val definition =
+            """
+              |{
+              |  "settings": { "index.number_of_shards": 1, "index.number_of_replicas": 0 },
+              |  "mappings": {
+              |    "dynamic": "strict",
+              |    "properties": {
+              |      "stringField": { "type": "keyword", "ignore_above": 256 },
+              |      "subDocumentList": { "type": "nested", "properties": { "intField": { "type": "long" } } }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          for {
+            created      <- Elasticsearch.execute(ElasticRequest.createIndex(firstMappingSettingsIndex, definition))
+            mappings     <- Elasticsearch.execute(ElasticRequest.getMapping(firstMappingSettingsIndex))
+            allSettings  <- Elasticsearch.execute(ElasticRequest.getSettings(firstMappingSettingsIndex))
+            indexMapping  = mappings.mapping(firstMappingSettingsIndex)
+            indexSettings = allSettings.settings(firstMappingSettingsIndex)
+          } yield assert(created)(equalTo(CreationOutcome.Created)) &&
+            assert(jsonAt(indexMapping, "dynamic"))(isSome(equalTo(Str("strict")))) &&
+            assert(jsonAt(indexMapping, "properties", "stringField", "type"))(isSome(equalTo(Str("keyword")))) &&
+            assert(jsonAt(indexMapping, "properties", "stringField", "ignore_above"))(isSome(equalTo(Num(256)))) &&
+            assert(jsonAt(indexMapping, "properties", "subDocumentList", "type"))(isSome(equalTo(Str("nested")))) &&
+            assert(jsonAt(indexMapping, "properties", "subDocumentList", "properties", "intField", "type"))(
+              isSome(equalTo(Str("long")))
+            ) &&
+            assert(jsonAt(indexSettings, "index", "number_of_shards"))(isSome(equalTo(Str("1")))) &&
+            assert(jsonAt(indexSettings, "index", "number_of_replicas"))(isSome(equalTo(Str("0"))))
+        },
+        test("put mapping adds properties and fails on a conflicting change") {
+          for {
+            _ <- Elasticsearch.execute(
+                   ElasticRequest.createIndex(
+                     firstMappingSettingsIndex,
+                     """{"mappings":{"properties":{"stringField":{"type":"keyword"}}}}"""
+                   )
+                 )
+            _ <- Elasticsearch.execute(
+                   ElasticRequest.putMapping(
+                     firstMappingSettingsIndex,
+                     """{"properties":{"addedLater":{"type":"date","format":"yyyy-MM-dd"},"title":{"type":"text","fields":{"raw":{"type":"keyword"}}}}}"""
+                   )
+                 )
+            _ <- Elasticsearch.execute(
+                   ElasticRequest.putMapping(
+                     firstMappingSettingsIndex,
+                     """{"properties":{"addedAsJson":{"type":"boolean"}}}"""
+                   )
+                 )
+            mappings <- Elasticsearch.execute(ElasticRequest.getMapping(firstMappingSettingsIndex))
+            conflict <- Elasticsearch
+                          .execute(
+                            ElasticRequest.putMapping(
+                              firstMappingSettingsIndex,
+                              """{"properties":{"stringField":{"type":"long"}}}"""
+                            )
+                          )
+                          .exit
+            indexMapping = mappings.mapping(firstMappingSettingsIndex)
+          } yield assert(jsonAt(indexMapping, "properties", "stringField", "type"))(isSome(equalTo(Str("keyword")))) &&
+            assert(jsonAt(indexMapping, "properties", "addedLater", "type"))(isSome(equalTo(Str("date")))) &&
+            assert(jsonAt(indexMapping, "properties", "addedLater", "format"))(isSome(equalTo(Str("yyyy-MM-dd")))) &&
+            assert(jsonAt(indexMapping, "properties", "title", "fields", "raw", "type"))(
+              isSome(equalTo(Str("keyword")))
+            ) &&
+            assert(jsonAt(indexMapping, "properties", "addedAsJson", "type"))(isSome(equalTo(Str("boolean")))) &&
+            assert(conflict)(
+              fails(
+                isSubtype[ElasticHttpException](
+                  hasField[ElasticHttpException, Int]("status", _.status, equalTo(400)) &&
+                    hasField[ElasticHttpException, Option[String]](
+                      "type",
+                      _.`type`,
+                      isSome(equalTo("illegal_argument_exception"))
+                    )
+                )
+              )
+            )
+        },
+        test("update settings") {
+          for {
+            _ <- Elasticsearch.execute(ElasticRequest.createIndex(firstMappingSettingsIndex))
+            _ <- Elasticsearch.execute(
+                   ElasticRequest.updateSettings(
+                     firstMappingSettingsIndex,
+                     """{"index.number_of_replicas":0,"index.refresh_interval":"30s"}"""
+                   )
+                 )
+            _ <- Elasticsearch.execute(
+                   ElasticRequest.updateSettings(
+                     firstMappingSettingsIndex,
+                     """{"index":{"max_result_window":20000}}"""
+                   )
+                 )
+            allSettings  <- Elasticsearch.execute(ElasticRequest.getSettings(firstMappingSettingsIndex))
+            indexSettings = allSettings.settings(firstMappingSettingsIndex)
+          } yield assert(jsonAt(indexSettings, "index", "number_of_replicas"))(isSome(equalTo(Str("0")))) &&
+            assert(jsonAt(indexSettings, "index", "refresh_interval"))(isSome(equalTo(Str("30s")))) &&
+            assert(jsonAt(indexSettings, "index", "max_result_window"))(isSome(equalTo(Str("20000"))))
+        },
+        test("close an index, update a static setting and open it again") {
+          for {
+            _            <- Elasticsearch.execute(ElasticRequest.createIndex(firstMappingSettingsIndex))
+            _            <- Elasticsearch.execute(ElasticRequest.closeIndex(firstMappingSettingsIndex))
+            searchClosed <- Elasticsearch.execute(ElasticRequest.search(firstMappingSettingsIndex, matchAll)).exit
+            _            <- Elasticsearch.execute(
+                   ElasticRequest.updateSettings(
+                     firstMappingSettingsIndex,
+                     """{"index":{"codec":"best_compression"}}"""
+                   )
+                 )
+            _            <- Elasticsearch.execute(ElasticRequest.openIndex(firstMappingSettingsIndex))
+            searchOpened <- Elasticsearch.execute(ElasticRequest.search(firstMappingSettingsIndex, matchAll)).exit
+            allSettings  <- Elasticsearch.execute(ElasticRequest.getSettings(firstMappingSettingsIndex))
+            indexSettings = allSettings.settings(firstMappingSettingsIndex)
+          } yield assert(searchClosed)(
+            fails(
+              isSubtype[ElasticHttpException](
+                hasField[ElasticHttpException, Option[String]](
+                  "type",
+                  _.`type`,
+                  isSome(equalTo("index_closed_exception"))
+                )
+              )
+            )
+          ) &&
+            assert(searchOpened)(succeeds(anything)) &&
+            assert(jsonAt(indexSettings, "index", "codec"))(isSome(equalTo(Str("best_compression"))))
+        },
+        test("get mappings and settings of several indices") {
+          val mapping = """{"mappings":{"properties":{"stringField":{"type":"keyword"}}}}"""
+
+          for {
+            _        <- Elasticsearch.execute(ElasticRequest.createIndex(firstMappingSettingsIndex, mapping))
+            _        <- Elasticsearch.execute(ElasticRequest.createIndex(secondMappingSettingsIndex, mapping))
+            settings <- Elasticsearch.execute(
+                          ElasticRequest.getSettings(
+                            MultiIndex.names(firstMappingSettingsIndex, secondMappingSettingsIndex)
+                          )
+                        )
+            mappings <- Elasticsearch.execute(ElasticRequest.getMapping(IndexPattern("mapping-settings-index-*")))
+          } yield assert(settings.allSettings.keySet)(
+            equalTo(Set("mapping-settings-index-1", "mapping-settings-index-2"))
+          ) &&
+            assert(mappings.allMappings.keySet)(equalTo(Set("mapping-settings-index-1", "mapping-settings-index-2"))) &&
+            assert(jsonAt(mappings.mapping(secondMappingSettingsIndex), "properties", "stringField", "type"))(
+              isSome(equalTo(Str("keyword")))
+            )
+        },
+        test("fail with index_not_found_exception for a missing index") {
+          val missing = IndexName("mapping-settings-missing-index")
+
+          val indexNotFound =
+            fails(
+              isSubtype[ElasticHttpException](
+                hasField[ElasticHttpException, Int]("status", _.status, equalTo(404)) &&
+                  hasField[ElasticHttpException, Option[String]](
+                    "type",
+                    _.`type`,
+                    isSome(equalTo("index_not_found_exception"))
+                  )
+              )
+            )
+
+          for {
+            getMapping <- Elasticsearch.execute(ElasticRequest.getMapping(missing)).exit
+            putMapping <-
+              Elasticsearch
+                .execute(ElasticRequest.putMapping(missing, """{"properties":{"name":{"type":"keyword"}}}"""))
+                .exit
+            getSettings    <- Elasticsearch.execute(ElasticRequest.getSettings(missing)).exit
+            updateSettings <- Elasticsearch
+                                .execute(ElasticRequest.updateSettings(missing, """{"index.number_of_replicas":0}"""))
+                                .exit
+            openIndex  <- Elasticsearch.execute(ElasticRequest.openIndex(missing)).exit
+            closeIndex <- Elasticsearch.execute(ElasticRequest.closeIndex(missing)).exit
+          } yield assert(getMapping)(indexNotFound) &&
+            assert(putMapping)(indexNotFound) &&
+            assert(getSettings)(indexNotFound) &&
+            assert(updateSettings)(indexNotFound) &&
+            assert(openIndex)(indexNotFound) &&
+            assert(closeIndex)(indexNotFound)
+        }
+      ) @@ after(deleteMappingSettingsIndices),
       suite("upserting document")(
         test("upsert create and update") {
           checkOnce(genDocumentId, genTestDocument, genTestDocument) { (documentId, firstDocument, secondDocument) =>
@@ -5196,4 +5389,10 @@ object HttpExecutorSpec extends IntegrationSpec {
       _ <- Elasticsearch.execute(ElasticRequest.refresh(firstSearchIndex))
     } yield ()
   }
+
+  /**
+   * The value at the given path of field names in a JSON object, if there is one.
+   */
+  private def jsonAt(json: Option[Json], path: String*): Option[Json] =
+    path.foldLeft(json)((current, name) => current.flatMap(_.asObject).flatMap(_.get(name)))
 }

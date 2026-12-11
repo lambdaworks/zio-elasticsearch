@@ -48,6 +48,10 @@ trait IntegrationSpec extends ZIOSpecDefault {
 
   val createIndexTestName: IndexName = IndexName("create-index-test-name")
 
+  val firstMappingSettingsIndex: IndexName = IndexName("mapping-settings-index-1")
+
+  val secondMappingSettingsIndex: IndexName = IndexName("mapping-settings-index-2")
+
   val firstCountIndex: IndexName = IndexName("count-index-1")
 
   val secondCountIndex: IndexName = IndexName("count-index-2")
