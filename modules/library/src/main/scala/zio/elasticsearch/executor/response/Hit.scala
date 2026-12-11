@@ -40,7 +40,9 @@ private[elasticsearch] final case class Hit(
   @jsonField("_primary_term")
   primaryTerm: Option[Long] = None,
   @jsonField("_routing")
-  routing: Option[String] = None
+  routing: Option[String] = None,
+  @jsonField("_explanation")
+  explanation: Option[Json] = None
 )
 
 private[elasticsearch] object Hit {

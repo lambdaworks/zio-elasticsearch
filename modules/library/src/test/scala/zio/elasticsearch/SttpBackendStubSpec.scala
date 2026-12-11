@@ -593,12 +593,17 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
   )
 
   private val searchRequestStub: StubMapping = StubMapping(
-    request = r => r.method == Method.POST && r.uri.toString == s"$url/repositories/_search",
+    request = r =>
+      r.method == Method.POST && Set(
+        s"$url/repositories/_search",
+        s"$url/repositories/_search?allow_partial_search_results=false&preference=_local&routing=routing&search_type=dfs_query_then_fetch"
+      ).contains(r.uri.toString),
     response = ResponseStub.adjust(
       """
         |{
         |  "took": 5,
         |  "timed_out": false,
+        |  "terminated_early": true,
         |  "_shards": {
         |    "total": 8,
         |    "successful": 8,
@@ -616,6 +621,11 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
         |        "_type": "type",
         |        "_id": "111",
         |        "_score": 1,
+        |        "_explanation": {
+        |          "value": 1,
+        |          "description": "*:*",
+        |          "details": []
+        |        },
         |        "_source": {
         |          "stringField": "StringField",
         |          "subDocumentList": [

@@ -1,6 +1,5 @@
 package zio.elasticsearch
 
-import zio.Chunk
 import zio.elasticsearch.ElasticAggregation.termsAggregation
 import zio.elasticsearch.ElasticHighlight.highlight
 import zio.elasticsearch.ElasticRequest._
@@ -12,12 +11,13 @@ import zio.elasticsearch.highlights.{HighlightField, Highlights}
 import zio.elasticsearch.query.sort.Missing.First
 import zio.elasticsearch.query.sort.SortByFieldOptions
 import zio.elasticsearch.request.UpdateConflicts.Abort
-import zio.elasticsearch.request.{Document, Executable, RefreshPolicy}
+import zio.elasticsearch.request.{Document, Executable, RefreshPolicy, SearchType}
 import zio.elasticsearch.script.Script
 import zio.elasticsearch.utils.RichString
-import zio.json.ast.Json.{Arr, Bool, Obj, Str}
+import zio.json.ast.Json.{Arr, Bool, Num, Obj, Str}
 import zio.test.Assertion.equalTo
 import zio.test._
+import zio.{Chunk, Duration, durationInt}
 
 import java.time.LocalDate
 
@@ -1080,6 +1080,13 @@ object ElasticRequestSpec extends ZIOSpecDefault {
               .routing(RoutingValue)
               .searchAfter(Arr(Str("12345")))
               .size(5)
+              .allowPartialSearchResults(false)
+              .explain(true)
+              .minScore(0.5)
+              .preference("_local")
+              .searchType(SearchType.DfsQueryThenFetch)
+              .terminateAfter(100)
+              .timeout(2.seconds)
 
           (searchReq, searchReq.aggregate(MaxAggregation)) match {
             case (searchReq: Search, searchAndAggReq: SearchAndAggregate) =>
@@ -1088,6 +1095,35 @@ object ElasticRequestSpec extends ZIOSpecDefault {
             case (searchReq, searchAndAggReq) =>
               assertNever(s"Unexpected request types: ${searchReq.getClass}, ${searchAndAggReq.getClass}")
           }
+        },
+        test("search with execution parameters") {
+          val searchRequest =
+            search(selectors = Index, query = Query)
+              .allowPartialSearchResults(false)
+              .explain(true)
+              .minScore(0.5)
+              .preference("_local")
+              .searchType(SearchType.DfsQueryThenFetch)
+              .terminateAfter(100)
+              .timeout(2.seconds)
+
+          assert(searchRequest)(
+            equalTo(
+              Search(params =
+                SearchParams(
+                  selectors = Index.toSelector,
+                  query = Query,
+                  allowPartialSearchResults = Some(false),
+                  explain = Some(true),
+                  minScore = Some(0.5),
+                  preference = Some("_local"),
+                  searchType = Some(SearchType.DfsQueryThenFetch),
+                  terminateAfter = Some(100),
+                  timeout = Some(2.seconds)
+                )
+              )
+            )
+          )
         },
         test("search + aggregate built from search matches search with aggregation") {
           assert(search(selectors = Index, query = Query).from(5).aggregate(MaxAggregation))(
@@ -1768,7 +1804,13 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           val requestBody = multiSearch(
             search(selectors = Index, query = Query).routing(RoutingValue).size(5),
             search(selectors = Indices, query = Query, aggregation = TermsAggregation),
-            aggregate(selectors = Index, aggregation = MaxAggregation)
+            aggregate(selectors = Index, aggregation = MaxAggregation),
+            search(selectors = Index, query = Query)
+              .allowPartialSearchResults(false)
+              .preference("_local")
+              .routing(RoutingValue)
+              .searchType(SearchType.DfsQueryThenFetch)
+              .terminateAfter(10)
           ) match {
             case r: MultiSearch => r.body
           }
@@ -1780,6 +1822,8 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                |{"query":{"range":{"intField":{"gte":10}}},"aggs":{"aggregation":{"terms":{"field":"intField"}}}}
                |{"index":"index"}
                |{"size":0,"aggs":{"aggregation":{"max":{"field":"intField"}}}}
+               |{"index":"index","allow_partial_search_results":false,"preference":"_local","routing":"routing","search_type":"dfs_query_then_fetch"}
+               |{"query":{"range":{"intField":{"gte":10}}},"terminate_after":10}
                |""".stripMargin
 
           assert(requestBody)(equalTo(expected))
@@ -1970,6 +2014,40 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           assert(jsonRequestWithIncludes)(equalTo(expectedWithIncludes.toJson)) &&
           assert(jsonRequestWithInclSchema)(equalTo(expectedWithInclSchema.toJson)) &&
           assert(jsonRequestWithAllParams)(equalTo(expectedWithAllParams.toJson))
+        },
+        test("search and search + aggregate with execution parameters") {
+          val request =
+            search(Index, Query)
+              .allowPartialSearchResults(false)
+              .explain(true)
+              .minScore(0.5)
+              .preference("_local")
+              .searchType(SearchType.QueryThenFetch)
+              .terminateAfter(100)
+              .timeout(1500.millis)
+
+          val expected =
+            Obj(
+              "query"           -> Query.toJson(fieldPath = None),
+              "explain"         -> Bool(true),
+              "min_score"       -> Num(0.5),
+              "terminate_after" -> Num(100),
+              "timeout"         -> Str("1500ms")
+            )
+
+          assert(request.toJson)(equalTo(expected)) &&
+          assert(request.aggregate(MaxAggregation).toJson)(
+            equalTo(expected.merge(Obj("aggs" -> MaxAggregation.toJson)))
+          )
+        },
+        test("search timeout as an Elasticsearch time value") {
+          assert(SearchParams.timeValue(2.seconds))(equalTo("2000ms")) &&
+          assert(SearchParams.timeValue(Duration.Zero))(equalTo("0ms")) &&
+          assert(SearchParams.timeValue(Duration.fromNanos(1500000)))(equalTo("1500micros")) &&
+          assert(SearchParams.timeValue(Duration.fromNanos(1500)))(equalTo("1500nanos")) &&
+          assert(SearchParams.timeValue(Duration.Infinity))(equalTo("-1")) &&
+          assert(SearchParams.timeValue(java.time.Duration.ofDays(1000000)))(equalTo("-1")) &&
+          assert(SearchParams.timeValue(java.time.Duration.ofMillis(-5)))(equalTo("0ms"))
         },
         test("search and search + aggregate with version and seq_no_primary_term") {
           val expectedVersioning = Obj("seq_no_primary_term" -> Bool(true), "version" -> Bool(false))

@@ -39,6 +39,12 @@ import zio.elasticsearch.ElasticAggregation._
 val requestWithAggregation: SearchAndAggregateRequest = search(selectors = IndexName("index"), query = matchAll).aggregate(aggregation = maxAggregation(name = "aggregation", field = "intField"))
 ```
 
+If you want to change the `allow_partial_search_results`, you can use the `allowPartialSearchResults` method on both requests. With `false`, the search fails instead of returning partial results when some shards fail or time out:
+```scala
+val request1WithoutPartialResults: SearchRequest = search(selectors = IndexName("index"), query = matchAll).allowPartialSearchResults(false)
+val request2WithoutPartialResults: SearchAndAggregateRequest = search(selectors = IndexName("index"), query = matchAll, aggregation = maxAggregation(name = "aggregation", field = "intField")).allowPartialSearchResults(false)
+```
+
 If you want to change the `excludes`, you can use the `excludes` method on both requests:
 ```scala
 val request1WithExcludes: SearchRequest = search(selectors = IndexName("index"), query = matchAll).excludes("longField")
@@ -46,6 +52,12 @@ val request2WithExcludes: SearchAndAggregateRequest = search(selectors = IndexNa
 // type-safe fields:
 val request1TsWithExcludes: SearchRequest = search(selectors = IndexName("index"), query = matchAll).excludes(Document.longField)
 val request2TsWithExcludes: SearchAndAggregateRequest = search(selectors = IndexName("index"), query = matchAll, aggregation = maxAggregation(name = "aggregation", field = "intField")).excludes(Document.longField, Document.intField)
+```
+
+If you want to change the `explain`, you can use the `explain` method on both requests. Each `Item` then contains the `explanation` of how its score was computed:
+```scala
+val request1WithExplain: SearchRequest = search(selectors = IndexName("index"), query = matchAll).explain(true)
+val request2WithExplain: SearchAndAggregateRequest = search(selectors = IndexName("index"), query = matchAll, aggregation = maxAggregation(name = "aggregation", field = "intField")).explain(true)
 ```
 
 If you want to change the `from`, you can use the `from` method on both requests:
@@ -74,6 +86,18 @@ val request1WithIncludesSchema: SearchRequest = search(selectors = IndexName("in
 val request2WithIncludesSchema: SearchAndAggregateRequest = search(selectors = IndexName("index"), query = matchAll, aggregation = maxAggregation(name = "aggregation", field = "intField")).includes[Document]
 ```
 
+If you want to change the `min_score`, you can use the `minScore` method on both requests. Documents with a lower score are not returned:
+```scala
+val request1WithMinScore: SearchRequest = search(selectors = IndexName("index"), query = matchAll).minScore(0.5)
+val request2WithMinScore: SearchAndAggregateRequest = search(selectors = IndexName("index"), query = matchAll, aggregation = maxAggregation(name = "aggregation", field = "intField")).minScore(0.5)
+```
+
+If you want to change the `preference`, you can use the `preference` method on both requests, e.g. to prefer the local shards or to route searches with the same custom value (such as a session ID) to the same shards:
+```scala
+val request1WithPreference: SearchRequest = search(selectors = IndexName("index"), query = matchAll).preference("_local")
+val request2WithPreference: SearchAndAggregateRequest = search(selectors = IndexName("index"), query = matchAll, aggregation = maxAggregation(name = "aggregation", field = "intField")).preference("session-id")
+```
+
 If you want to change the `routing`, you can use the `routing` method on both requests:
 ```scala
 // this import is required for using `Routing` also
@@ -91,6 +115,14 @@ val request1WithSearchAfter: SearchRequest = search(selectors = IndexName("index
 val request2WithSearchAfter: SearchAndAggregateRequest = search(selectors = IndexName("index"), query = matchAll, aggregation = maxAggregation(name = "aggregation", field = "intField")).searchAfter(Arr(Str("12345")))
 ```
 
+If you want to change the `search_type`, you can use the `searchType` method on both requests:
+```scala
+import zio.elasticsearch.request.SearchType
+
+val request1WithSearchType: SearchRequest = search(selectors = IndexName("index"), query = matchAll).searchType(SearchType.DfsQueryThenFetch)
+val request2WithSearchType: SearchAndAggregateRequest = search(selectors = IndexName("index"), query = matchAll, aggregation = maxAggregation(name = "aggregation", field = "intField")).searchType(SearchType.QueryThenFetch)
+```
+
 If you want to change the `size`, you can use the `size` method on both requests:
 ```scala
 val request1WithSize: SearchRequest = search(selectors = IndexName("index"), query = matchAll).size(5)
@@ -106,6 +138,27 @@ import zio.elasticsearch.query.sort.Missing.First
 val request1WithSort: SearchRequest = search(selectors = IndexName("index"), query = matchAll).sort(sortBy(Document.intField).order(Asc))
 val request2WithSort: SearchAndAggregateRequest = search(selectors = IndexName("index"), query = matchAll, aggregation = maxAggregation(name = "aggregation", field = "intField")).sort(sortBy("intField").missing(First))
 ```
+
+If you want to change the `terminate_after`, you can use the `terminateAfter` method on both requests. Each shard stops collecting documents once it reaches the given number, and `terminatedEarly` of the result is then `true`:
+```scala
+val request1WithTerminateAfter: SearchRequest = search(selectors = IndexName("index"), query = matchAll).terminateAfter(100)
+val request2WithTerminateAfter: SearchAndAggregateRequest = search(selectors = IndexName("index"), query = matchAll, aggregation = maxAggregation(name = "aggregation", field = "intField")).terminateAfter(100)
+
+val terminatedEarly: RIO[Elasticsearch, Boolean] = Elasticsearch.execute(request1WithTerminateAfter).flatMap(_.terminatedEarly)
+```
+
+If you want to change the `timeout`, you can use the `timeout` method on both requests. Shards that time out return the hits they collected so far, and `timedOut` of the result is then `true`:
+```scala
+import zio._
+
+val request1WithTimeout: SearchRequest = search(selectors = IndexName("index"), query = matchAll).timeout(2.seconds)
+val request2WithTimeout: SearchAndAggregateRequest = search(selectors = IndexName("index"), query = matchAll, aggregation = maxAggregation(name = "aggregation", field = "intField")).timeout(500.millis)
+
+val timedOut: RIO[Elasticsearch, Boolean] = Elasticsearch.execute(request1WithTimeout).flatMap(_.timedOut)
+```
+
+The `allowPartialSearchResults`, `preference`, `routing` and `searchType` parameters are also sent when the request is part of a `MultiSearch` request or is streamed.
+When a request is streamed, `terminateAfter` and `timeout` are ignored, because they would apply to each page separately and could make the stream end early or skip documents.
 
 If you want to create `Search` request with `IndexPattern`, do the following:
 ```scala

@@ -31,6 +31,8 @@ private[elasticsearch] final case class SearchWithAggregationsResponse(
   took: Int,
   @jsonField("timed_out")
   timedOut: Boolean,
+  @jsonField("terminated_early")
+  terminatedEarly: Option[Boolean],
   @jsonField("_shards")
   shards: Shards,
   hits: Hits,

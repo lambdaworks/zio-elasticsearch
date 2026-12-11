@@ -31,7 +31,7 @@ import zio.elasticsearch.executor.response.{
 import zio.elasticsearch.request.CreationOutcome.{AlreadyExists, Created}
 import zio.elasticsearch.request.DeletionOutcome.Deleted
 import zio.elasticsearch.request.UpdateConflicts.{Abort, Proceed}
-import zio.elasticsearch.request.UpdateOutcome
+import zio.elasticsearch.request.{SearchType, UpdateOutcome}
 import zio.elasticsearch.result.{
   DecodingException,
   DeleteByQueryResult,
@@ -49,7 +49,7 @@ import zio.elasticsearch.result.{
 }
 import zio.elasticsearch.script.Script
 import zio.json.ast.Json
-import zio.json.ast.Json.{Num, Obj, Str}
+import zio.json.ast.Json.{Arr, Num, Obj, Str}
 import zio.test.Assertion._
 import zio.test.{Spec, TestEnvironment, TestResultZIOOps, assertZIO}
 import zio.{Chunk, ZIO}
@@ -478,6 +478,7 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
               scrollId = None,
               took = 1,
               timedOut = false,
+              terminatedEarly = None,
               shards = Shards(total = 1, successful = 1, failed = 0),
               hits = Hits(total = None, hits = Chunk.empty),
               aggregations = None
@@ -529,6 +530,26 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
         assertZIO(items.map(_.map(_.score)))(equalTo(Chunk(Some(1.0)))) &&
         assertZIO(items.map(_.map(_.version)))(equalTo(Chunk(None)))
       },
+      test("search with execution parameters") {
+        val result =
+          Elasticsearch.execute(
+            ElasticRequest
+              .search(selectors = index, query = matchAll)
+              .allowPartialSearchResults(false)
+              .explain(true)
+              .preference("_local")
+              .routing(Routing("routing"))
+              .searchType(SearchType.DfsQueryThenFetch)
+              .terminateAfter(1)
+          )
+
+        assertZIO(result.flatMap(_.documentAs[TestDocument]))(equalTo(Chunk(doc))) &&
+        assertZIO(result.flatMap(_.terminatedEarly))(isTrue) &&
+        assertZIO(result.flatMap(_.timedOut))(isFalse) &&
+        assertZIO(result.flatMap(_.items).map(_.map(_.explanation)))(
+          equalTo(Chunk(Some(Obj("value" -> Num(1), "description" -> Str("*:*"), "details" -> Arr()))))
+        )
+      },
       test("search + aggregate") {
         val terms                      = termsAggregation(name = "aggregation1", field = "name")
         val executorSearchAggregations =
@@ -562,7 +583,11 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
             .aggregations
 
         assertZIO(executorSearchAggregations)(equalTo(expectedTermsAggregationResult)) &&
-        assertZIO(executorSearchAggregationsWithRouting)(equalTo(expectedTermsAggregationResult))
+        assertZIO(executorSearchAggregationsWithRouting)(equalTo(expectedTermsAggregationResult)) &&
+        assertZIO(Elasticsearch.execute(ElasticRequest.search(index, matchAll, terms)).flatMap(_.terminatedEarly))(
+          isFalse
+        ) &&
+        assertZIO(Elasticsearch.execute(ElasticRequest.search(index, matchAll, terms)).flatMap(_.timedOut))(isFalse)
       },
       test("update") {
         val executorUpdate =
