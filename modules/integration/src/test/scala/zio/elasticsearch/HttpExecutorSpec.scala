@@ -25,6 +25,7 @@ import zio.elasticsearch.aggregation.{
   AggregationOrder,
   CalendarInterval,
   DateHistogramBounds,
+  DateRangeBound,
   FixedInterval,
   GapPolicy,
   HistogramBounds,
@@ -64,6 +65,8 @@ import zio.elasticsearch.result.{
   BucketMetricValueAggregationResult,
   DateHistogramAggregationBucketResult,
   DateHistogramAggregationResult,
+  DateRangeAggregationBucketResult,
+  DateRangeAggregationResult,
   DecodingException,
   DerivativeAggregationResult,
   ElasticException,
@@ -371,6 +374,100 @@ object HttpExecutorSpec extends IntegrationSpec {
                     )
                   )
                 )
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("date range aggregation with max sub aggregation") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
+              for {
+                _ <- indexHistogramDocuments(
+                       firstDocumentId  -> firstDocument,
+                       secondDocumentId -> secondDocument,
+                       thirdDocumentId  -> thirdDocument
+                     )
+                aggregation =
+                  dateRangeAggregation(
+                    name = "aggregation",
+                    field = TestDocument.dateField,
+                    range = DateRangeBound().to(LocalDate.of(2024, 2, 1)),
+                    ranges = DateRangeBound().from(LocalDate.of(2024, 2, 1)).to(LocalDate.of(2025, 1, 1))
+                  ).withSubAgg(maxAggregation("subAggregation", TestDocument.intField))
+                result <- Elasticsearch
+                            .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                            .asDateRangeAggregation("aggregation")
+              } yield assert(result)(
+                isSome(
+                  equalTo(
+                    DateRangeAggregationResult(
+                      buckets = Chunk(
+                        DateRangeAggregationBucketResult(
+                          key = "*-2024-02-01T00:00:00.000Z",
+                          from = None,
+                          fromAsString = None,
+                          to = Some(1706745600000L),
+                          toAsString = Some("2024-02-01T00:00:00.000Z"),
+                          docCount = 2,
+                          subAggregations = Map("subAggregation" -> MaxAggregationResult(value = Some(25.0)))
+                        ),
+                        DateRangeAggregationBucketResult(
+                          key = "2024-02-01T00:00:00.000Z-2025-01-01T00:00:00.000Z",
+                          from = Some(1706745600000L),
+                          fromAsString = Some("2024-02-01T00:00:00.000Z"),
+                          to = Some(1735689600000L),
+                          toAsString = Some("2025-01-01T00:00:00.000Z"),
+                          docCount = 1,
+                          subAggregations = Map("subAggregation" -> MaxAggregationResult(value = Some(40.0)))
+                        )
+                      )
+                    )
+                  )
+                )
+              )
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("date range aggregation with date math, keyed buckets, format and time zone") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
+              for {
+                _ <- indexHistogramDocuments(
+                       firstDocumentId  -> firstDocument,
+                       secondDocumentId -> secondDocument,
+                       thirdDocumentId  -> thirdDocument
+                     )
+                aggregation =
+                  dateRangeAggregation(
+                    name = "aggregation",
+                    field = TestDocument.dateField,
+                    range = DateRangeBound().from("2024-01-15||/M").to("2024-01-15||+1M/M").key("january"),
+                    ranges = DateRangeBound().from("2024-01-15||+1M/M").key("later")
+                  ).format("yyyy-MM-dd")
+                    .timeZone(ZoneOffset.ofHours(1))
+                    .keyed
+                result <- Elasticsearch
+                            .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                            .asDateRangeAggregation("aggregation")
+              } yield assert(
+                result.map(
+                  _.buckets.map(bucket =>
+                    (bucket.key, bucket.from, bucket.fromAsString, bucket.toAsString, bucket.docCount)
+                  )
+                )
+              )(
+                isSome(
+                  hasSameElements(
+                    Chunk(
+                      ("january", Some(1704063600000L), Some("2024-01-01"), Some("2024-02-01"), 2L),
+                      ("later", Some(1706742000000L), Some("2024-02-01"), None, 1L)
+                    )
+                  )
+                )
+              )
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),

@@ -64,6 +64,7 @@ module.exports = {
                     'overview/aggregations/elastic_aggregation_cardinality',
                     'overview/aggregations/elastic_aggregation_cumulative_sum',
                     'overview/aggregations/elastic_aggregation_date_histogram',
+                    'overview/aggregations/elastic_aggregation_date_range',
                     'overview/aggregations/elastic_aggregation_derivative',
                     'overview/aggregations/elastic_aggregation_extended_stats',
                     'overview/aggregations/elastic_aggregation_filter',

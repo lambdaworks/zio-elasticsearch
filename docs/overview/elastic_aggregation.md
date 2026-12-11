@@ -85,7 +85,7 @@ In case the suffix is `"keyword"` or `"raw"` you can use `keyword` and `raw` met
 Aggregations are divided into three groups:
 
 - **metric** aggregations (e.g. `avg`, `max`, `stats`) compute metrics from field values,
-- **bucket** aggregations group documents into buckets and accept sub-aggregations through `withSubAgg`. They are either multi-bucket (`terms`, `histogram`, `dateHistogram`, `range`, `ipRange`, `filters`) or single-bucket (`filter`, `missing`, `sampler`),
+- **bucket** aggregations group documents into buckets and accept sub-aggregations through `withSubAgg`. They are either multi-bucket (`terms`, `histogram`, `dateHistogram`, `range`, `dateRange`, `ipRange`, `filters`) or single-bucket (`filter`, `missing`, `sampler`),
 - **pipeline** aggregations work on the output of other aggregations. They are either sibling pipeline aggregations (`avgBucket`, `sumBucket`, `minBucket`, `maxBucket`, `statsBucket`), which work on the buckets of an aggregation on the same level, or parent pipeline aggregations (`bucketScript`, `bucketSelector`, `bucketSort`, `cumulativeSum`, `derivative`), which work on the buckets of their parent aggregation.
 
 Metric, bucket and sibling pipeline aggregations can be combined on the same level with `withAgg`, which returns `MultipleAggregations`.
@@ -161,7 +161,7 @@ val terms: RIO[Elasticsearch, Option[TermsAggregationResult]] =
 
 An accessor returns `None` if there is no aggregation with the given name, and fails with a `DecodingException` if the aggregation is of another type.
 
-Results of multi-bucket aggregations (`terms`, `histogram`, `date_histogram`, `range`, `ip_range`, `filters`) contain `buckets`, each with its `key` and `docCount`. The type of the key depends on the aggregation: a `String` for `terms`, `range` and `ip_range`, a `Double` for `histogram`, a `Long` (milliseconds since the epoch, together with the formatted `keyAsString`) for `date_histogram`, and an `Option[String]` for `filters` (`None` for anonymous filters). Results of single-bucket aggregations (`filter`, `missing`, `sampler`) contain their `docCount`. Buckets and single-bucket results give access to the results of their sub-aggregations with `subAggregationAs`:
+Results of multi-bucket aggregations (`terms`, `histogram`, `date_histogram`, `range`, `date_range`, `ip_range`, `filters`) contain `buckets`, each with its `key` and `docCount`. The type of the key depends on the aggregation: a `String` for `terms`, `range`, `date_range` and `ip_range`, a `Double` for `histogram`, a `Long` (milliseconds since the epoch, together with the formatted `keyAsString`) for `date_histogram`, and an `Option[String]` for `filters` (`None` for anonymous filters). Results of single-bucket aggregations (`filter`, `missing`, `sampler`) contain their `docCount`. Buckets and single-bucket results give access to the results of their sub-aggregations with `subAggregationAs`:
 
 ```scala
 val maxAges: RIO[Elasticsearch, Chunk[Option[MaxAggregationResult]]] =

@@ -715,6 +715,62 @@ object AggregationResponseSpec extends ZIOSpecDefault {
               )
             )
           )
+        },
+        test("date range with formatted bounds and sub aggregations, keyed or not") {
+          val buckets =
+            """
+              |  { "key": "*-2024-01-01", "to": 1.7040672E12, "to_as_string": "2024-01-01", "doc_count": 2 },
+              |  {
+              |    "key": "2024-01-01-*",
+              |    "from": 1.7040672E12,
+              |    "from_as_string": "2024-01-01",
+              |    "doc_count": 1,
+              |    "max#maxAggregation": { "value": 5.0 }
+              |  }
+              |""".stripMargin
+          val keyedBuckets =
+            """
+              |  "old": { "to": 1.7040672E12, "to_as_string": "2024-01-01", "doc_count": 2 },
+              |  "new": {
+              |    "from": 1.7040672E12,
+              |    "from_as_string": "2024-01-01",
+              |    "doc_count": 1,
+              |    "max#maxAggregation": { "value": 5.0 }
+              |  }
+              |""".stripMargin
+
+          def expected(firstKey: String, secondKey: String) =
+            Map(
+              "dateRangeAggregation" -> DateRangeAggregationResult(
+                buckets = Chunk(
+                  DateRangeAggregationBucketResult(
+                    key = firstKey,
+                    from = None,
+                    fromAsString = None,
+                    to = Some(1704067200000L),
+                    toAsString = Some("2024-01-01"),
+                    docCount = 2,
+                    subAggregations = Map.empty
+                  ),
+                  DateRangeAggregationBucketResult(
+                    key = secondKey,
+                    from = Some(1704067200000L),
+                    fromAsString = Some("2024-01-01"),
+                    to = None,
+                    toAsString = None,
+                    docCount = 1,
+                    subAggregations = Map("maxAggregation" -> MaxAggregationResult(value = Some(5.0)))
+                  )
+                )
+              )
+            )
+
+          assert(results(s"""{ "date_range#dateRangeAggregation": { "buckets": [$buckets] } }"""))(
+            isRight(equalTo(expected("*-2024-01-01", "2024-01-01-*")))
+          ) &&
+          assert(results(s"""{ "date_range#dateRangeAggregation": { "buckets": {$keyedBuckets} } }"""))(
+            isRight(equalTo(expected("old", "new")))
+          )
         }
       ),
       suite("decoding sub aggregations and meta")(
