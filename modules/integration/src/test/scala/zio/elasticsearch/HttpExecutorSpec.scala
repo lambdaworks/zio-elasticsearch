@@ -59,7 +59,8 @@ import zio.elasticsearch.query.{
   MinimumShouldMatch,
   ParentIdQuery
 }
-import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome}
+import zio.elasticsearch.request.UpdateConflicts.{Abort, Proceed}
+import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome, OpType}
 import zio.elasticsearch.result.{
   BucketMetricValueAggregationResult,
   DateHistogramAggregationBucketResult,
@@ -82,13 +83,15 @@ import zio.elasticsearch.result.{
   MultiSearchItem,
   RangeAggregationBucketResult,
   RangeAggregationResult,
+  ReindexResult,
   SamplerAggregationResult,
   SimpleValueAggregationResult,
   StatsAggregationResult,
   SumAggregationResult,
   TermsAggregationBucketResult,
   TermsAggregationResult,
-  UpdateByQueryResult
+  UpdateByQueryResult,
+  VersionConflictException
 }
 import zio.elasticsearch.script.{Painless, Script}
 import zio.json.ast.Json.{Arr, Obj, Str}
@@ -97,7 +100,7 @@ import zio.stream.{Sink, ZSink}
 import zio.test.Assertion._
 import zio.test.TestAspect._
 import zio.test._
-import zio.{Chunk, URIO, ZIO}
+import zio.{Chunk, Schedule, URIO, ZIO, durationInt}
 
 import java.time.{Duration, LocalDate, ZoneOffset}
 import scala.util.Random
@@ -107,6 +110,11 @@ object HttpExecutorSpec extends IntegrationSpec {
   private val deleteSelectorIndices: URIO[Elasticsearch, Unit] =
     Elasticsearch.execute(ElasticRequest.deleteIndex(firstSelectorIndex)).ignore *>
       Elasticsearch.execute(ElasticRequest.deleteIndex(secondSelectorIndex)).ignore
+
+  private val deleteReindexIndices: URIO[Elasticsearch, Unit] =
+    ZIO.foreachDiscard(Chunk(firstReindexSourceIndex, secondReindexSourceIndex, reindexDestIndex))(index =>
+      Elasticsearch.execute(ElasticRequest.deleteIndex(index)).ignore
+    )
 
   def spec: Spec[TestEnvironment, Any] = {
     (suite("Executor")(
@@ -4699,6 +4707,196 @@ object HttpExecutorSpec extends IntegrationSpec {
         Elasticsearch.execute(ElasticRequest.createIndex(updateByQueryIndex)),
         Elasticsearch.execute(ElasticRequest.deleteIndex(updateByQueryIndex)).orDie
       ),
+      suite("reindexing")(
+        test("reindex all documents") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstId, firstDocument, secondId, secondDocument) =>
+              for {
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .bulk(
+                           ElasticRequest.create[TestDocument](firstReindexSourceIndex, firstId, firstDocument),
+                           ElasticRequest.create[TestDocument](firstReindexSourceIndex, secondId, secondDocument)
+                         )
+                         .refreshTrue
+                     )
+                res <- Elasticsearch.execute(
+                         ElasticRequest.reindex(source = firstReindexSourceIndex, dest = reindexDestIndex).refreshTrue
+                       )
+                doc <-
+                  Elasticsearch.execute(ElasticRequest.getById(reindexDestIndex, firstId)).documentAs[TestDocument]
+                count <- Elasticsearch.execute(ElasticRequest.count(reindexDestIndex))
+              } yield assert(res)(
+                equalTo(
+                  ReindexResult(took = res.took, total = 2, created = 2, updated = 0, deleted = 0, versionConflicts = 0)
+                )
+              ) && assert(doc)(isSome(equalTo(firstDocument))) && assert(count)(equalTo(2L))
+          }
+        },
+        test("reindex documents matching a query with a script") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstId, firstDocument, secondId, secondDocument) =>
+              val matching    = firstDocument.copy(stringField = "reindexed")
+              val notMatching = secondDocument.copy(stringField = "skipped")
+
+              for {
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .bulk(
+                           ElasticRequest.create[TestDocument](firstReindexSourceIndex, firstId, matching),
+                           ElasticRequest.create[TestDocument](firstReindexSourceIndex, secondId, notMatching)
+                         )
+                         .refreshTrue
+                     )
+                res <- Elasticsearch.execute(
+                         ElasticRequest
+                           .reindex(source = firstReindexSourceIndex, dest = reindexDestIndex)
+                           .query(term(field = TestDocument.stringField.keyword, value = "reindexed"))
+                           .script(Script("ctx._source['intField'] = params['value']").params("value" -> 7))
+                           .batchSize(1)
+                           .refreshTrue
+                       )
+                doc <-
+                  Elasticsearch.execute(ElasticRequest.getById(reindexDestIndex, firstId)).documentAs[TestDocument]
+                skipped <- Elasticsearch.execute(ElasticRequest.exists(reindexDestIndex, secondId))
+              } yield assert(res)(
+                equalTo(
+                  ReindexResult(took = res.took, total = 1, created = 1, updated = 0, deleted = 0, versionConflicts = 0)
+                )
+              ) && assert(doc)(isSome(equalTo(matching.copy(intField = 7)))) && assert(skipped)(isFalse)
+          }
+        },
+        test("reindex from multiple indices with slices, throttling and max docs") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstId, firstDocument, secondId, secondDocument) =>
+              for {
+                _ <- Elasticsearch.execute(
+                       ElasticRequest.create[TestDocument](firstReindexSourceIndex, firstId, firstDocument).refreshTrue
+                     )
+                _ <-
+                  Elasticsearch.execute(
+                    ElasticRequest.create[TestDocument](secondReindexSourceIndex, secondId, secondDocument).refreshTrue
+                  )
+                all <- Elasticsearch.execute(
+                         ElasticRequest
+                           .reindex(
+                             source = MultiIndex.names(firstReindexSourceIndex, secondReindexSourceIndex),
+                             dest = reindexDestIndex
+                           )
+                           .slicesAuto
+                           .requestsPerSecond(-1)
+                           .refreshTrue
+                       )
+                limited <- Elasticsearch.execute(
+                             ElasticRequest
+                               .reindex(source = IndexPattern("reindex-source-index-*"), dest = reindexDestIndex)
+                               .maxDocs(1)
+                               .slices(1)
+                               .refreshTrue
+                           )
+                count <- Elasticsearch.execute(ElasticRequest.count(reindexDestIndex))
+              } yield assert(all)(
+                equalTo(
+                  ReindexResult(took = all.took, total = 2, created = 2, updated = 0, deleted = 0, versionConflicts = 0)
+                )
+              ) && assert(limited)(
+                equalTo(
+                  ReindexResult(
+                    took = limited.took,
+                    total = 1,
+                    created = 0,
+                    updated = 1,
+                    deleted = 0,
+                    versionConflicts = 0
+                  )
+                )
+              ) && assert(count)(equalTo(2L))
+          }
+        },
+        test("reindex with op type create and version conflicts") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstId, firstDocument, secondId, secondDocument) =>
+              for {
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .bulk(
+                           ElasticRequest.create[TestDocument](firstReindexSourceIndex, firstId, firstDocument),
+                           ElasticRequest.create[TestDocument](firstReindexSourceIndex, secondId, secondDocument)
+                         )
+                         .refreshTrue
+                     )
+                _ <- Elasticsearch.execute(
+                       ElasticRequest.create[TestDocument](reindexDestIndex, firstId, firstDocument).refreshTrue
+                     )
+                aborted <- Elasticsearch
+                             .execute(
+                               ElasticRequest
+                                 .reindex(source = firstReindexSourceIndex, dest = reindexDestIndex)
+                                 .opType(OpType.Create)
+                                 .conflicts(Abort)
+                                 .batchSize(1)
+                                 .refreshTrue
+                             )
+                             .exit
+                _         <- Elasticsearch.execute(ElasticRequest.deleteById(reindexDestIndex, secondId).refreshTrue)
+                proceeded <- Elasticsearch.execute(
+                               ElasticRequest
+                                 .reindex(source = firstReindexSourceIndex, dest = reindexDestIndex)
+                                 .opType(OpType.Create)
+                                 .conflicts(Proceed)
+                                 .refreshTrue
+                             )
+              } yield assert(aborted)(fails(isSubtype[VersionConflictException](anything))) &&
+                assert(proceeded)(
+                  equalTo(
+                    ReindexResult(
+                      took = proceeded.took,
+                      total = 2,
+                      created = 1,
+                      updated = 0,
+                      deleted = 0,
+                      versionConflicts = 1
+                    )
+                  )
+                )
+          }
+        },
+        test("reindex in background") {
+          checkOnce(genDocumentId, genTestDocument) { (id, document) =>
+            for {
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.create[TestDocument](firstReindexSourceIndex, id, document).refreshTrue
+                   )
+              taskId <- Elasticsearch.execute(
+                          ElasticRequest.reindex(source = firstReindexSourceIndex, dest = reindexDestIndex).inBackground
+                        )
+              copied <- Elasticsearch
+                          .execute(ElasticRequest.exists(reindexDestIndex, id))
+                          .repeat(
+                            Schedule.recurUntil[Boolean](copied => copied) <*
+                              (Schedule.recurs(50) && Schedule.spaced(100.millis))
+                          )
+            } yield assert(TaskId.unwrap(taskId))(matchesRegex(".+:[0-9]+")) && assert(copied)(isTrue)
+          }
+        } @@ withLiveClock,
+        test("fail to reindex from a missing index") {
+          assertZIO(
+            Elasticsearch
+              .execute(ElasticRequest.reindex(source = IndexName("reindex-source-missing"), dest = reindexDestIndex))
+              .exit
+          )(
+            fails(
+              isSubtype[ElasticHttpException](hasField("type", _.`type`, isSome(equalTo("index_not_found_exception"))))
+            )
+          )
+        }
+      ) @@ around(
+        deleteReindexIndices *>
+          Elasticsearch.execute(ElasticRequest.createIndex(firstReindexSourceIndex)) *>
+          Elasticsearch.execute(ElasticRequest.createIndex(secondReindexSourceIndex)) *>
+          Elasticsearch.execute(ElasticRequest.createIndex(reindexDestIndex)),
+        deleteReindexIndices
+      ) @@ sequential @@ shrinks(0),
       suite("geo-bounding-box")(
         test("geo-bounding-box query") {
           checkOnce(genTestDocument) { document =>

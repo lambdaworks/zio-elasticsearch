@@ -33,6 +33,7 @@ import zio.elasticsearch.result.{
   KNNSearchResult,
   MultiGetResult,
   MultiSearchResult,
+  ReindexResult,
   SearchAndAggregateResult,
   SearchResult,
   UpdateByQueryResult
@@ -378,6 +379,36 @@ object ElasticRequest {
    */
   final def refresh[I: IndexSelector](selectors: I): RefreshRequest =
     Refresh(selectors = selectors.toSelector)
+
+  /**
+   * Constructs an instance of [[ReindexRequest]] used for copying documents from the specified source indices to the
+   * destination index. The destination index is not configured from the source indices: create it with the desired
+   * mappings and settings before reindexing, otherwise Elasticsearch creates it with dynamic mappings. If an index
+   * named in a `MultiIndex` does not exist, the request fails with an `index_not_found_exception` and nothing is
+   * copied.
+   *
+   * @param source
+   *   the index, indices or index pattern to copy documents from
+   * @param dest
+   *   the name of the index to copy documents to
+   * @return
+   *   an instance of [[ReindexRequest]] that represents the reindex operation to be performed.
+   */
+  final def reindex[I: IndexSelector](source: I, dest: IndexName): ReindexRequest =
+    Reindex(
+      source = source.toSelector,
+      dest = dest,
+      batchSize = None,
+      conflicts = None,
+      maxDocs = None,
+      opType = None,
+      pipeline = None,
+      query = None,
+      refresh = None,
+      requestsPerSecond = None,
+      script = None,
+      slices = None
+    )
 
   /**
    * Constructs an instance of [[SearchRequest]] using the specified parameters.
@@ -985,6 +1016,218 @@ object ElasticRequest {
   sealed trait RefreshRequest extends ElasticRequest[Boolean, Executable]
 
   private[elasticsearch] final case class Refresh(selectors: String) extends RefreshRequest
+
+  sealed trait ReindexRequest extends ElasticRequest[ReindexResult, Executable] with HasRefresh[ReindexRequest] {
+
+    /**
+     * Sets the number of documents the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] reads from the source
+     * indices in each batch (`source.size`). Defaults to 1000 in Elasticsearch.
+     *
+     * @param value
+     *   a positive number of documents read in each batch
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] enriched with the `source.size`
+     *   parameter.
+     */
+    def batchSize(value: Int): ReindexRequest
+
+    /**
+     * Sets the conflict detection mode for the [[zio.elasticsearch.ElasticRequest.ReindexRequest]].
+     *
+     * @param value
+     *   the [[zio.elasticsearch.request.UpdateConflicts]] value to be set, `Proceed` to count version conflicts in the
+     *   result instead of failing the request
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] with the conflict detection mode
+     *   configured.
+     */
+    def conflicts(value: UpdateConflicts): ReindexRequest
+
+    /**
+     * Runs the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] in the background (`wait_for_completion=false`).
+     * Elasticsearch validates the request, starts a task that copies the documents and responds right away with the ID
+     * of that task. Set all other options of the request before calling this method. The progress and the result of the
+     * task are available from the Elasticsearch task management API (`GET _tasks/<taskId>`).
+     *
+     * @return
+     *   an instance of [[zio.elasticsearch.ElasticRequest.ReindexInBackgroundRequest]] that represents the reindex
+     *   operation to be started.
+     */
+    def inBackground: ReindexInBackgroundRequest
+
+    /**
+     * Sets the maximum number of documents the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] copies.
+     *
+     * @param value
+     *   a positive number of documents to copy
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] enriched with the `max_docs` parameter.
+     */
+    def maxDocs(value: Int): ReindexRequest
+
+    /**
+     * Sets the operation used to write documents to the destination index of the
+     * [[zio.elasticsearch.ElasticRequest.ReindexRequest]]. With `Create`, documents that already exist in the
+     * destination index are version conflicts.
+     *
+     * @param value
+     *   the [[zio.elasticsearch.request.OpType]] value to be set
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] enriched with the `dest.op_type`
+     *   parameter.
+     */
+    def opType(value: OpType): ReindexRequest
+
+    /**
+     * Sets the ingest pipeline the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] runs documents through before
+     * writing them to the destination index.
+     *
+     * @param value
+     *   the name of the ingest pipeline
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] enriched with the `dest.pipeline`
+     *   parameter.
+     */
+    def pipeline(value: String): ReindexRequest
+
+    /**
+     * Sets the query that selects the documents the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] copies. If not
+     * provided, all documents are copied.
+     *
+     * @param value
+     *   the [[zio.elasticsearch.ElasticQuery]] object to select documents with
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] enriched with the `source.query`
+     *   parameter.
+     */
+    def query(value: ElasticQuery[_]): ReindexRequest
+
+    /**
+     * Throttles the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] to the given number of documents per second.
+     *
+     * @param value
+     *   a positive number of documents per second, or `-1` to disable throttling
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] enriched with the `requests_per_second`
+     *   parameter.
+     */
+    def requestsPerSecond(value: Double): ReindexRequest
+
+    /**
+     * Sets the script the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] runs on each document before writing it
+     * to the destination index.
+     *
+     * @param value
+     *   the [[zio.elasticsearch.script.Script]] to run on each document
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] enriched with the `script` parameter.
+     */
+    def script(value: Script): ReindexRequest
+
+    /**
+     * Sets the number of slices the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] is divided into, to copy
+     * documents in parallel.
+     *
+     * @param value
+     *   a positive number of slices
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] enriched with the `slices` parameter.
+     */
+    def slices(value: Int): ReindexRequest
+
+    /**
+     * Lets Elasticsearch choose the number of slices the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] is divided
+     * into, usually one slice per shard. Same as setting `slices` to `auto`.
+     *
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] with the `slices` parameter set to
+     *   `auto`.
+     */
+    def slicesAuto: ReindexRequest
+  }
+
+  private[elasticsearch] final case class Reindex(
+    source: String,
+    dest: IndexName,
+    batchSize: Option[Int],
+    conflicts: Option[UpdateConflicts],
+    maxDocs: Option[Int],
+    opType: Option[OpType],
+    pipeline: Option[String],
+    query: Option[ElasticQuery[_]],
+    refresh: Option[Boolean],
+    requestsPerSecond: Option[Double],
+    script: Option[Script],
+    slices: Option[String]
+  ) extends ReindexRequest { self =>
+
+    def batchSize(value: Int): ReindexRequest =
+      self.copy(batchSize = Some(value))
+
+    def conflicts(value: UpdateConflicts): ReindexRequest =
+      self.copy(conflicts = Some(value))
+
+    def inBackground: ReindexInBackgroundRequest =
+      ReindexInBackground(request = self)
+
+    def maxDocs(value: Int): ReindexRequest =
+      self.copy(maxDocs = Some(value))
+
+    def opType(value: OpType): ReindexRequest =
+      self.copy(opType = Some(value))
+
+    def pipeline(value: String): ReindexRequest =
+      self.copy(pipeline = Some(value))
+
+    def query(value: ElasticQuery[_]): ReindexRequest =
+      self.copy(query = Some(value))
+
+    def refresh(value: Boolean): ReindexRequest =
+      self.copy(refresh = Some(value))
+
+    def requestsPerSecond(value: Double): ReindexRequest =
+      self.copy(requestsPerSecond = Some(value))
+
+    def script(value: Script): ReindexRequest =
+      self.copy(script = Some(value))
+
+    def slices(value: Int): ReindexRequest =
+      self.copy(slices = Some(value.toString))
+
+    def slicesAuto: ReindexRequest =
+      self.copy(slices = Some("auto"))
+
+    private[elasticsearch] def toJson: Json =
+      Obj(
+        Chunk(
+          conflicts.map(c => "conflicts" -> c.toString.toJson),
+          maxDocs.map(m => "max_docs" -> m.toJson),
+          Some(
+            "source" -> Obj(
+              Chunk(
+                Some("index" -> source.toJson),
+                query.map(q => "query" -> q.toJson(fieldPath = None)),
+                batchSize.map(s => "size" -> s.toJson)
+              ).flatten
+            )
+          ),
+          Some(
+            "dest" -> Obj(
+              Chunk(
+                Some("index" -> IndexName.unwrap(dest).toJson),
+                opType.map(o => "op_type" -> o.toString.toJson),
+                pipeline.map(p => "pipeline" -> p.toJson)
+              ).flatten
+            )
+          ),
+          script.map(s => "script" -> s.toJson)
+        ).flatten
+      )
+  }
+
+  sealed trait ReindexInBackgroundRequest extends ElasticRequest[TaskId, Executable]
+
+  private[elasticsearch] final case class ReindexInBackground(request: Reindex) extends ReindexInBackgroundRequest
 
   sealed trait SearchRequest
       extends MultiSearchableRequest[SearchResult]

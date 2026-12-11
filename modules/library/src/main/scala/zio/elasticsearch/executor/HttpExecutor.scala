@@ -44,7 +44,9 @@ import zio.elasticsearch.executor.response.{
   MultiGetResponse,
   MultiSearchResponse,
   MultiSearchResponseError,
-  SearchWithAggregationsResponse
+  ReindexResponse,
+  SearchWithAggregationsResponse,
+  TaskResponse
 }
 import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome, Executable, UpdateOutcome}
 import zio.elasticsearch.result._
@@ -109,6 +111,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       case r: MultiGet                   => executeMultiGet(r)
       case r: MultiSearch                => executeMultiSearch(r)
       case r: Refresh                    => executeRefresh(r)
+      case r: Reindex                    => executeReindex(r)
+      case r: ReindexInBackground        => executeReindexInBackground(r)
       case r: Search                     => executeSearch(r)
       case r: SearchAndAggregate         => executeSearchAndAggregate(r)
       case r: Update[Executable]         => executeUpdate(r)
@@ -246,7 +250,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       case (HttpOk, body) =>
         decode[ByQueryResponse](body).map(DeleteByQueryResult.from)
       case (HttpConflict, body) =>
-        versionConflict(body)(response =>
+        versionConflict[ByQueryResponse](body)(response =>
           VersionConflictException(succeeded = response.deleted, failed = response.versionConflicts)
         )
     }
@@ -370,6 +374,24 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       case (HttpNotFound, _) => ZIO.succeed(false)
     }
 
+  private def executeReindex(r: Reindex): Task[ReindexResult] =
+    send(reindexRequest(r, waitForCompletion = None)) {
+      case (HttpOk, body) =>
+        decode[ReindexResponse](body).map(ReindexResult.from)
+      case (HttpConflict, body) =>
+        versionConflict[ReindexResponse](body)(response =>
+          VersionConflictException(
+            succeeded = response.created + response.updated + response.deleted,
+            failed = response.versionConflicts
+          )
+        )
+    }
+
+  private def executeReindexInBackground(r: ReindexInBackground): Task[TaskId] =
+    send(reindexRequest(r.request, waitForCompletion = Some(false))) { case (HttpOk, body) =>
+      decode[TaskResponse](body).map(response => TaskId(response.task))
+    }
+
   /**
    * Runs in the finalizer of a stream, which is uninterruptible, so the request is made interruptible and bounded by
    * `ReleaseTimeout` to keep an unresponsive cluster from blocking the interruption of the stream.
@@ -481,7 +503,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       case (HttpOk, body) =>
         decode[ByQueryResponse](body).map(UpdateByQueryResult.from)
       case (HttpConflict, body) =>
-        versionConflict(body)(response =>
+        versionConflict[ByQueryResponse](body)(response =>
           VersionConflictException(succeeded = response.updated + response.deleted, failed = response.versionConflicts)
         )
     }
@@ -547,6 +569,18 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
 
   private def post(uri: Uri, params: (String, Option[Any])*): Request[String] =
     baseRequest.post(withQueryParams(uri, params: _*))
+
+  private def reindexRequest(r: Reindex, waitForCompletion: Option[Boolean]): Request[String] =
+    jsonRequest(
+      post(
+        uri"${esConfig.uri}/$Reindex",
+        RefreshParam          -> r.refresh,
+        "requests_per_second" -> r.requestsPerSecond,
+        "slices"              -> r.slices,
+        "wait_for_completion" -> waitForCompletion
+      ),
+      r.toJson
+    )
 
   /**
    * Reads the scroll ID from a response that could not be decoded, so that the scroll context created by Elasticsearch
@@ -701,8 +735,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
    * Fails with [[zio.elasticsearch.result.VersionConflictException]] built from the body of a `409 Conflict` response,
    * or with [[zio.elasticsearch.result.ElasticHttpException]] when the body does not contain the expected counts.
    */
-  private def versionConflict(body: String)(toException: ByQueryResponse => VersionConflictException): Task[Nothing] =
-    body.fromJson[ByQueryResponse] match {
+  private def versionConflict[R: JsonDecoder](body: String)(toException: R => VersionConflictException): Task[Nothing] =
+    body.fromJson[R] match {
       case Right(response) => ZIO.fail(toException(response))
       case Left(_)         => ZIO.fail(failure(HttpConflict, body))
     }
@@ -726,6 +760,7 @@ private[elasticsearch] object HttpExecutor {
   private final val Msearch       = "_msearch"
   private final val PointInTime   = "_pit"
   private final val Refresh       = "_refresh"
+  private final val Reindex       = "_reindex"
   private final val Scroll        = "scroll"
   private final val ScrollId      = "scroll_id"
   private final val Search        = "_search"

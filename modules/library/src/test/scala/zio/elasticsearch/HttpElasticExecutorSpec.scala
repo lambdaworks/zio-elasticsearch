@@ -31,7 +31,7 @@ import zio.elasticsearch.executor.response.{
 import zio.elasticsearch.request.CreationOutcome.{AlreadyExists, Created}
 import zio.elasticsearch.request.DeletionOutcome.Deleted
 import zio.elasticsearch.request.UpdateConflicts.{Abort, Proceed}
-import zio.elasticsearch.request.UpdateOutcome
+import zio.elasticsearch.request.{OpType, UpdateOutcome}
 import zio.elasticsearch.result.{
   DecodingException,
   DeleteByQueryResult,
@@ -41,6 +41,7 @@ import zio.elasticsearch.result.{
   MultiGetResult,
   MultiSearchItem,
   MultiSearchResult,
+  ReindexResult,
   SearchAndAggregateResult,
   TermsAggregationBucketResult,
   TermsAggregationResult,
@@ -506,6 +507,47 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
       test("refresh") {
         val executorRefresh = Elasticsearch.execute(ElasticRequest.refresh(selectors = index))
         assertZIO(executorRefresh)(equalTo(true))
+      },
+      test("reindex") {
+        val executorReindex =
+          Elasticsearch.execute(
+            ElasticRequest
+              .reindex(source = index, dest = IndexName("repositories-copy"))
+              .refreshTrue
+              .requestsPerSecond(500)
+              .slicesAuto
+          )
+
+        val expectedReindexResult =
+          ReindexResult(
+            took = 1,
+            total = 3000000000L,
+            created = 1500000000L,
+            updated = 1000000000L,
+            deleted = 0,
+            versionConflicts = 500000000L
+          )
+
+        assertZIO(executorReindex)(equalTo(expectedReindexResult))
+      },
+      test("reindex in background") {
+        val executorReindex =
+          Elasticsearch.execute(
+            ElasticRequest.reindex(source = index, dest = IndexName("repositories-copy")).inBackground
+          )
+
+        assertZIO(executorReindex)(equalTo(TaskId("oTUltX4IQMOUUVeiohTt8A:12345")))
+      },
+      test("reindex with version conflicts") {
+        val executorReindex =
+          Elasticsearch.execute(
+            ElasticRequest
+              .reindex(source = index, dest = IndexName("repositories-copy"))
+              .conflicts(Abort)
+              .opType(OpType.Create)
+          )
+
+        assertZIO(executorReindex.exit)(fails(equalTo(VersionConflictException(succeeded = 7, failed = 3))))
       },
       test("search") {
         val executorSearch =

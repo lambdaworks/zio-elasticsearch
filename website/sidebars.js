@@ -107,6 +107,7 @@ module.exports = {
                     'overview/requests/elastic_request_multi_get',
                     'overview/requests/elastic_request_multi_search',
                     'overview/requests/elastic_request_refresh',
+                    'overview/requests/elastic_request_reindex',
                     'overview/requests/elastic_request_search',
                     'overview/requests/elastic_request_update',
                     'overview/requests/elastic_request_update_by_query',
