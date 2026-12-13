@@ -85,7 +85,7 @@ lazy val benchmarks =
       publish / skip     := true,
       libraryDependencies ++= List(
         "co.elastic.clients"            % "elasticsearch-java"                   % "9.6.0",
-        "com.fasterxml.jackson.module" %% "jackson-module-scala"                 % "2.23.0",
+        "com.fasterxml.jackson.module" %% "jackson-module-scala"                 % "2.23.1",
         "nl.gn0s1s"                    %% "elastic4s-client-esjava"              % "9.5.2",
         "nl.gn0s1s"                    %% "elastic4s-json-jackson"               % "9.5.2",
         "org.elasticsearch.client"      % "elasticsearch-rest-high-level-client" % "7.17.29"
