@@ -200,6 +200,88 @@ private[elasticsearch] final case class Boosting[S](
   }
 }
 
+sealed trait CombinedFieldsQuery[S]
+    extends ElasticQuery[S]
+    with HasBoost[CombinedFieldsQuery[S]]
+    with HasMinimumShouldMatch[CombinedFieldsQuery[S]] {
+
+  /**
+   * Sets the `auto_generate_synonyms_phrase_query` parameter for the [[zio.elasticsearch.query.CombinedFieldsQuery]].
+   * If `true`, match phrase queries are automatically created for multi-term synonyms. Defaults to `true`.
+   *
+   * @param value
+   *   whether to create match phrase queries for multi-term synonyms
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.CombinedFieldsQuery]] enriched with the
+   *   `auto_generate_synonyms_phrase_query` parameter.
+   */
+  def autoGenerateSynonymsPhraseQuery(value: Boolean): CombinedFieldsQuery[S]
+
+  /**
+   * Sets the `operator` parameter for the [[zio.elasticsearch.query.CombinedFieldsQuery]], the boolean logic used to
+   * interpret the terms of the query text.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.query.Operator]] to use
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.CombinedFieldsQuery]] enriched with the `operator` parameter.
+   */
+  def operator(value: Operator): CombinedFieldsQuery[S]
+
+  /**
+   * Sets the `zero_terms_query` parameter for the [[zio.elasticsearch.query.CombinedFieldsQuery]], which decides what
+   * is returned when the analyzer removes all terms of the query text.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.query.ZeroTermsQuery]] to use
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.CombinedFieldsQuery]] enriched with the `zero_terms_query`
+   *   parameter.
+   */
+  def zeroTermsQuery(value: ZeroTermsQuery): CombinedFieldsQuery[S]
+}
+
+private[elasticsearch] final case class CombinedFields[S](
+  fields: Chunk[String],
+  value: String,
+  autoGenerateSynonymsPhraseQuery: Option[Boolean],
+  boost: Option[Double],
+  minimumShouldMatch: Option[MinimumShouldMatch],
+  operator: Option[Operator],
+  zeroTermsQuery: Option[ZeroTermsQuery]
+) extends CombinedFieldsQuery[S] { self =>
+
+  def autoGenerateSynonymsPhraseQuery(value: Boolean): CombinedFieldsQuery[S] =
+    self.copy(autoGenerateSynonymsPhraseQuery = Some(value))
+
+  def boost(value: Double): CombinedFieldsQuery[S] =
+    self.copy(boost = Some(value))
+
+  def minimumShouldMatch(value: MinimumShouldMatch): CombinedFieldsQuery[S] =
+    self.copy(minimumShouldMatch = Some(value))
+
+  def operator(value: Operator): CombinedFieldsQuery[S] =
+    self.copy(operator = Some(value))
+
+  def zeroTermsQuery(value: ZeroTermsQuery): CombinedFieldsQuery[S] =
+    self.copy(zeroTermsQuery = Some(value))
+
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
+    Obj(
+      "combined_fields" -> Obj(
+        Chunk(
+          Some("query"  -> value.toJson),
+          Some("fields" -> Arr(fields.map(field => withPath(fieldPath, field).toJson))),
+          operator.map("operator" -> _.toString.toJson),
+          minimumShouldMatch.map("minimum_should_match" -> _.toJson),
+          zeroTermsQuery.map("zero_terms_query" -> _.toString.toJson),
+          autoGenerateSynonymsPhraseQuery.map("auto_generate_synonyms_phrase_query" -> _.toJson),
+          boost.map("boost" -> _.toJson)
+        ).flatten
+      )
+    )
+}
+
 sealed trait ConstantScoreQuery[S] extends ElasticQuery[S] with HasBoost[ConstantScoreQuery[S]]
 
 private[elasticsearch] final case class ConstantScore[S](query: ElasticQuery[S], boost: Option[Double])

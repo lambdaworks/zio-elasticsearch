@@ -419,6 +419,56 @@ object ElasticQuerySpec extends ZIOSpecDefault {
             )
           )
         },
+        test("combinedFields") {
+          val query              = combinedFields("this is a test", "stringField1", "stringField2")
+          val queryTs            = combinedFields("this is a test", TestDocument.stringField, TestDocument.stringField.raw)
+          val queryWithAllParams = combinedFields("this is a test", TestDocument.stringField)
+            .operator(Operator.And)
+            .minimumShouldMatch(2)
+            .zeroTermsQuery(ZeroTermsQuery.All)
+            .autoGenerateSynonymsPhraseQuery(false)
+            .boost(2.2)
+
+          assert(query)(
+            equalTo(
+              CombinedFields[Any](
+                fields = Chunk("stringField1", "stringField2"),
+                value = "this is a test",
+                autoGenerateSynonymsPhraseQuery = None,
+                boost = None,
+                minimumShouldMatch = None,
+                operator = None,
+                zeroTermsQuery = None
+              )
+            )
+          ) &&
+          assert(queryTs)(
+            equalTo(
+              CombinedFields[TestDocument](
+                fields = Chunk("stringField", "stringField.raw"),
+                value = "this is a test",
+                autoGenerateSynonymsPhraseQuery = None,
+                boost = None,
+                minimumShouldMatch = None,
+                operator = None,
+                zeroTermsQuery = None
+              )
+            )
+          ) &&
+          assert(queryWithAllParams)(
+            equalTo(
+              CombinedFields[TestDocument](
+                fields = Chunk("stringField"),
+                value = "this is a test",
+                autoGenerateSynonymsPhraseQuery = Some(false),
+                boost = Some(2.2),
+                minimumShouldMatch = Some(MinimumShouldMatch.Count(2)),
+                operator = Some(Operator.And),
+                zeroTermsQuery = Some(ZeroTermsQuery.All)
+              )
+            )
+          )
+        },
         test("constantScore") {
           val query          = constantScore(terms("stringField", "a", "b", "c"))
           val queryTs        = constantScore(terms(TestDocument.stringField, "a", "b", "c"))
@@ -3195,6 +3245,93 @@ object ElasticQuerySpec extends ZIOSpecDefault {
 
           assert(query.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
           assert(queryTs.toJson(fieldPath = None))(equalTo(expected.toJson))
+        },
+        test("combinedFields") {
+          val query                                 = combinedFields("this is a test", "stringField1", "stringField2")
+          val queryTs                               = combinedFields("this is a test", TestDocument.stringField, TestDocument.stringField.raw)
+          val queryWithPercentageMinimumShouldMatch = combinedFields("this is a test", "stringField")
+            .operator(Operator.Or)
+            .zeroTermsQuery(ZeroTermsQuery.None)
+            .minimumShouldMatch(MinimumShouldMatch.Percentage(75))
+          val queryWithAllParams = combinedFields("this is a test", TestDocument.stringField)
+            .operator(Operator.And)
+            .minimumShouldMatch(2)
+            .zeroTermsQuery(ZeroTermsQuery.All)
+            .autoGenerateSynonymsPhraseQuery(false)
+            .boost(2.2)
+          val queryInNested =
+            nested(TestDocument.subDocumentList, combinedFields("this is a test", TestSubDocument.stringField))
+
+          val expected =
+            """
+              |{
+              |  "combined_fields": {
+              |    "query": "this is a test",
+              |    "fields": [ "stringField1", "stringField2" ]
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedTs =
+            """
+              |{
+              |  "combined_fields": {
+              |    "query": "this is a test",
+              |    "fields": [ "stringField", "stringField.raw" ]
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithPercentageMinimumShouldMatch =
+            """
+              |{
+              |  "combined_fields": {
+              |    "query": "this is a test",
+              |    "fields": [ "stringField" ],
+              |    "operator": "or",
+              |    "minimum_should_match": "75%",
+              |    "zero_terms_query": "none"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithAllParams =
+            """
+              |{
+              |  "combined_fields": {
+              |    "query": "this is a test",
+              |    "fields": [ "stringField" ],
+              |    "operator": "and",
+              |    "minimum_should_match": 2,
+              |    "zero_terms_query": "all",
+              |    "auto_generate_synonyms_phrase_query": false,
+              |    "boost": 2.2
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedInNested =
+            """
+              |{
+              |  "nested": {
+              |    "path": "subDocumentList",
+              |    "query": {
+              |      "combined_fields": {
+              |        "query": "this is a test",
+              |        "fields": [ "subDocumentList.stringField" ]
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(query.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
+          assert(queryTs.toJson(fieldPath = None))(equalTo(expectedTs.toJson)) &&
+          assert(queryWithPercentageMinimumShouldMatch.toJson(fieldPath = None))(
+            equalTo(expectedWithPercentageMinimumShouldMatch.toJson)
+          ) &&
+          assert(queryWithAllParams.toJson(fieldPath = None))(equalTo(expectedWithAllParams.toJson)) &&
+          assert(queryInNested.toJson(fieldPath = None))(equalTo(expectedInNested.toJson))
         },
         test("constantScore") {
           val query          = constantScore(matchPhrase("stringField", "test"))
