@@ -502,7 +502,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     r: Search,
     pitId: String,
     config: StreamConfig,
-    searchAfter: Option[Json]
+    searchAfter: Option[Json],
+    slice: Option[Slice]
   ): Task[SearchAfterPage] = {
     val pointInTimeJson =
       Obj(
@@ -524,7 +525,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
           AllowPartialSearchResultsParam -> r.params.allowPartialSearchResults,
           SearchTypeParam                -> r.params.searchType
         ),
-        streamRequestBody(r, config) merge
+        streamRequestBody(r, config, slice) merge
           pointInTimeJson merge
           defaultSortJson merge
           searchAfter.fold(Obj())(sa => Obj("search_after" -> sa))
@@ -561,11 +562,15 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       } yield new SearchAndAggregateResult(items, aggs, suggestions, response)
     }
 
-  private def executeSearchWithScroll(r: Search, config: StreamConfig): Task[(Chunk[Item], Option[String])] =
+  private def executeSearchWithScroll(
+    r: Search,
+    config: StreamConfig,
+    slice: Option[Slice]
+  ): Task[(Chunk[Item], Option[String])] =
     send(
       jsonRequest(
         post(searchUri(r.selectors), (Scroll -> Some(config.keepAlive)) +: searchParams(r.params): _*),
-        streamRequestBody(r, config) merge (if (r.params.sortBy.isEmpty) Obj("sort" -> Arr(Doc.toJson)) else Obj())
+        streamRequestBody(r, config, slice) merge (if (r.params.sortBy.isEmpty) Obj("sort" -> Arr(Doc.toJson)) else Obj())
       )
     ) { case (HttpOk, body) =>
       decode[SearchWithAggregationsResponse](body)
@@ -860,7 +865,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
    * `terminate_after` and `timeout` apply to each page separately, so they could silently end the stream early or skip
    * documents, and are left out like `from` and `size`.
    */
-  private def streamRequestBody(r: Search, config: StreamConfig): Json =
+  private def streamRequestBody(r: Search, config: StreamConfig, slice: Option[Slice]): Json =
     r.params
       .copy(
         from = None,
@@ -870,15 +875,35 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         terminateAfter = None,
         timeout = None
       )
-      .toJson
+      .toJson merge
+      slice.fold(Obj())(s => Obj("slice" -> Obj("id" -> s.id.toJson, "max" -> s.max.toJson)))
+
+  /**
+   * The slices to read concurrently, or a single `None` when the stream is not sliced.
+   */
+  private def slicesOf(config: StreamConfig): Chunk[Option[Slice]] =
+    config.slices.filter(_ > 1) match {
+      case Some(max) => Chunk.fromIterable(0 until max).map(id => Some(Slice(id, max)))
+      case None      => Chunk.single(None)
+    }
+
+  private def mergeSlices(slices: Chunk[Option[Slice]])(f: Option[Slice] => Stream[Throwable, Item]) =
+    if (slices.size == 1) f(slices.head) else ZStream.mergeAll(slices.size)(slices.map(f): _*)
 
   private def streamWithScroll(r: Search, config: StreamConfig): Stream[Throwable, Item] =
+    mergeSlices(slicesOf(config))(slice => streamSliceWithScroll(r, config, slice))
+
+  private def streamSliceWithScroll(r: Search, config: StreamConfig, slice: Option[Slice]): Stream[Throwable, Item] =
     ZStream
       .acquireReleaseWith(
-        executeSearchWithScroll(r, config).flatMap { case (items, scrollId) =>
+        executeSearchWithScroll(r, config, slice).flatMap { case (items, scrollId) =>
           Ref.make(scrollId).map(scrollIdRef => (items, scrollId, scrollIdRef))
         }
-      ) { case (_, _, scrollIdRef) => scrollIdRef.get.flatMap(ZIO.foreachDiscard(_)(executeClearScroll)) }
+      ) { case (_, _, scrollIdRef) =>
+        // a slice is interrupted by its siblings when the merged stream ends; clearing on a disconnected fiber keeps
+        // that interruption from cancelling the request that releases the scroll context
+        scrollIdRef.get.flatMap(ZIO.foreachDiscard(_)(executeClearScroll)).disconnect
+      }
       .flatMap { case (firstItems, firstScrollId, scrollIdRef) =>
         val nextPages = firstScrollId.filter(_ => firstItems.nonEmpty) match {
           case Some(scrollId) =>
@@ -907,17 +932,25 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
           _.get.flatMap(executeClosePointInTime)
         )
         .flatMap { pitIdRef =>
-          ZStream.paginateChunkZIO(r.params.searchAfter) { searchAfter =>
-            pitIdRef.get
-              .flatMap(pitId =>
-                executeSearchAfterRequest(r = r, pitId = pitId, config = config, searchAfter = searchAfter)
-              )
-              .flatMap { page =>
-                pitIdRef
-                  .set(page.pitId)
-                  .as((page.items, if (page.items.isEmpty) None else page.searchAfter.map(Some(_))))
-              }
-          }
+          mergeSlices(slicesOf(config))(slice => streamSliceWithSearchAfter(r, config, pitIdRef, slice))
+        }
+    }
+
+  private def streamSliceWithSearchAfter(
+    r: Search,
+    config: StreamConfig,
+    pitIdRef: Ref[String],
+    slice: Option[Slice]
+  ): Stream[Throwable, Item] =
+    ZStream.paginateChunkZIO(r.params.searchAfter) { searchAfter =>
+      pitIdRef.get
+        .flatMap(pitId =>
+          executeSearchAfterRequest(r = r, pitId = pitId, config = config, searchAfter = searchAfter, slice = slice)
+        )
+        .flatMap { page =>
+          pitIdRef
+            .set(page.pitId)
+            .as((page.items, if (page.items.isEmpty) None else page.searchAfter.map(Some(_))))
         }
     }
 
@@ -989,6 +1022,8 @@ private[elasticsearch] object HttpExecutor {
   private[elasticsearch] final val NodeDownTimeout: Duration = 30.seconds
 
   private final case class SearchAfterPage(items: Chunk[Item], pitId: String, searchAfter: Option[Json])
+
+  private final case class Slice(id: Int, max: Int)
 
   private[elasticsearch] final case class AcknowledgedResponse(acknowledged: Boolean)
   object AcknowledgedResponse {

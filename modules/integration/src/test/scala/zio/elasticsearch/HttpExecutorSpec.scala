@@ -5116,6 +5116,25 @@ object HttpExecutorSpec extends IntegrationSpec {
         )
       ) @@ shrinks(0),
       suite("search with scroll API")(
+        test("sliced stream results") {
+          checkOnce(genTestDocument) { document =>
+            for {
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
+              reqs = (0 until 204).map { i =>
+                       ElasticRequest.create[TestDocument](secondSearchIndex, document.copy(intField = i))
+                     }
+              _        <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              request   = ElasticRequest.search(secondSearchIndex, matchAll)
+              config    = StreamConfig.Scroll.withPageSize(20).withSlices(3)
+              res      <- Elasticsearch.streamAs[TestDocument](request, config).runCollect
+              firstTen <- Elasticsearch.streamAs[TestDocument](request, config).take(10).runCollect
+            } yield assert(res.map(_.intField).sorted)(equalTo(Chunk.fromIterable(0 until 204))) &&
+              assert(firstTen)(hasSize(equalTo(10)))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+        ),
         test("range query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
@@ -5252,6 +5271,25 @@ object HttpExecutorSpec extends IntegrationSpec {
         )
       ) @@ shrinks(0),
       suite("search with PIT")(
+        test("sliced PIT stream results") {
+          checkOnce(genTestDocument) { document =>
+            for {
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
+              reqs = (0 until 204).map { i =>
+                       ElasticRequest.create[TestDocument](secondSearchIndex, document.copy(intField = i))
+                     }
+              _        <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              request   = ElasticRequest.search(secondSearchIndex, matchAll)
+              config    = StreamConfig.SearchAfter.withPageSize(20).withSlices(3)
+              res      <- Elasticsearch.streamAs[TestDocument](request, config).runCollect
+              firstTen <- Elasticsearch.streamAs[TestDocument](request, config).take(10).runCollect
+            } yield assert(res.map(_.intField).sorted)(equalTo(Chunk.fromIterable(0 until 204))) &&
+              assert(firstTen)(hasSize(equalTo(10)))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+        ),
         test("PIT stream results") {
           checkOnce(genTestDocument) { document =>
             def sink: Sink[Throwable, Item, Nothing, Chunk[Item]] =
