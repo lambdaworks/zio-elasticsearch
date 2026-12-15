@@ -915,22 +915,45 @@ private[elasticsearch] final case class MatchBooleanPrefix[S, A: ElasticPrimitiv
     )
 }
 
-sealed trait MatchPhraseQuery[S] extends ElasticQuery[S] with HasBoost[MatchPhraseQuery[S]]
+sealed trait MatchPhraseQuery[S] extends ElasticQuery[S] with HasBoost[MatchPhraseQuery[S]] {
 
-private[elasticsearch] final case class MatchPhrase[S](field: String, value: String, boost: Option[Double])
-    extends MatchPhraseQuery[S] { self =>
+  /**
+   * Sets the maximum positional distance allowed between matching tokens. Defaults to zero (an exact phrase).
+   * Transposing two adjacent tokens requires a slop of two.
+   *
+   * @param value
+   *   the non-negative slop for this phrase.
+   */
+  def slop(value: Int): MatchPhraseQuery[S]
+}
+
+private[elasticsearch] final case class MatchPhrase[S](
+  field: String,
+  value: String,
+  boost: Option[Double],
+  slop: Option[Int] = None
+) extends MatchPhraseQuery[S] { self =>
 
   def boost(value: Double): MatchPhraseQuery[S] =
     self.copy(boost = Some(value))
 
-  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
-    Obj(
-      "match_phrase" -> Obj(
-        withPath(fieldPath, field) -> boost.fold(value.toJson)(b =>
-          Obj("query" -> value.toJson) merge Obj("boost" -> b.toJson)
+  def slop(value: Int): MatchPhraseQuery[S] =
+    self.copy(slop = Some(value))
+
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json = {
+    val body =
+      if (boost.isEmpty && slop.isEmpty) value.toJson
+      else
+        Obj(
+          Chunk(
+            Some("query" -> value.toJson),
+            boost.map("boost" -> _.toJson),
+            slop.map("slop" -> _.toJson)
+          ).flatten
         )
-      )
-    )
+
+    Obj("match_phrase" -> Obj(withPath(fieldPath, field) -> body))
+  }
 }
 
 sealed trait MatchPhrasePrefixQuery[S] extends ElasticQuery[S]

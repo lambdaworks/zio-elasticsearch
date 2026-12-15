@@ -3028,6 +3028,23 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
+        test("match phrase slop allows an intervening token") {
+          checkOnce(genDocumentId, genTestDocument) { (id, source) =>
+            val document = source.copy(stringField = "quick brown fox")
+            val query    = matchPhrase(TestDocument.stringField, "quick fox")
+            for {
+              _ <-
+                Elasticsearch.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, id, document).refreshTrue)
+              exact   <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+              relaxed <- Elasticsearch
+                           .execute(ElasticRequest.search(firstSearchIndex, query.slop(1)))
+                           .documentAs[TestDocument]
+            } yield assert(exact)(Assertion.isEmpty) && assert(relaxed)(Assertion.contains(document))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
         test("match phrase prefix query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
