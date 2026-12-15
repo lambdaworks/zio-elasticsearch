@@ -437,6 +437,74 @@ object FunctionScoreSpec extends ZIOSpecDefault {
               |""".stripMargin
 
           assert(function.toJson)(equalTo(expected.toJson))
+        },
+        test("functionScore with sum boost mode") {
+          val query = ElasticQuery.functionScore(randomScoreFunction()).boostMode(FunctionScoreBoostMode.Sum)
+
+          val expected =
+            """
+              |{
+              |  "function_score": {
+              |    "boost_mode": "sum",
+              |    "functions": [
+              |      {
+              |        "random_score": {}
+              |      }
+              |    ]
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(query.toJson(fieldPath = None))(equalTo(expected.toJson))
+        },
+        test("enum values as Elasticsearch strings") {
+          def encoded[A](values: (A, String)*): TestResult = {
+            val pairs = values.toList
+            assert(pairs.map(_._1.toString))(equalTo(pairs.map(_._2)))
+          }
+
+          encoded[DecayFunctionType](
+            DecayFunctionType.Exp    -> "exp",
+            DecayFunctionType.Gauss  -> "gauss",
+            DecayFunctionType.Linear -> "linear"
+          ) && encoded[FieldValueFactorFunctionModifier](
+            FieldValueFactorFunctionModifier.Ln         -> "ln",
+            FieldValueFactorFunctionModifier.Ln1p       -> "ln1p",
+            FieldValueFactorFunctionModifier.Ln2p       -> "ln2p",
+            FieldValueFactorFunctionModifier.Log        -> "log",
+            FieldValueFactorFunctionModifier.Log1p      -> "log1p",
+            FieldValueFactorFunctionModifier.Log2p      -> "log2p",
+            FieldValueFactorFunctionModifier.None       -> "none",
+            FieldValueFactorFunctionModifier.Reciprocal -> "reciprocal",
+            FieldValueFactorFunctionModifier.Sqrt       -> "sqrt",
+            FieldValueFactorFunctionModifier.Square     -> "square"
+          ) && encoded[FunctionScoreBoostMode](
+            FunctionScoreBoostMode.Avg      -> "avg",
+            FunctionScoreBoostMode.Max      -> "max",
+            FunctionScoreBoostMode.Min      -> "min",
+            FunctionScoreBoostMode.Multiply -> "multiply",
+            FunctionScoreBoostMode.Replace  -> "replace",
+            FunctionScoreBoostMode.Sum      -> "sum"
+          ) && encoded[FunctionScoreScoreMode](
+            FunctionScoreScoreMode.Avg      -> "avg",
+            FunctionScoreScoreMode.First    -> "first",
+            FunctionScoreScoreMode.Max      -> "max",
+            FunctionScoreScoreMode.Min      -> "min",
+            FunctionScoreScoreMode.Multiply -> "multiply",
+            FunctionScoreScoreMode.Sum      -> "sum"
+          ) && encoded[MultiValueMode](
+            MultiValueMode.Avg    -> "avg",
+            MultiValueMode.Max    -> "max",
+            MultiValueMode.Median -> "median",
+            MultiValueMode.Min    -> "min",
+            MultiValueMode.Sum    -> "sum"
+          ) && encoded[ScoreMode](
+            ScoreMode.Avg  -> "avg",
+            ScoreMode.Max  -> "max",
+            ScoreMode.Min  -> "min",
+            ScoreMode.None -> "none",
+            ScoreMode.Sum  -> "sum"
+          )
         }
       )
     )

@@ -1,7 +1,7 @@
 ---
 id: elastic_request_search
 title: "Search Request"
-description: "How to search an Elasticsearch index and decode the hits, with sorting, pagination, highlights and aggregations, using the Search request in ZIO Elasticsearch."
+description: "How to search an Elasticsearch index and decode the hits, with sorting, pagination, highlights, suggesters and aggregations, using the Search request in ZIO Elasticsearch."
 ---
 
 The `Search` request allows you to execute a search query (and aggregation) and get back search hits that match the query.
@@ -105,6 +105,14 @@ import zio.elasticsearch.query.sort.Missing.First
 
 val request1WithSort: SearchRequest = search(selectors = IndexName("index"), query = matchAll).sort(sortBy(Document.intField).order(Asc))
 val request2WithSort: SearchAndAggregateRequest = search(selectors = IndexName("index"), query = matchAll, aggregation = maxAggregation(name = "aggregation", field = "intField")).sort(sortBy("intField").missing(First))
+```
+
+If you want to add suggesters (e.g. for spelling corrections or autocomplete), you can use the `suggest` method on both requests, and read their results with `suggestion` or `suggestions` (more about suggesters [here](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_elastic_suggester)):
+```scala
+import zio.elasticsearch.ElasticSuggester.{completionSuggester, termSuggester}
+
+val request1WithSuggesters: SearchRequest = search(selectors = IndexName("index"), query = matchAll).suggest(termSuggester(name = "spelling", field = Document.stringField, text = "quikc"))
+val request2WithSuggesters: SearchAndAggregateRequest = search(selectors = IndexName("index"), query = matchAll, aggregation = maxAggregation(name = "aggregation", field = "intField")).suggest(completionSuggester(name = "autocomplete", field = "stringField.completion", prefix = "qui"))
 ```
 
 If you want to create `Search` request with `IndexPattern`, do the following:

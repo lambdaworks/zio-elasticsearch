@@ -19,9 +19,23 @@ package zio.elasticsearch.query
 sealed trait ScoreMode
 
 object ScoreMode {
-  case object Avg  extends ScoreMode
-  case object Max  extends ScoreMode
-  case object Min  extends ScoreMode
-  case object None extends ScoreMode
-  case object Sum  extends ScoreMode
+  case object Avg extends ScoreMode {
+    override def toString: String = "avg"
+  }
+
+  case object Max extends ScoreMode {
+    override def toString: String = "max"
+  }
+
+  case object Min extends ScoreMode {
+    override def toString: String = "min"
+  }
+
+  case object None extends ScoreMode {
+    override def toString: String = "none"
+  }
+
+  case object Sum extends ScoreMode {
+    override def toString: String = "sum"
+  }
 }

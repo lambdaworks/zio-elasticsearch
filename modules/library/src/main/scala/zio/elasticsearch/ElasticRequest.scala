@@ -29,16 +29,20 @@ import zio.elasticsearch.request.options._
 import zio.elasticsearch.result.{
   AggregateResult,
   DeleteByQueryResult,
+  GetMappingResult,
   GetResult,
+  GetSettingsResult,
   IndexAlias,
   KNNSearchResult,
   MultiGetResult,
   MultiSearchResult,
+  ReindexResult,
   SearchAndAggregateResult,
   SearchResult,
   UpdateByQueryResult
 }
 import zio.elasticsearch.script.Script
+import zio.elasticsearch.suggester.ElasticSuggester
 import zio.json.ast.Json
 import zio.json.ast.Json.{Arr, Obj}
 import zio.schema.Schema
@@ -121,6 +125,19 @@ object ElasticRequest {
    */
   final def bulk(index: IndexName, requests: BulkableRequest[_, _]*): BulkRequest =
     Bulk(requests = Chunk.fromIterable(requests), index = Some(index), refresh = None, routing = None)
+
+  /**
+   * Constructs an instance of [[CloseIndexRequest]] used for closing the specified indices. A closed index blocks read
+   * and write operations, and allows static settings to be updated. Since Elasticsearch 8, closing indices by an index
+   * pattern is rejected unless the cluster setting `action.destructive_requires_name` is set to `false`.
+   *
+   * @param index
+   *   the index, indices or index pattern to close
+   * @return
+   *   an instance of [[CloseIndexRequest]] that represents the close index operation to be performed.
+   */
+  final def closeIndex[I: IndexSelector](index: I): CloseIndexRequest =
+    CloseIndex(selectors = index.toSelector)
 
   /**
    * Constructs an instance of [[CountRequest]] for counting all documents in the specified indices. If an index named
@@ -375,6 +392,28 @@ object ElasticRequest {
     GetById(index = index, id = id, refresh = None, routing = None)
 
   /**
+   * Constructs an instance of [[GetMappingRequest]] used for retrieving the mappings of the specified indices.
+   *
+   * @param index
+   *   the index, indices or index pattern to retrieve the mappings of
+   * @return
+   *   an instance of [[GetMappingRequest]] that represents the get mapping operation to be performed.
+   */
+  final def getMapping[I: IndexSelector](index: I): GetMappingRequest =
+    GetMapping(selectors = index.toSelector)
+
+  /**
+   * Constructs an instance of [[GetSettingsRequest]] used for retrieving the settings of the specified indices.
+   *
+   * @param index
+   *   the index, indices or index pattern to retrieve the settings of
+   * @return
+   *   an instance of [[GetSettingsRequest]] that represents the get settings operation to be performed.
+   */
+  final def getSettings[I: IndexSelector](index: I): GetSettingsRequest =
+    GetSettings(selectors = index.toSelector)
+
+  /**
    * Constructs an instance of [[KNNRequest]] used for performing a k-nearest neighbour (kNN) search. Given a query
    * vector, it finds the k closest vectors and returns those documents as search hits. Requires Elasticsearch 8.4 or
    * newer.
@@ -448,6 +487,32 @@ object ElasticRequest {
     MultiSearch(requests = Chunk.fromIterable(request +: requests), maxConcurrentSearches = None)
 
   /**
+   * Constructs an instance of [[OpenIndexRequest]] used for opening the specified closed indices.
+   *
+   * @param index
+   *   the index, indices or index pattern to open
+   * @return
+   *   an instance of [[OpenIndexRequest]] that represents the open index operation to be performed.
+   */
+  final def openIndex[I: IndexSelector](index: I): OpenIndexRequest =
+    OpenIndex(selectors = index.toSelector)
+
+  /**
+   * Constructs an instance of [[PutMappingRequest]] used for adding properties to the mappings of the specified
+   * indices, or for changing the parameters of existing properties that can be updated. Elasticsearch rejects changes
+   * to the type of an existing property.
+   *
+   * @param index
+   *   the index, indices or index pattern whose mappings are updated
+   * @param mapping
+   *   the mapping to apply, as JSON (e.g. `{"properties":{"name":{"type":"keyword"}}}`)
+   * @return
+   *   an instance of [[PutMappingRequest]] that represents the put mapping operation to be performed.
+   */
+  final def putMapping[I: IndexSelector](index: I, mapping: String): PutMappingRequest =
+    PutMapping(selectors = index.toSelector, body = mapping)
+
+  /**
    * Constructs an instance of [[RefreshRequest]] used for refreshing an index with the specified name.
    *
    * @param selectors
@@ -457,6 +522,36 @@ object ElasticRequest {
    */
   final def refresh[I: IndexSelector](selectors: I): RefreshRequest =
     Refresh(selectors = selectors.toSelector)
+
+  /**
+   * Constructs an instance of [[ReindexRequest]] used for copying documents from the specified source indices to the
+   * destination index. The destination index is not configured from the source indices: create it with the desired
+   * mappings and settings before reindexing, otherwise Elasticsearch creates it with dynamic mappings. If an index
+   * named in a `MultiIndex` does not exist, the request fails with an `index_not_found_exception` and nothing is
+   * copied.
+   *
+   * @param source
+   *   the index, indices or index pattern to copy documents from
+   * @param dest
+   *   the name of the index to copy documents to
+   * @return
+   *   an instance of [[ReindexRequest]] that represents the reindex operation to be performed.
+   */
+  final def reindex[I: IndexSelector](source: I, dest: IndexName): ReindexRequest =
+    Reindex(
+      source = source.toSelector,
+      dest = dest,
+      batchSize = None,
+      conflicts = None,
+      maxDocs = None,
+      opType = None,
+      pipeline = None,
+      query = None,
+      refresh = None,
+      requestsPerSecond = None,
+      script = None,
+      slices = None
+    )
 
   /**
    * Constructs an instance of [[SearchRequest]] using the specified parameters.
@@ -634,6 +729,20 @@ object ElasticRequest {
     )
 
   /**
+   * Constructs an instance of [[UpdateSettingsRequest]] used for updating the settings of the specified indices. Static
+   * settings can only be updated on closed indices.
+   *
+   * @param index
+   *   the index, indices or index pattern whose settings are updated
+   * @param settings
+   *   the settings to apply, as JSON (e.g. `{"index":{"number_of_replicas":2}}`)
+   * @return
+   *   an instance of [[UpdateSettingsRequest]] that represents the update settings operation to be performed.
+   */
+  final def updateSettings[I: IndexSelector](index: I, settings: String): UpdateSettingsRequest =
+    UpdateSettings(selectors = index.toSelector, body = settings)
+
+  /**
    * Constructs an instance of [[CreateOrUpdateRequest]] used for creating or updating the document in the specified
    * index with specified ID.
    *
@@ -756,6 +865,10 @@ object ElasticRequest {
         )
     }.mkString(start = "", sep = "\n", end = "\n")
   }
+
+  sealed trait CloseIndexRequest extends ElasticRequest[Unit, Executable]
+
+  private[elasticsearch] final case class CloseIndex(selectors: String) extends CloseIndexRequest
 
   sealed trait CountRequest extends ElasticRequest[Long, Executable] with HasRouting[CountRequest]
 
@@ -944,6 +1057,14 @@ object ElasticRequest {
   private[elasticsearch] final case class GetAliases(selectors: Option[String], alias: Option[IndexName])
       extends GetAliasesRequest
 
+  sealed trait GetMappingRequest extends ElasticRequest[GetMappingResult, Executable]
+
+  private[elasticsearch] final case class GetMapping(selectors: String) extends GetMappingRequest
+
+  sealed trait GetSettingsRequest extends ElasticRequest[GetSettingsResult, Executable]
+
+  private[elasticsearch] final case class GetSettings(selectors: String) extends GetSettingsRequest
+
   sealed trait GetByIdRequest
       extends ElasticRequest[GetResult, Executable]
       with HasRefresh[GetByIdRequest]
@@ -1093,9 +1214,229 @@ object ElasticRequest {
         .mkString(start = "", sep = "\n", end = "\n")
   }
 
+  sealed trait OpenIndexRequest extends ElasticRequest[Unit, Executable]
+
+  private[elasticsearch] final case class OpenIndex(selectors: String) extends OpenIndexRequest
+
+  sealed trait PutMappingRequest extends ElasticRequest[Unit, Executable]
+
+  private[elasticsearch] final case class PutMapping(selectors: String, body: String) extends PutMappingRequest
+
   sealed trait RefreshRequest extends ElasticRequest[Boolean, Executable]
 
   private[elasticsearch] final case class Refresh(selectors: String) extends RefreshRequest
+
+  sealed trait ReindexRequest extends ElasticRequest[ReindexResult, Executable] with HasRefresh[ReindexRequest] {
+
+    /**
+     * Sets the number of documents the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] reads from the source
+     * indices in each batch (`source.size`). Defaults to 1000 in Elasticsearch.
+     *
+     * @param value
+     *   a positive number of documents read in each batch
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] enriched with the `source.size`
+     *   parameter.
+     */
+    def batchSize(value: Int): ReindexRequest
+
+    /**
+     * Sets the conflict detection mode for the [[zio.elasticsearch.ElasticRequest.ReindexRequest]].
+     *
+     * @param value
+     *   the [[zio.elasticsearch.request.UpdateConflicts]] value to be set, `Proceed` to count version conflicts in the
+     *   result instead of failing the request
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] with the conflict detection mode
+     *   configured.
+     */
+    def conflicts(value: UpdateConflicts): ReindexRequest
+
+    /**
+     * Runs the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] in the background (`wait_for_completion=false`).
+     * Elasticsearch validates the request, starts a task that copies the documents and responds right away with the ID
+     * of that task. Set all other options of the request before calling this method. The progress and the result of the
+     * task are available from the Elasticsearch task management API (`GET _tasks/<taskId>`).
+     *
+     * @return
+     *   an instance of [[zio.elasticsearch.ElasticRequest.ReindexInBackgroundRequest]] that represents the reindex
+     *   operation to be started.
+     */
+    def inBackground: ReindexInBackgroundRequest
+
+    /**
+     * Sets the maximum number of documents the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] copies.
+     *
+     * @param value
+     *   a positive number of documents to copy
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] enriched with the `max_docs` parameter.
+     */
+    def maxDocs(value: Int): ReindexRequest
+
+    /**
+     * Sets the operation used to write documents to the destination index of the
+     * [[zio.elasticsearch.ElasticRequest.ReindexRequest]]. With `Create`, documents that already exist in the
+     * destination index are version conflicts.
+     *
+     * @param value
+     *   the [[zio.elasticsearch.request.OpType]] value to be set
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] enriched with the `dest.op_type`
+     *   parameter.
+     */
+    def opType(value: OpType): ReindexRequest
+
+    /**
+     * Sets the ingest pipeline the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] runs documents through before
+     * writing them to the destination index.
+     *
+     * @param value
+     *   the name of the ingest pipeline
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] enriched with the `dest.pipeline`
+     *   parameter.
+     */
+    def pipeline(value: String): ReindexRequest
+
+    /**
+     * Sets the query that selects the documents the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] copies. If not
+     * provided, all documents are copied.
+     *
+     * @param value
+     *   the [[zio.elasticsearch.ElasticQuery]] object to select documents with
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] enriched with the `source.query`
+     *   parameter.
+     */
+    def query(value: ElasticQuery[_]): ReindexRequest
+
+    /**
+     * Throttles the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] to the given number of documents per second.
+     *
+     * @param value
+     *   a positive number of documents per second, or `-1` to disable throttling
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] enriched with the `requests_per_second`
+     *   parameter.
+     */
+    def requestsPerSecond(value: Double): ReindexRequest
+
+    /**
+     * Sets the script the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] runs on each document before writing it
+     * to the destination index.
+     *
+     * @param value
+     *   the [[zio.elasticsearch.script.Script]] to run on each document
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] enriched with the `script` parameter.
+     */
+    def script(value: Script): ReindexRequest
+
+    /**
+     * Sets the number of slices the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] is divided into, to copy
+     * documents in parallel.
+     *
+     * @param value
+     *   a positive number of slices
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] enriched with the `slices` parameter.
+     */
+    def slices(value: Int): ReindexRequest
+
+    /**
+     * Lets Elasticsearch choose the number of slices the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] is divided
+     * into, usually one slice per shard. Same as setting `slices` to `auto`.
+     *
+     * @return
+     *   an instance of the [[zio.elasticsearch.ElasticRequest.ReindexRequest]] with the `slices` parameter set to
+     *   `auto`.
+     */
+    def slicesAuto: ReindexRequest
+  }
+
+  private[elasticsearch] final case class Reindex(
+    source: String,
+    dest: IndexName,
+    batchSize: Option[Int],
+    conflicts: Option[UpdateConflicts],
+    maxDocs: Option[Int],
+    opType: Option[OpType],
+    pipeline: Option[String],
+    query: Option[ElasticQuery[_]],
+    refresh: Option[Boolean],
+    requestsPerSecond: Option[Double],
+    script: Option[Script],
+    slices: Option[String]
+  ) extends ReindexRequest { self =>
+
+    def batchSize(value: Int): ReindexRequest =
+      self.copy(batchSize = Some(value))
+
+    def conflicts(value: UpdateConflicts): ReindexRequest =
+      self.copy(conflicts = Some(value))
+
+    def inBackground: ReindexInBackgroundRequest =
+      ReindexInBackground(request = self)
+
+    def maxDocs(value: Int): ReindexRequest =
+      self.copy(maxDocs = Some(value))
+
+    def opType(value: OpType): ReindexRequest =
+      self.copy(opType = Some(value))
+
+    def pipeline(value: String): ReindexRequest =
+      self.copy(pipeline = Some(value))
+
+    def query(value: ElasticQuery[_]): ReindexRequest =
+      self.copy(query = Some(value))
+
+    def refresh(value: Boolean): ReindexRequest =
+      self.copy(refresh = Some(value))
+
+    def requestsPerSecond(value: Double): ReindexRequest =
+      self.copy(requestsPerSecond = Some(value))
+
+    def script(value: Script): ReindexRequest =
+      self.copy(script = Some(value))
+
+    def slices(value: Int): ReindexRequest =
+      self.copy(slices = Some(value.toString))
+
+    def slicesAuto: ReindexRequest =
+      self.copy(slices = Some("auto"))
+
+    private[elasticsearch] def toJson: Json =
+      Obj(
+        Chunk(
+          conflicts.map(c => "conflicts" -> c.toString.toJson),
+          maxDocs.map(m => "max_docs" -> m.toJson),
+          Some(
+            "source" -> Obj(
+              Chunk(
+                Some("index" -> source.toJson),
+                query.map(q => "query" -> q.toJson(fieldPath = None)),
+                batchSize.map(s => "size" -> s.toJson)
+              ).flatten
+            )
+          ),
+          Some(
+            "dest" -> Obj(
+              Chunk(
+                Some("index" -> IndexName.unwrap(dest).toJson),
+                opType.map(o => "op_type" -> o.toString.toJson),
+                pipeline.map(p => "pipeline" -> p.toJson)
+              ).flatten
+            )
+          ),
+          script.map(s => "script" -> s.toJson)
+        ).flatten
+      )
+  }
+
+  sealed trait ReindexInBackgroundRequest extends ElasticRequest[TaskId, Executable]
+
+  private[elasticsearch] final case class ReindexInBackground(request: Reindex) extends ReindexInBackgroundRequest
 
   sealed trait SearchRequest
       extends MultiSearchableRequest[SearchResult]
@@ -1106,6 +1447,7 @@ object ElasticRequest {
       with HasSize[SearchRequest]
       with HasSort[SearchRequest]
       with HasSourceFiltering[SearchRequest]
+      with HasSuggesters[SearchRequest]
       with HasVersioning[SearchRequest] {
 
     /**
@@ -1144,6 +1486,7 @@ object ElasticRequest {
       with HasSize[SearchAndAggregateRequest]
       with HasSort[SearchAndAggregateRequest]
       with HasSourceFiltering[SearchAndAggregateRequest]
+      with HasSuggesters[SearchAndAggregateRequest]
       with HasVersioning[SearchAndAggregateRequest]
 
   private[elasticsearch] final case class SearchAndAggregate(aggregation: ElasticAggregation, params: SearchParams)
@@ -1173,6 +1516,7 @@ object ElasticRequest {
     searchAfter: Option[Json] = None,
     seqNoPrimaryTerm: Option[Boolean] = None,
     size: Option[Int] = None,
+    suggesters: Chunk[ElasticSuggester] = Chunk.empty,
     version: Option[Boolean] = None
   ) {
 
@@ -1199,7 +1543,8 @@ object ElasticRequest {
           searchAfter.map(sa => "search_after" -> sa),
           seqNoPrimaryTerm.map(value => "seq_no_primary_term" -> value.toJson),
           version.map(value => "version" -> value.toJson),
-          sourceJson
+          sourceJson,
+          if (suggesters.nonEmpty) Some("suggest" -> Obj(suggesters.map(s => s.name -> s.toJson))) else None
         ).flatten
       )
     }
@@ -1251,6 +1596,13 @@ object ElasticRequest {
 
     final def sort(sort: Sort, sorts: Sort*): R =
       withParams(p => p.copy(sortBy = p.sortBy ++ (sort +: sorts)))
+
+    final def suggest(suggester: ElasticSuggester, suggesters: ElasticSuggester*): R =
+      withParams(p =>
+        p.copy(suggesters = (suggester +: suggesters).foldLeft(p.suggesters) { (added, suggester) =>
+          added.filterNot(_.name == suggester.name) :+ suggester
+        })
+      )
   }
 
   sealed trait UpdateRequest[X <: IsExecutable]
@@ -1357,6 +1709,10 @@ object ElasticRequest {
         scriptJson merge Obj("query" -> q.toJson(fieldPath = None))
       )
   }
+
+  sealed trait UpdateSettingsRequest extends ElasticRequest[Unit, Executable]
+
+  private[elasticsearch] final case class UpdateSettings(selectors: String, body: String) extends UpdateSettingsRequest
 
   private def getMultiSearchHeader(selectors: String, routing: Option[Routing]): Json =
     Obj("index" -> selectors.toJson) merge routing.fold(Obj())(r => Obj("routing" -> Routing.unwrap(r).toJson))

@@ -1,7 +1,8 @@
 package zio.elasticsearch
 
-import zio.elasticsearch.script.{Painless, Script}
+import zio.elasticsearch.script._
 import zio.elasticsearch.utils.RichString
+import zio.json.ast.Json
 import zio.test.Assertion.equalTo
 import zio.test._
 
@@ -120,6 +121,20 @@ object ScriptSpec extends ZIOSpecDefault {
               |""".stripMargin
 
           assert(script.toJson)(equalTo(expected.toJson))
+        },
+        test("lang values") {
+          val langs = List[(ScriptLang, String)](
+            Expression -> "expression",
+            Java       -> "java",
+            Mustache   -> "mustache",
+            Painless   -> "painless"
+          )
+
+          assert(langs.map { case (lang, _) => Script("source").lang(lang).toJson })(
+            equalTo(langs.map { case (_, value) =>
+              Json.Obj("lang" -> Json.Str(value), "source" -> Json.Str("source"))
+            })
+          )
         }
       )
     )
