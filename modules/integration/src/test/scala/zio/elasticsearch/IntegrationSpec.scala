@@ -62,6 +62,12 @@ trait IntegrationSpec extends ZIOSpecDefault {
 
   val updateByQueryIndex: IndexName = IndexName("update-by-query-index")
 
+  val firstReindexSourceIndex: IndexName = IndexName("reindex-source-index-1")
+
+  val secondReindexSourceIndex: IndexName = IndexName("reindex-source-index-2")
+
+  val reindexDestIndex: IndexName = IndexName("reindex-dest-index")
+
   val geoBoundingBoxIndex: IndexName = IndexName("geo-bounding-box-index")
 
   val geoDistanceIndex: IndexName = IndexName("geo-distance-index")
@@ -81,6 +87,8 @@ trait IntegrationSpec extends ZIOSpecDefault {
   val geoShapeSourceIndex: IndexName = IndexName("geo-shape-source-index")
 
   val joinIndex: IndexName = IndexName("join-index")
+
+  val suggesterIndex: IndexName = IndexName("suggester-index")
 
   val prepareElasticsearchIndexForTests: TestAspect[Nothing, Any, Throwable, Any] = beforeAll((for {
     _ <- Elasticsearch.execute(ElasticRequest.createIndex(index))

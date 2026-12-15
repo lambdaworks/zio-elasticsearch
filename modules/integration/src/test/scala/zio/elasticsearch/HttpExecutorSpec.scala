@@ -22,10 +22,12 @@ import zio.elasticsearch.ElasticIntervalRule.intervalMatch
 import zio.elasticsearch.ElasticMapping.{dateProperty, keywordProperty, longProperty, nestedProperty, textProperty}
 import zio.elasticsearch.ElasticQuery.{contains => _, _}
 import zio.elasticsearch.ElasticSort.sortBy
+import zio.elasticsearch.ElasticSuggester.{completionSuggester, phraseSuggester, termSuggester}
 import zio.elasticsearch.aggregation.{
   AggregationOrder,
   CalendarInterval,
   DateHistogramBounds,
+  DateRangeBound,
   FixedInterval,
   GapPolicy,
   HistogramBounds,
@@ -56,16 +58,21 @@ import zio.elasticsearch.query.{
   Distance,
   FunctionScoreBoostMode,
   FunctionScoreFunction,
+  Fuzziness,
   GeoShapeQuery,
   InnerHits,
   MinimumShouldMatch,
   ParentIdQuery
 }
-import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome, IndexSettings}
+import zio.elasticsearch.request.UpdateConflicts.{Abort, Proceed}
+import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome, IndexSettings, OpType}
 import zio.elasticsearch.result.{
   BucketMetricValueAggregationResult,
+  CompletionSuggestOption,
   DateHistogramAggregationBucketResult,
   DateHistogramAggregationResult,
+  DateRangeAggregationBucketResult,
+  DateRangeAggregationResult,
   DecodingException,
   DerivativeAggregationResult,
   ElasticException,
@@ -82,15 +89,19 @@ import zio.elasticsearch.result.{
   MissingAggregationResult,
   MultiGetItem,
   MultiSearchItem,
+  PhraseSuggestOption,
   RangeAggregationBucketResult,
   RangeAggregationResult,
+  ReindexResult,
   SamplerAggregationResult,
   SimpleValueAggregationResult,
   StatsAggregationResult,
   SumAggregationResult,
+  TermSuggestOption,
   TermsAggregationBucketResult,
   TermsAggregationResult,
-  UpdateByQueryResult
+  UpdateByQueryResult,
+  VersionConflictException
 }
 import zio.elasticsearch.script.{Painless, Script}
 import zio.json.ast.Json
@@ -100,7 +111,7 @@ import zio.stream.{Sink, ZSink}
 import zio.test.Assertion._
 import zio.test.TestAspect._
 import zio.test._
-import zio.{Chunk, URIO, ZIO}
+import zio.{Chunk, Schedule, URIO, ZIO, durationInt}
 
 import java.time.{Duration, LocalDate, ZoneOffset}
 import scala.util.Random
@@ -114,6 +125,11 @@ object HttpExecutorSpec extends IntegrationSpec {
   private val deleteSelectorIndices: URIO[Elasticsearch, Unit] =
     Elasticsearch.execute(ElasticRequest.deleteIndex(firstSelectorIndex)).ignore *>
       Elasticsearch.execute(ElasticRequest.deleteIndex(secondSelectorIndex)).ignore
+
+  private val deleteReindexIndices: URIO[Elasticsearch, Unit] =
+    ZIO.foreachDiscard(Chunk(firstReindexSourceIndex, secondReindexSourceIndex, reindexDestIndex))(index =>
+      Elasticsearch.execute(ElasticRequest.deleteIndex(index)).ignore
+    )
 
   def spec: Spec[TestEnvironment, Any] = {
     (suite("Executor")(
@@ -378,6 +394,100 @@ object HttpExecutorSpec extends IntegrationSpec {
                     )
                   )
                 )
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("date range aggregation with max sub aggregation") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
+              for {
+                _ <- indexHistogramDocuments(
+                       firstDocumentId  -> firstDocument,
+                       secondDocumentId -> secondDocument,
+                       thirdDocumentId  -> thirdDocument
+                     )
+                aggregation =
+                  dateRangeAggregation(
+                    name = "aggregation",
+                    field = TestDocument.dateField,
+                    range = DateRangeBound().to(LocalDate.of(2024, 2, 1)),
+                    ranges = DateRangeBound().from(LocalDate.of(2024, 2, 1)).to(LocalDate.of(2025, 1, 1))
+                  ).withSubAgg(maxAggregation("subAggregation", TestDocument.intField))
+                result <- Elasticsearch
+                            .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                            .asDateRangeAggregation("aggregation")
+              } yield assert(result)(
+                isSome(
+                  equalTo(
+                    DateRangeAggregationResult(
+                      buckets = Chunk(
+                        DateRangeAggregationBucketResult(
+                          key = "*-2024-02-01T00:00:00.000Z",
+                          from = None,
+                          fromAsString = None,
+                          to = Some(1706745600000L),
+                          toAsString = Some("2024-02-01T00:00:00.000Z"),
+                          docCount = 2,
+                          subAggregations = Map("subAggregation" -> MaxAggregationResult(value = Some(25.0)))
+                        ),
+                        DateRangeAggregationBucketResult(
+                          key = "2024-02-01T00:00:00.000Z-2025-01-01T00:00:00.000Z",
+                          from = Some(1706745600000L),
+                          fromAsString = Some("2024-02-01T00:00:00.000Z"),
+                          to = Some(1735689600000L),
+                          toAsString = Some("2025-01-01T00:00:00.000Z"),
+                          docCount = 1,
+                          subAggregations = Map("subAggregation" -> MaxAggregationResult(value = Some(40.0)))
+                        )
+                      )
+                    )
+                  )
+                )
+              )
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("date range aggregation with date math, keyed buckets, format and time zone") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
+              for {
+                _ <- indexHistogramDocuments(
+                       firstDocumentId  -> firstDocument,
+                       secondDocumentId -> secondDocument,
+                       thirdDocumentId  -> thirdDocument
+                     )
+                aggregation =
+                  dateRangeAggregation(
+                    name = "aggregation",
+                    field = TestDocument.dateField,
+                    range = DateRangeBound().from("2024-01-15||/M").to("2024-01-15||+1M/M").key("january"),
+                    ranges = DateRangeBound().from("2024-01-15||+1M/M").key("later")
+                  ).format("yyyy-MM-dd")
+                    .timeZone(ZoneOffset.ofHours(1))
+                    .keyed
+                result <- Elasticsearch
+                            .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                            .asDateRangeAggregation("aggregation")
+              } yield assert(
+                result.map(
+                  _.buckets.map(bucket =>
+                    (bucket.key, bucket.from, bucket.fromAsString, bucket.toAsString, bucket.docCount)
+                  )
+                )
+              )(
+                isSome(
+                  hasSameElements(
+                    Chunk(
+                      ("january", Some(1704063600000L), Some("2024-01-01"), Some("2024-02-01"), 2L),
+                      ("later", Some(1706742000000L), Some("2024-02-01"), None, 1L)
+                    )
+                  )
+                )
+              )
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
@@ -3222,6 +3332,23 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
+        test("match phrase slop allows an intervening token") {
+          checkOnce(genDocumentId, genTestDocument) { (id, source) =>
+            val document = source.copy(stringField = "quick brown fox")
+            val query    = matchPhrase(TestDocument.stringField, "quick fox")
+            for {
+              _ <-
+                Elasticsearch.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, id, document).refreshTrue)
+              exact   <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+              relaxed <- Elasticsearch
+                           .execute(ElasticRequest.search(firstSearchIndex, query.slop(1)))
+                           .documentAs[TestDocument]
+            } yield assert(exact)(Assertion.isEmpty) && assert(relaxed)(Assertion.contains(document))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
         test("match phrase prefix query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
@@ -3909,6 +4036,190 @@ object HttpExecutorSpec extends IntegrationSpec {
       ) @@ around(
         Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
         Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+      ) @@ shrinks(0),
+      suite("search with suggesters")(
+        test("term suggester suggests corrections for each misspelled term") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _      <- indexSuggesterDocument(documentId, document)
+              result <-
+                Elasticsearch
+                  .execute(
+                    ElasticRequest
+                      .search(suggesterIndex, matchAll)
+                      .size(0)
+                      .suggest(
+                        termSuggester(name = "spelling", field = TestDocument.stringField, text = "quikc brwn fox")
+                      )
+                  )
+                  .suggestion("spelling")
+            } yield assert(result.map(_.map(entry => entry.text -> entry.options.map(_.text))))(
+              isSome(equalTo(Chunk("quikc" -> Chunk("quick"), "brwn" -> Chunk("brown"), "fox" -> Chunk.empty[String])))
+            ) && assert(result.flatMap(_.headOption).flatMap(_.options.headOption))(
+              isSome(isSubtype[TermSuggestOption](hasField("freq", _.freq, equalTo(1L))))
+            ) && assert(result.map(_.map(entry => (entry.offset, entry.length))))(
+              isSome(equalTo(Chunk((0, 5), (6, 4), (11, 3))))
+            )
+          }
+        },
+        test("phrase suggester suggests a corrected phrase") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _      <- indexSuggesterDocument(documentId, document)
+              result <-
+                Elasticsearch
+                  .execute(
+                    ElasticRequest
+                      .search(suggesterIndex, matchAll)
+                      .size(0)
+                      .suggest(
+                        phraseSuggester(name = "phrase", field = "stringField", text = "quikc brown fox")
+                          .highlight(preTag = "<em>", postTag = "</em>")
+                          .size(1)
+                      )
+                  )
+                  .suggestion("phrase")
+              options = result.toList.flatMap(_.flatMap(_.options))
+            } yield assert(result.map(_.map(_.text)))(isSome(equalTo(Chunk("quikc brown fox")))) &&
+              assert(options.map(_.text))(equalTo(List("quick brown fox"))) &&
+              assert(options.collect { case option: PhraseSuggestOption => option.highlighted })(
+                equalTo(List(Some("<em>quick</em> brown fox")))
+              )
+          }
+        },
+        test("completion suggester suggests completions with their documents") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              indexed <- indexSuggesterDocument(documentId, document)
+              result  <-
+                Elasticsearch.execute(
+                  ElasticRequest
+                    .search(suggesterIndex, matchAll)
+                    .size(0)
+                    .suggest(
+                      completionSuggester(name = "exact", field = "stringField.completion", prefix = "quick b"),
+                      completionSuggester(name = "fuzzy", field = "stringField.completion", prefix = "qiuck")
+                        .fuzziness(Fuzziness.Auto)
+                        .skipDuplicates(true)
+                        .size(5),
+                      completionSuggester(name = "none", field = "stringField.completion", prefix = "slow")
+                    )
+                )
+              exact <- result.suggestion("exact")
+              fuzzy <- result.suggestion("fuzzy")
+              none  <- result.suggestion("none")
+              option = exact.flatMap(_.headOption).flatMap(_.options.headOption)
+            } yield assert(exact.map(_.map(_.text)))(isSome(equalTo(Chunk("quick b")))) &&
+              assert(option.map(_.text))(isSome(equalTo("quick brown fox"))) &&
+              assert(option)(
+                isSome(
+                  isSubtype[CompletionSuggestOption](
+                    hasField[CompletionSuggestOption, (String, DocumentId)](
+                      "doc",
+                      o => (o.index, o.id),
+                      equalTo((IndexName.unwrap(suggesterIndex), documentId))
+                    ) &&
+                      hasField(
+                        "document",
+                        _.documentAs[TestDocument].map(d => withoutVectors(Chunk(d))),
+                        isRight(equalTo(withoutVectors(Chunk(indexed))))
+                      )
+                  )
+                )
+              ) &&
+              assert(fuzzy.map(_.flatMap(_.options.map(_.text))))(isSome(equalTo(Chunk("quick brown fox")))) &&
+              assert(none.map(_.flatMap(_.options)))(isSome(isEmpty))
+          }
+        },
+        test("suggestions are returned by search + aggregate and multi search") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            val suggester = termSuggester(name = "spelling", field = "stringField", text = "quikc")
+            val request   = ElasticRequest.search(suggesterIndex, matchAll).suggest(suggester)
+
+            for {
+              _                  <- indexSuggesterDocument(documentId, document)
+              searchAndAggregate <-
+                Elasticsearch
+                  .execute(request.aggregate(maxAggregation(name = "maxInt", field = TestDocument.intField)))
+                  .suggestions
+              multiSearch         <- Elasticsearch.execute(ElasticRequest.multiSearch(request)).flatMap(_.results)
+              multiSearchSuggests <- ZIO.foreach(multiSearch)(_.suggestions)
+              expected             = Map("spelling" -> Chunk("quick"))
+            } yield assert(searchAndAggregate.map { case (name, entries) =>
+              name -> entries.flatMap(_.options.map(_.text))
+            })(
+              equalTo(expected)
+            ) && assert(multiSearchSuggests.map(_.map { case (name, entries) =>
+              name -> entries.flatMap(_.options.map(_.text))
+            }))(equalTo(Chunk(expected)))
+          }
+        },
+        test("streaming a search ignores its suggesters") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            val request =
+              ElasticRequest
+                .search(suggesterIndex, matchAll)
+                .suggest(termSuggester(name = "spelling", field = "stringField", text = "quikc"))
+
+            for {
+              indexed <- indexSuggesterDocument(documentId, document)
+              scroll  <- Elasticsearch.streamAs[TestDocument](request).runCollect
+              pit     <- Elasticsearch.streamAs[TestDocument](request, StreamConfig.SearchAfter).runCollect
+            } yield assert(withoutVectors(scroll))(equalTo(withoutVectors(Chunk(indexed)))) &&
+              assert(withoutVectors(pit))(equalTo(withoutVectors(Chunk(indexed))))
+          }
+        },
+        test(
+          "fails with an Elasticsearch error when a completion suggester targets a field that is not a completion field"
+        ) {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _      <- indexSuggesterDocument(documentId, document)
+              result <-
+                Elasticsearch
+                  .execute(
+                    ElasticRequest
+                      .search(suggesterIndex, matchAll)
+                      .suggest(completionSuggester(name = "songs", field = TestDocument.stringField, prefix = "qui"))
+                  )
+                  .exit
+            } yield assert(result)(
+              fails(
+                isSubtype[ElasticHttpException](
+                  hasField[ElasticHttpException, Int]("status", _.status, equalTo(400)) &&
+                    hasField[ElasticHttpException, Chunk[Option[String]]](
+                      "rootCause",
+                      _.rootCause.map(_.reason),
+                      Assertion.exists(isSome(containsString("is not a completion suggest field")))
+                    )
+                )
+              )
+            )
+          }
+        }
+      ) @@ around(
+        Elasticsearch.execute(
+          ElasticRequest.createIndex(
+            suggesterIndex,
+            """
+              |{
+              |  "mappings": {
+              |    "properties": {
+              |      "stringField": {
+              |        "type": "text",
+              |        "fields": {
+              |          "completion": {
+              |            "type": "completion"
+              |          }
+              |        }
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+          )
+        ),
+        Elasticsearch.execute(ElasticRequest.deleteIndex(suggesterIndex)).orDie
       ) @@ shrinks(0),
       suite("search with highlights")(
         test("highlight") {
@@ -4893,6 +5204,196 @@ object HttpExecutorSpec extends IntegrationSpec {
         Elasticsearch.execute(ElasticRequest.createIndex(updateByQueryIndex)),
         Elasticsearch.execute(ElasticRequest.deleteIndex(updateByQueryIndex)).orDie
       ),
+      suite("reindexing")(
+        test("reindex all documents") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstId, firstDocument, secondId, secondDocument) =>
+              for {
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .bulk(
+                           ElasticRequest.create[TestDocument](firstReindexSourceIndex, firstId, firstDocument),
+                           ElasticRequest.create[TestDocument](firstReindexSourceIndex, secondId, secondDocument)
+                         )
+                         .refreshTrue
+                     )
+                res <- Elasticsearch.execute(
+                         ElasticRequest.reindex(source = firstReindexSourceIndex, dest = reindexDestIndex).refreshTrue
+                       )
+                doc <-
+                  Elasticsearch.execute(ElasticRequest.getById(reindexDestIndex, firstId)).documentAs[TestDocument]
+                count <- Elasticsearch.execute(ElasticRequest.count(reindexDestIndex))
+              } yield assert(res)(
+                equalTo(
+                  ReindexResult(took = res.took, total = 2, created = 2, updated = 0, deleted = 0, versionConflicts = 0)
+                )
+              ) && assert(doc)(isSome(equalTo(firstDocument))) && assert(count)(equalTo(2L))
+          }
+        },
+        test("reindex documents matching a query with a script") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstId, firstDocument, secondId, secondDocument) =>
+              val matching    = firstDocument.copy(stringField = "reindexed")
+              val notMatching = secondDocument.copy(stringField = "skipped")
+
+              for {
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .bulk(
+                           ElasticRequest.create[TestDocument](firstReindexSourceIndex, firstId, matching),
+                           ElasticRequest.create[TestDocument](firstReindexSourceIndex, secondId, notMatching)
+                         )
+                         .refreshTrue
+                     )
+                res <- Elasticsearch.execute(
+                         ElasticRequest
+                           .reindex(source = firstReindexSourceIndex, dest = reindexDestIndex)
+                           .query(term(field = TestDocument.stringField.keyword, value = "reindexed"))
+                           .script(Script("ctx._source['intField'] = params['value']").params("value" -> 7))
+                           .batchSize(1)
+                           .refreshTrue
+                       )
+                doc <-
+                  Elasticsearch.execute(ElasticRequest.getById(reindexDestIndex, firstId)).documentAs[TestDocument]
+                skipped <- Elasticsearch.execute(ElasticRequest.exists(reindexDestIndex, secondId))
+              } yield assert(res)(
+                equalTo(
+                  ReindexResult(took = res.took, total = 1, created = 1, updated = 0, deleted = 0, versionConflicts = 0)
+                )
+              ) && assert(doc)(isSome(equalTo(matching.copy(intField = 7)))) && assert(skipped)(isFalse)
+          }
+        },
+        test("reindex from multiple indices with slices, throttling and max docs") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstId, firstDocument, secondId, secondDocument) =>
+              for {
+                _ <- Elasticsearch.execute(
+                       ElasticRequest.create[TestDocument](firstReindexSourceIndex, firstId, firstDocument).refreshTrue
+                     )
+                _ <-
+                  Elasticsearch.execute(
+                    ElasticRequest.create[TestDocument](secondReindexSourceIndex, secondId, secondDocument).refreshTrue
+                  )
+                all <- Elasticsearch.execute(
+                         ElasticRequest
+                           .reindex(
+                             source = MultiIndex.names(firstReindexSourceIndex, secondReindexSourceIndex),
+                             dest = reindexDestIndex
+                           )
+                           .slicesAuto
+                           .requestsPerSecond(-1)
+                           .refreshTrue
+                       )
+                limited <- Elasticsearch.execute(
+                             ElasticRequest
+                               .reindex(source = IndexPattern("reindex-source-index-*"), dest = reindexDestIndex)
+                               .maxDocs(1)
+                               .slices(1)
+                               .refreshTrue
+                           )
+                count <- Elasticsearch.execute(ElasticRequest.count(reindexDestIndex))
+              } yield assert(all)(
+                equalTo(
+                  ReindexResult(took = all.took, total = 2, created = 2, updated = 0, deleted = 0, versionConflicts = 0)
+                )
+              ) && assert(limited)(
+                equalTo(
+                  ReindexResult(
+                    took = limited.took,
+                    total = 1,
+                    created = 0,
+                    updated = 1,
+                    deleted = 0,
+                    versionConflicts = 0
+                  )
+                )
+              ) && assert(count)(equalTo(2L))
+          }
+        },
+        test("reindex with op type create and version conflicts") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstId, firstDocument, secondId, secondDocument) =>
+              for {
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .bulk(
+                           ElasticRequest.create[TestDocument](firstReindexSourceIndex, firstId, firstDocument),
+                           ElasticRequest.create[TestDocument](firstReindexSourceIndex, secondId, secondDocument)
+                         )
+                         .refreshTrue
+                     )
+                _ <- Elasticsearch.execute(
+                       ElasticRequest.create[TestDocument](reindexDestIndex, firstId, firstDocument).refreshTrue
+                     )
+                aborted <- Elasticsearch
+                             .execute(
+                               ElasticRequest
+                                 .reindex(source = firstReindexSourceIndex, dest = reindexDestIndex)
+                                 .opType(OpType.Create)
+                                 .conflicts(Abort)
+                                 .batchSize(1)
+                                 .refreshTrue
+                             )
+                             .exit
+                _         <- Elasticsearch.execute(ElasticRequest.deleteById(reindexDestIndex, secondId).refreshTrue)
+                proceeded <- Elasticsearch.execute(
+                               ElasticRequest
+                                 .reindex(source = firstReindexSourceIndex, dest = reindexDestIndex)
+                                 .opType(OpType.Create)
+                                 .conflicts(Proceed)
+                                 .refreshTrue
+                             )
+              } yield assert(aborted)(fails(isSubtype[VersionConflictException](anything))) &&
+                assert(proceeded)(
+                  equalTo(
+                    ReindexResult(
+                      took = proceeded.took,
+                      total = 2,
+                      created = 1,
+                      updated = 0,
+                      deleted = 0,
+                      versionConflicts = 1
+                    )
+                  )
+                )
+          }
+        },
+        test("reindex in background") {
+          checkOnce(genDocumentId, genTestDocument) { (id, document) =>
+            for {
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.create[TestDocument](firstReindexSourceIndex, id, document).refreshTrue
+                   )
+              taskId <- Elasticsearch.execute(
+                          ElasticRequest.reindex(source = firstReindexSourceIndex, dest = reindexDestIndex).inBackground
+                        )
+              copied <- Elasticsearch
+                          .execute(ElasticRequest.exists(reindexDestIndex, id))
+                          .repeat(
+                            Schedule.recurUntil[Boolean](copied => copied) <*
+                              (Schedule.recurs(50) && Schedule.spaced(100.millis))
+                          )
+            } yield assert(TaskId.unwrap(taskId))(matchesRegex(".+:[0-9]+")) && assert(copied)(isTrue)
+          }
+        } @@ withLiveClock,
+        test("fail to reindex from a missing index") {
+          assertZIO(
+            Elasticsearch
+              .execute(ElasticRequest.reindex(source = IndexName("reindex-source-missing"), dest = reindexDestIndex))
+              .exit
+          )(
+            fails(
+              isSubtype[ElasticHttpException](hasField("type", _.`type`, isSome(equalTo("index_not_found_exception"))))
+            )
+          )
+        }
+      ) @@ around(
+        deleteReindexIndices *>
+          Elasticsearch.execute(ElasticRequest.createIndex(firstReindexSourceIndex)) *>
+          Elasticsearch.execute(ElasticRequest.createIndex(secondReindexSourceIndex)) *>
+          Elasticsearch.execute(ElasticRequest.createIndex(reindexDestIndex)),
+        deleteReindexIndices
+      ) @@ sequential @@ shrinks(0),
       suite("geo-bounding-box")(
         test("geo-bounding-box query") {
           checkOnce(genTestDocument) { document =>
@@ -5364,6 +5865,22 @@ object HttpExecutorSpec extends IntegrationSpec {
     )).provideSomeShared[Annotations](
       elasticsearchLayer
     )
+  }
+
+  /**
+   * Replaces every document of the suggester index with the given document, with the string field set to
+   * `quick brown fox`, and returns the indexed document.
+   */
+  private def indexSuggesterDocument(
+    documentId: DocumentId,
+    document: TestDocument
+  ): ZIO[Elasticsearch, Throwable, TestDocument] = {
+    val indexed = document.copy(stringField = "quick brown fox")
+
+    for {
+      _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(suggesterIndex, matchAll).refreshTrue)
+      _ <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](suggesterIndex, documentId, indexed).refreshTrue)
+    } yield indexed
   }
 
   /**

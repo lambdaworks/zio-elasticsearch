@@ -684,6 +684,55 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
     response = ResponseStub.exact("OK")
   )
 
+  private val reindexRequestStub: StubMapping = StubMapping(
+    request = r =>
+      r.method == Method.POST && r.uri.toString == s"$url/_reindex?refresh=true&requests_per_second=500.0&slices=auto",
+    response = ResponseStub.adjust(
+      """
+        |{
+        |  "took" : 1,
+        |  "timed_out" : false,
+        |  "total" : 3000000000,
+        |  "created" : 1500000000,
+        |  "updated" : 1000000000,
+        |  "deleted" : 0,
+        |  "batches" : 1,
+        |  "version_conflicts" : 500000000,
+        |  "noops" : 0,
+        |  "failures" : []
+        |}
+        |""".stripMargin
+    )
+  )
+
+  private val reindexInBackgroundRequestStub: StubMapping = StubMapping(
+    request = r => r.method == Method.POST && r.uri.toString == s"$url/_reindex?wait_for_completion=false",
+    response = ResponseStub.adjust("""{"task":"oTUltX4IQMOUUVeiohTt8A:12345"}""")
+  )
+
+  private val reindexVersionConflictRequestStub: StubMapping = StubMapping(
+    request = r =>
+      r.method == Method.POST && r.uri.toString == s"$url/_reindex" && (r.body match {
+        case StringBody(body, _, _) => body.contains("\"op_type\":\"create\"")
+        case _                      => false
+      }),
+    response = ResponseStub.adjust(
+      """
+        |{
+        |  "took" : 1,
+        |  "timed_out" : false,
+        |  "total" : 10,
+        |  "created" : 7,
+        |  "updated" : 0,
+        |  "deleted" : 0,
+        |  "version_conflicts" : 3,
+        |  "failures" : []
+        |}
+        |""".stripMargin,
+      StatusCode.Conflict
+    )
+  )
+
   private val searchRequestStub: StubMapping = StubMapping(
     request = r => r.method == Method.POST && r.uri.toString == s"$url/repositories/_search",
     response = ResponseStub.adjust(
@@ -735,6 +784,46 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
         |            -20
         |          ]
         |        }
+        |      }
+        |    ]
+        |  }
+        |}""".stripMargin
+    )
+  )
+
+  private val searchWithSuggestersRequestStub: StubMapping = StubMapping(
+    request = r => r.method == Method.POST && r.uri.toString == s"$url/suggestions/_search?typed_keys=true",
+    response = ResponseStub.adjust(
+      """
+        |{
+        |  "took": 2,
+        |  "timed_out": false,
+        |  "_shards": {
+        |    "total": 1,
+        |    "successful": 1,
+        |    "failed": 0
+        |  },
+        |  "hits": {
+        |    "total": {
+        |      "value": 0,
+        |      "relation": "eq"
+        |    },
+        |    "max_score": null,
+        |    "hits": []
+        |  },
+        |  "suggest": {
+        |    "term#spelling": [
+        |      {
+        |        "text": "tset",
+        |        "offset": 0,
+        |        "length": 4,
+        |        "options": [
+        |          {
+        |            "text": "test",
+        |            "score": 0.75,
+        |            "freq": 3
+        |          }
+        |        ]
         |      }
         |    ]
         |  }
@@ -902,8 +991,12 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
     openIndexRequestStub,
     putMappingRequestStub,
     refreshRequestStub,
+    reindexRequestStub,
+    reindexInBackgroundRequestStub,
+    reindexVersionConflictRequestStub,
     searchRequestStub,
     searchWithAggregationRequestStub,
+    searchWithSuggestersRequestStub,
     updateRequestStub,
     updateByQueryRequestStub,
     updateByQueryLargeCountsRequestStub,

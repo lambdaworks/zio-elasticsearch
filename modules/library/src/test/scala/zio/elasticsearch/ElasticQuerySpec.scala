@@ -4586,6 +4586,15 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryRawTs.toJson(fieldPath = None))(equalTo(expectedRaw.toJson)) &&
           assert(querySimpleTsWithBoost.toJson(fieldPath = None))(equalTo(expectedSimpleTsWithBoost.toJson))
         },
+        test("matchPhrase slop works alone and with boost") {
+          val simple         = matchPhrase("message", "quick fox").slop(0)
+          val typed          = matchPhrase(TestDocument.stringField, "quick fox").boost(2.0).slop(1)
+          val expectedSimple = """{"match_phrase":{"message":{"query":"quick fox","slop":0}}}"""
+          val expectedTyped  = """{"match_phrase":{"stringField":{"query":"quick fox","boost":2.0,"slop":1}}}"""
+
+          assert(simple.toJson(None))(equalTo(expectedSimple.toJson)) &&
+          assert(typed.toJson(None))(equalTo(expectedTyped.toJson))
+        },
         test("matchPhrasePrefix") {
           val query   = matchPhrasePrefix("stringField", "test")
           val queryTs = matchPhrasePrefix(TestDocument.stringField, "test")
