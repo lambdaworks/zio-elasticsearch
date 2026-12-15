@@ -566,17 +566,20 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     r: Search,
     config: StreamConfig,
     slice: Option[Slice]
-  ): Task[(Chunk[Item], Option[String])] =
+  ): Task[(Chunk[Item], Option[String])] = {
+    val defaultSortJson = if (r.params.sortBy.isEmpty) Obj("sort" -> Arr(Doc.toJson)) else Obj()
+
     send(
       jsonRequest(
         post(searchUri(r.selectors), (Scroll -> Some(config.keepAlive)) +: searchParams(r.params): _*),
-        streamRequestBody(r, config, slice) merge (if (r.params.sortBy.isEmpty) Obj("sort" -> Arr(Doc.toJson)) else Obj())
+        streamRequestBody(r, config, slice) merge defaultSortJson
       )
     ) { case (HttpOk, body) =>
       decode[SearchWithAggregationsResponse](body)
         .flatMap(response => itemsWithInnerHits(response).map((_, response.scrollId)))
         .tapError(_ => ZIO.foreachDiscard(scrollIdOf(body))(executeClearScroll))
     }
+  }
 
   private def executeUpdate(r: Update[Executable]): Task[UpdateOutcome] =
     send(
@@ -887,7 +890,9 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       case None      => Chunk.single(None)
     }
 
-  private def mergeSlices(slices: Chunk[Option[Slice]])(f: Option[Slice] => Stream[Throwable, Item]) =
+  private def mergeSlices(slices: Chunk[Option[Slice]])(
+    f: Option[Slice] => Stream[Throwable, Item]
+  ): Stream[Throwable, Item] =
     if (slices.size == 1) f(slices.head) else ZStream.mergeAll(slices.size)(slices.map(f): _*)
 
   private def streamWithScroll(r: Search, config: StreamConfig): Stream[Throwable, Item] =
@@ -943,15 +948,13 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     slice: Option[Slice]
   ): Stream[Throwable, Item] =
     ZStream.paginateChunkZIO(r.params.searchAfter) { searchAfter =>
-      pitIdRef.get
-        .flatMap(pitId =>
+      for {
+        pitId <- pitIdRef.get
+        page  <-
           executeSearchAfterRequest(r = r, pitId = pitId, config = config, searchAfter = searchAfter, slice = slice)
-        )
-        .flatMap { page =>
-          pitIdRef
-            .set(page.pitId)
-            .as((page.items, if (page.items.isEmpty) None else page.searchAfter.map(Some(_))))
-        }
+        // A response that echoes the request ID must not overwrite an ID received from another slice.
+        _ <- pitIdRef.set(page.pitId).when(page.pitId != pitId)
+      } yield (page.items, if (page.items.isEmpty) None else page.searchAfter.map(Some(_)))
     }
 
   private def suggestions(
