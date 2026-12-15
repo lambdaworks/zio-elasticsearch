@@ -2457,7 +2457,32 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
             )
           )
-        } @@ requiresElasticsearch(major = 8, minor = 14)
+        } @@ requiresElasticsearch(major = 8, minor = 14),
+        test("fail to update aliases without applying any action when an alias that must exist is missing") {
+          for {
+            result <-
+              Elasticsearch
+                .execute(
+                  ElasticRequest.updateAliases(
+                    AliasAction.add(index = firstAliasIndex, alias = testAlias),
+                    AliasAction.remove(index = secondAliasIndex, alias = IndexName("missing-alias")).mustExist(true)
+                  )
+                )
+                .exit
+            added <- Elasticsearch.execute(ElasticRequest.aliasExists(testAlias))
+          } yield assert(result)(
+            fails(
+              isSubtype[ElasticHttpException](
+                hasField[ElasticHttpException, Int]("status", _.status, equalTo(404)) &&
+                  hasField[ElasticHttpException, Option[String]](
+                    "type",
+                    _.`type`,
+                    isSome(equalTo("aliases_not_found_exception"))
+                  )
+              )
+            )
+          ) && assert(added)(isFalse)
+        }
       ) @@ around(
         deleteAliasIndices *>
           Elasticsearch.execute(ElasticRequest.createIndex(firstAliasIndex)) *>

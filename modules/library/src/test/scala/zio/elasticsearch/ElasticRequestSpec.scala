@@ -1279,6 +1279,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
               AliasAction.add(index = Index, alias = AliasName),
               AliasAction.add(index = Index2, alias = AliasName).filter(Query).routing(RoutingValue).isWriteIndex(true),
               AliasAction.remove(index = Indices, alias = AliasName),
+              AliasAction.remove(index = Index, alias = AliasName).mustExist(true),
               AliasAction.removeIndex(IndexPattern("old-*"))
             )
 
@@ -1300,7 +1301,8 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                     isWriteIndex = Some(true),
                     routing = Some(RoutingValue)
                   ),
-                  AliasAction.Remove(selectors = "index,index2", alias = AliasName),
+                  AliasAction.Remove(selectors = "index,index2", alias = AliasName, mustExist = None),
+                  AliasAction.Remove(selectors = "index", alias = AliasName, mustExist = Some(true)),
                   AliasAction.RemoveIndex(selectors = "old-*")
                 )
               )
@@ -2455,6 +2457,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
               AliasAction.add(index = Index, alias = AliasName).filter(Query).routing(RoutingValue).isWriteIndex(true),
               AliasAction.add(index = Indices, alias = AliasName),
               AliasAction.remove(index = IndexPattern("index*"), alias = AliasName),
+              AliasAction.remove(index = Index, alias = AliasName).mustExist(true),
               AliasAction.removeIndex(Index2)
             ) match {
               case r: UpdateAliases => r.toJson
@@ -2489,6 +2492,13 @@ object ElasticRequestSpec extends ZIOSpecDefault {
               |      "remove": {
               |        "index": "index*",
               |        "alias": "alias"
+              |      }
+              |    },
+              |    {
+              |      "remove": {
+              |        "index": "index",
+              |        "alias": "alias",
+              |        "must_exist": true
               |      }
               |    },
               |    {

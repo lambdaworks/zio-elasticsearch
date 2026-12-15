@@ -27,7 +27,8 @@ import zio.json.ast.Json.{Arr, Obj}
 
 /**
  * An action of the [[zio.elasticsearch.ElasticRequest.UpdateAliasesRequest]]. The actions of one request are applied
- * atomically, except that Elasticsearch 8.14 and later still apply the other actions if one of them fails.
+ * atomically, except that Elasticsearch 8.14 and later still apply the other actions if one of them fails. A `remove`
+ * action with [[RemoveAliasAction.mustExist]] set to `true` fails the whole request if its alias does not exist.
  */
 sealed trait AliasAction {
   private[elasticsearch] def toJson: Json
@@ -57,6 +58,21 @@ sealed trait AddAliasAction extends AliasAction with HasRouting[AddAliasAction] 
   def isWriteIndex(value: Boolean): AddAliasAction
 }
 
+sealed trait RemoveAliasAction extends AliasAction {
+
+  /**
+   * Sets whether the alias must exist. If `true` and the alias does not exist, the whole request fails with an
+   * `aliases_not_found_exception` and none of its actions are applied, which makes swapping an alias from one index to
+   * another atomic. Otherwise, Elasticsearch 8.14 and later fail only this action and still apply the others.
+   *
+   * @param value
+   *   `true` if the alias must exist, `false` otherwise
+   * @return
+   *   an instance of the [[RemoveAliasAction]] enriched with the `must_exist` parameter.
+   */
+  def mustExist(value: Boolean): RemoveAliasAction
+}
+
 object AliasAction {
 
   /**
@@ -74,18 +90,19 @@ object AliasAction {
     Add(selectors = index.toSelector, alias = alias, filter = None, isWriteIndex = None, routing = None)
 
   /**
-   * Constructs an [[AliasAction]] that removes an alias from the specified indices. The request fails with an
-   * `aliases_not_found_exception` if the alias does not exist.
+   * Constructs a [[RemoveAliasAction]] that removes an alias from the specified indices. The request fails with an
+   * `aliases_not_found_exception` if the alias does not exist; use [[RemoveAliasAction.mustExist]] to make sure that
+   * none of the other actions of the request are applied in that case.
    *
    * @param index
    *   the index, indices or index pattern to remove the alias from
    * @param alias
    *   the name of the alias to remove
    * @return
-   *   an instance of [[AliasAction]] that represents the `remove` action.
+   *   an instance of [[RemoveAliasAction]] that represents the `remove` action.
    */
-  final def remove[I: IndexSelector](index: I, alias: IndexName): AliasAction =
-    Remove(selectors = index.toSelector, alias = alias)
+  final def remove[I: IndexSelector](index: I, alias: IndexName): RemoveAliasAction =
+    Remove(selectors = index.toSelector, alias = alias, mustExist = None)
 
   /**
    * Constructs an [[AliasAction]] that deletes the specified indices. Combined with an `add` action, it swaps an index
@@ -130,9 +147,22 @@ object AliasAction {
       )
   }
 
-  private[elasticsearch] final case class Remove(selectors: String, alias: IndexName) extends AliasAction {
+  private[elasticsearch] final case class Remove(selectors: String, alias: IndexName, mustExist: Option[Boolean])
+      extends RemoveAliasAction { self =>
+
+    def mustExist(value: Boolean): RemoveAliasAction =
+      self.copy(mustExist = Some(value))
+
     private[elasticsearch] def toJson: Json =
-      Obj("remove" -> Obj(indicesField(selectors), "alias" -> IndexName.unwrap(alias).toJson))
+      Obj(
+        "remove" -> Obj(
+          Chunk(
+            Some(indicesField(selectors)),
+            Some("alias" -> IndexName.unwrap(alias).toJson),
+            mustExist.map(value => "must_exist" -> value.toJson)
+          ).flatten
+        )
+      )
   }
 
   private[elasticsearch] final case class RemoveIndex(selectors: String) extends AliasAction {

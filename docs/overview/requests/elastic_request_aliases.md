@@ -64,6 +64,15 @@ val swapRequest: UpdateAliasesRequest =
 
 If an action fails, for example because an index or an alias to remove does not exist, the request fails with an `ElasticHttpException` describing the error of the first failed action, with the whole response in its `body`. The actions of a request are applied atomically, with two exceptions: Elasticsearch 8.14 and later still apply the other actions of a request with several actions, and older versions ignore the removal of a missing alias if another action of the request succeeds.
 
+If you want the request to fail without applying any of its actions when an alias to remove does not exist, for example to swap an alias from one index to another atomically, you can use the `mustExist` method:
+```scala
+val atomicSwapRequest: UpdateAliasesRequest =
+  updateAliases(
+    AliasAction.add(index = IndexName("logs-2"), alias = IndexName("logs")),
+    AliasAction.remove(index = IndexName("logs-1"), alias = IndexName("logs")).mustExist(true)
+  )
+```
+
 ## Get aliases
 
 The `GetAliases` request retrieves aliases together with their options, as a `Chunk` of `IndexAlias` ordered by index name and alias name:

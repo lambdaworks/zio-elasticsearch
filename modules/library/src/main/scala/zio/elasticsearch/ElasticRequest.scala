@@ -644,7 +644,8 @@ object ElasticRequest {
    * the request fails with an [[zio.elasticsearch.result.ElasticHttpException]] describing the error of the first
    * failed action, and the whole response is available in its `body`. Note that Elasticsearch 8.14 and later still
    * apply the other actions of a request with several actions, and that older versions ignore the removal of a missing
-   * alias if another action of the request succeeds.
+   * alias if another action of the request succeeds. To swap an alias atomically, set
+   * [[zio.elasticsearch.request.RemoveAliasAction.mustExist]] to `true` on its `remove` action.
    *
    * @param action
    *   the first [[zio.elasticsearch.request.AliasAction]] to perform
