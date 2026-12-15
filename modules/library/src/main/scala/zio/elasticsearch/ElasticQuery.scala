@@ -100,6 +100,7 @@ object ElasticQuery {
       boost = None,
       minimumShouldMatch = None,
       operator = None,
+      queryName = None,
       zeroTermsQuery = None
     )
 
@@ -126,6 +127,7 @@ object ElasticQuery {
       boost = None,
       minimumShouldMatch = None,
       operator = None,
+      queryName = None,
       zeroTermsQuery = None
     )
 

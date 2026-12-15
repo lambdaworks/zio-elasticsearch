@@ -428,6 +428,7 @@ object ElasticQuerySpec extends ZIOSpecDefault {
             .zeroTermsQuery(ZeroTermsQuery.All)
             .autoGenerateSynonymsPhraseQuery(false)
             .boost(2.2)
+            .name("combined")
 
           assert(query)(
             equalTo(
@@ -438,6 +439,7 @@ object ElasticQuerySpec extends ZIOSpecDefault {
                 boost = None,
                 minimumShouldMatch = None,
                 operator = None,
+                queryName = None,
                 zeroTermsQuery = None
               )
             )
@@ -451,6 +453,7 @@ object ElasticQuerySpec extends ZIOSpecDefault {
                 boost = None,
                 minimumShouldMatch = None,
                 operator = None,
+                queryName = None,
                 zeroTermsQuery = None
               )
             )
@@ -464,6 +467,7 @@ object ElasticQuerySpec extends ZIOSpecDefault {
                 boost = Some(2.2),
                 minimumShouldMatch = Some(MinimumShouldMatch.Count(2)),
                 operator = Some(Operator.And),
+                queryName = Some("combined"),
                 zeroTermsQuery = Some(ZeroTermsQuery.All)
               )
             )
@@ -3259,6 +3263,7 @@ object ElasticQuerySpec extends ZIOSpecDefault {
             .zeroTermsQuery(ZeroTermsQuery.All)
             .autoGenerateSynonymsPhraseQuery(false)
             .boost(2.2)
+            .name("combined")
           val queryInNested =
             nested(TestDocument.subDocumentList, combinedFields("this is a test", TestSubDocument.stringField))
 
@@ -3305,7 +3310,8 @@ object ElasticQuerySpec extends ZIOSpecDefault {
               |    "minimum_should_match": 2,
               |    "zero_terms_query": "all",
               |    "auto_generate_synonyms_phrase_query": false,
-              |    "boost": 2.2
+              |    "boost": 2.2,
+              |    "_name": "combined"
               |  }
               |}
               |""".stripMargin

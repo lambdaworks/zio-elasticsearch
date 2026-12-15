@@ -203,7 +203,8 @@ private[elasticsearch] final case class Boosting[S](
 sealed trait CombinedFieldsQuery[S]
     extends ElasticQuery[S]
     with HasBoost[CombinedFieldsQuery[S]]
-    with HasMinimumShouldMatch[CombinedFieldsQuery[S]] {
+    with HasMinimumShouldMatch[CombinedFieldsQuery[S]]
+    with HasQueryName[CombinedFieldsQuery[S]] {
 
   /**
    * Sets the `auto_generate_synonyms_phrase_query` parameter for the [[zio.elasticsearch.query.CombinedFieldsQuery]].
@@ -248,6 +249,7 @@ private[elasticsearch] final case class CombinedFields[S](
   boost: Option[Double],
   minimumShouldMatch: Option[MinimumShouldMatch],
   operator: Option[Operator],
+  queryName: Option[String],
   zeroTermsQuery: Option[ZeroTermsQuery]
 ) extends CombinedFieldsQuery[S] { self =>
 
@@ -259,6 +261,9 @@ private[elasticsearch] final case class CombinedFields[S](
 
   def minimumShouldMatch(value: MinimumShouldMatch): CombinedFieldsQuery[S] =
     self.copy(minimumShouldMatch = Some(value))
+
+  def name(value: String): CombinedFieldsQuery[S] =
+    self.copy(queryName = Some(value))
 
   def operator(value: Operator): CombinedFieldsQuery[S] =
     self.copy(operator = Some(value))
@@ -276,7 +281,8 @@ private[elasticsearch] final case class CombinedFields[S](
           minimumShouldMatch.map("minimum_should_match" -> _.toJson),
           zeroTermsQuery.map("zero_terms_query" -> _.toString.toJson),
           autoGenerateSynonymsPhraseQuery.map("auto_generate_synonyms_phrase_query" -> _.toJson),
-          boost.map("boost" -> _.toJson)
+          boost.map("boost" -> _.toJson),
+          queryName.map("_name" -> _.toJson)
         ).flatten
       )
     )

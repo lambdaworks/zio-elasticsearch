@@ -58,6 +58,8 @@ If you want to change the `boost`, you can use the `boost` method:
 val queryWithBoost: CombinedFieldsQuery[Document] = combinedFields(value = "database systems", field = Document.title, fields = Document.body).boost(2.2)
 ```
 
+Use `name` to identify the query in Elasticsearch’s `matched_queries` response.
+
 When a `CombinedFields` query is used inside a [`Nested`](https://lambdaworks.github.io/zio-elasticsearch/overview/queries/elastic_query_nested) query, the nested path is prepended to every field:
 ```scala
 val query: NestedQuery[Document] =
