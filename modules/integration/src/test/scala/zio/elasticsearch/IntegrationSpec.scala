@@ -78,6 +78,8 @@ trait IntegrationSpec extends ZIOSpecDefault {
 
   val joinIndex: IndexName = IndexName("join-index")
 
+  val suggesterIndex: IndexName = IndexName("suggester-index")
+
   val prepareElasticsearchIndexForTests: TestAspect[Nothing, Any, Throwable, Any] = beforeAll((for {
     _ <- Elasticsearch.execute(ElasticRequest.createIndex(index))
     _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(index, matchAll).refreshTrue)

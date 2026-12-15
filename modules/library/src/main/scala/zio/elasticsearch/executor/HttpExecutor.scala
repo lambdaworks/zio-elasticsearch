@@ -380,12 +380,23 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       .catchAllCause(cause => ZIO.logWarningCause(failureMessage, cause))
 
   private def executeSearch(r: Search): Task[SearchResult] =
-    send(jsonRequest(post(searchUri(r.selectors), RoutingParam -> r.routing), r.toJson)) { case (HttpOk, body) =>
+    send(
+      jsonRequest(
+        post(
+          searchUri(r.selectors),
+          RoutingParam   -> r.routing,
+          TypedKeysParam -> (if (r.params.suggesters.isEmpty) None else Some(true))
+        ),
+        r.toJson
+      )
+    ) { case (HttpOk, body) =>
       for {
-        response  <- decode[SearchWithAggregationsResponse](body)
-        innerHits <- innerHits(response)
+        response    <- decode[SearchWithAggregationsResponse](body)
+        innerHits   <- innerHits(response)
+        suggestions <- suggestions(response)
       } yield new SearchResult(
         itemsFromHitsWithInnerHits(response.hits.hits, innerHits),
+        suggestions,
         response
       )
     }
@@ -438,10 +449,16 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     send(jsonRequest(post(searchUri(r.selectors), RoutingParam -> r.routing, TypedKeysParam -> Some(true)), r.toJson)) {
       case (HttpOk, body) =>
         for {
-          response  <- decode[SearchWithAggregationsResponse](body)
-          aggs      <- aggregations(response)
-          innerHits <- innerHits(response)
-        } yield new SearchAndAggregateResult(itemsFromHitsWithInnerHits(response.hits.hits, innerHits), aggs, response)
+          response    <- decode[SearchWithAggregationsResponse](body)
+          aggs        <- aggregations(response)
+          innerHits   <- innerHits(response)
+          suggestions <- suggestions(response)
+        } yield new SearchAndAggregateResult(
+          itemsFromHitsWithInnerHits(response.hits.hits, innerHits),
+          aggs,
+          suggestions,
+          response
+        )
     }
 
   private def executeSearchWithScroll(r: Search, config: StreamConfig): Task[(Chunk[Item], Option[String])] =
@@ -529,14 +546,16 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         json.as[MultiSearchResponseError].map(r => MultiSearchItem.Failed(status = r.status, error = r.error.toError))
       case Left(_) =>
         for {
-          response  <- json.as[SearchWithAggregationsResponse]
-          innerHits <- response.innerHitsResults
-          aggs      <- response.aggs
+          response    <- json.as[SearchWithAggregationsResponse]
+          innerHits   <- response.innerHitsResults
+          aggs        <- response.aggs
+          suggestions <- response.suggestions
         } yield MultiSearchItem.Succeeded(
           status = status,
           result = new SearchAndAggregateResult(
             itemsFromHitsWithInnerHits(response.hits.hits, innerHits),
             aggs,
+            suggestions,
             response
           )
         )
@@ -643,8 +662,11 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     } yield resp
   }
 
+  /**
+   * The body of the requests of a stream. Suggesters are left out, since a stream produces only the found documents.
+   */
   private def streamRequestBody(r: Search, config: StreamConfig): Json =
-    r.params.copy(from = None, searchAfter = None, size = config.pageSize).toJson
+    r.params.copy(from = None, searchAfter = None, size = config.pageSize, suggesters = Chunk.empty).toJson
 
   private def streamWithScroll(r: Search, config: StreamConfig): Stream[Throwable, Item] =
     ZStream
@@ -696,6 +718,11 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
           }
         }
     }
+
+  private def suggestions(
+    response: SearchWithAggregationsResponse
+  ): IO[DecodingException, Map[String, Chunk[Suggestion]]] =
+    ZIO.fromEither(response.suggestions).mapError(error => DecodingException(s"Could not parse suggestions: $error"))
 
   /**
    * Fails with [[zio.elasticsearch.result.VersionConflictException]] built from the body of a `409 Conflict` response,

@@ -650,6 +650,46 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
     )
   )
 
+  private val searchWithSuggestersRequestStub: StubMapping = StubMapping(
+    request = r => r.method == Method.POST && r.uri.toString == s"$url/suggestions/_search?typed_keys=true",
+    response = ResponseStub.adjust(
+      """
+        |{
+        |  "took": 2,
+        |  "timed_out": false,
+        |  "_shards": {
+        |    "total": 1,
+        |    "successful": 1,
+        |    "failed": 0
+        |  },
+        |  "hits": {
+        |    "total": {
+        |      "value": 0,
+        |      "relation": "eq"
+        |    },
+        |    "max_score": null,
+        |    "hits": []
+        |  },
+        |  "suggest": {
+        |    "term#spelling": [
+        |      {
+        |        "text": "tset",
+        |        "offset": 0,
+        |        "length": 4,
+        |        "options": [
+        |          {
+        |            "text": "test",
+        |            "score": 0.75,
+        |            "freq": 3
+        |          }
+        |        ]
+        |      }
+        |    ]
+        |  }
+        |}""".stripMargin
+    )
+  )
+
   private val searchWithAggregationRequestStub: StubMapping = StubMapping(
     request = r =>
       r.method == Method.POST && Set(
@@ -804,6 +844,7 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
     refreshRequestStub,
     searchRequestStub,
     searchWithAggregationRequestStub,
+    searchWithSuggestersRequestStub,
     updateRequestStub,
     updateByQueryRequestStub,
     updateByQueryLargeCountsRequestStub,

@@ -64,6 +64,34 @@ package object elasticsearch extends IndexNameNewtype with IndexPatternNewtype w
       zio.flatMap(_.aggregations)
   }
 
+  final implicit class ZIOSuggestionsOps[R](zio: RIO[R, ResultWithSuggestions]) {
+
+    /**
+     * Executes the [[zio.elasticsearch.ElasticRequest.SearchRequest]] or the
+     * [[zio.elasticsearch.ElasticRequest.SearchAndAggregateRequest]] and returns the suggestions of the suggester with
+     * the given name.
+     *
+     * @param name
+     *   the name of the suggester
+     * @return
+     *   an effect that produces the entries of the suggester result, or `None` if there is no suggester with the given
+     *   name.
+     */
+    def suggestion(name: String): RIO[R, Option[Chunk[Suggestion]]] =
+      zio.flatMap(_.suggestion(name))
+
+    /**
+     * Executes the [[zio.elasticsearch.ElasticRequest.SearchRequest]] or the
+     * [[zio.elasticsearch.ElasticRequest.SearchAndAggregateRequest]] and returns the suggestions of every suggester, by
+     * suggester name.
+     *
+     * @return
+     *   an effect that produces the suggestions of every suggester of the request.
+     */
+    def suggestions: RIO[R, Map[String, Chunk[Suggestion]]] =
+      zio.flatMap(_.suggestions)
+  }
+
   final implicit class ZIODocumentOps[R, F[_]](zio: RIO[R, DocumentResult[F]]) {
 
     /**
