@@ -2459,6 +2459,7 @@ object HttpExecutorSpec extends IntegrationSpec {
           )
         } @@ requiresElasticsearch(major = 8, minor = 14),
         test("fail to update aliases without applying any action when an alias that must exist is missing") {
+          // Elasticsearch 7.x reports the missing alias as a `resource_not_found_exception`
           for {
             result <-
               Elasticsearch
@@ -2477,7 +2478,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                   hasField[ElasticHttpException, Option[String]](
                     "type",
                     _.`type`,
-                    isSome(equalTo("aliases_not_found_exception"))
+                    isSome(isOneOf(Chunk("aliases_not_found_exception", "resource_not_found_exception")))
                   )
               )
             )

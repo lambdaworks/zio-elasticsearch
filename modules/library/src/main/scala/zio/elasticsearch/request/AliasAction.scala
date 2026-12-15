@@ -61,9 +61,9 @@ sealed trait AddAliasAction extends AliasAction with HasRouting[AddAliasAction] 
 sealed trait RemoveAliasAction extends AliasAction {
 
   /**
-   * Sets whether the alias must exist. If `true` and the alias does not exist, the whole request fails with an
-   * `aliases_not_found_exception` and none of its actions are applied, which makes swapping an alias from one index to
-   * another atomic. Otherwise, Elasticsearch 8.14 and later fail only this action and still apply the others.
+   * Sets whether the alias must exist. If `true` and the alias does not exist, the whole request fails with a `404`
+   * error and none of its actions are applied, which makes swapping an alias from one index to another atomic.
+   * Otherwise, Elasticsearch 8.14 and later fail only this action and still apply the others.
    *
    * @param value
    *   `true` if the alias must exist, `false` otherwise
