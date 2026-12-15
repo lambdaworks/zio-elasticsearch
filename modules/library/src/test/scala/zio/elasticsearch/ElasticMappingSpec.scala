@@ -109,6 +109,18 @@ object ElasticMappingSpec extends ZIOSpecDefault {
           assert(text.toJson)(equalTo(expectedText.toJson)) &&
           assert(keyword.toJson)(equalTo(expectedKeyword.toJson))
         },
+        test("options after multi-fields") {
+          def json(property: Property): String = property.toJson.toString
+
+          assert(json(keywordProperty("p").fields(keywordProperty("lower")).ignoreAbove(256).normalizer("lc")))(
+            equalTo(
+              """{"type":"keyword","ignore_above":256,"normalizer":"lc","fields":{"lower":{"type":"keyword"}}}"""
+            )
+          ) &&
+          assert(json(textProperty("p").fields(keywordProperty("raw")).analyzer("english").store(true)))(
+            equalTo("""{"type":"text","analyzer":"english","store":true,"fields":{"raw":{"type":"keyword"}}}""")
+          )
+        },
         test("object and nested properties use the names of their own properties") {
           val nested =
             nestedProperty(
@@ -180,6 +192,36 @@ object ElasticMappingSpec extends ZIOSpecDefault {
               """{"properties":{"name":{"type":"text","fields":{"raw":{"type":"keyword","ignore_above":10}}},"count":{"type":"long"}}}"""
             )
           )
+        },
+        test("multi-fields cannot have multi-fields") {
+          assertZIO(typeCheck {
+            """
+              import zio.elasticsearch.ElasticMapping.{keywordProperty, textProperty}
+
+              textProperty("title").fields(keywordProperty("raw").ignoreAbove(256), textProperty("english"))
+            """
+          })(Assertion.isRight) &&
+          assertZIO(typeCheck {
+            """
+              import zio.elasticsearch.ElasticMapping.{keywordProperty, textProperty}
+
+              textProperty("title").fields(keywordProperty("raw").fields(keywordProperty("extra")))
+            """
+          })(Assertion.isLeft) &&
+          assertZIO(typeCheck {
+            """
+              import zio.elasticsearch.ElasticMapping.keywordProperty
+
+              keywordProperty("tag").fields(keywordProperty("raw").fields(keywordProperty("extra")).ignoreAbove(10))
+            """
+          })(Assertion.isLeft) &&
+          assertZIO(typeCheck {
+            """
+              import zio.elasticsearch.ElasticMapping.{keywordProperty, textProperty}
+
+              keywordProperty("tag").fields(textProperty("text").fields(keywordProperty("raw")).analyzer("english"))
+            """
+          })(Assertion.isLeft)
         },
         test("dynamic mapping values") {
           def json(value: DynamicMapping): String = mapping().dynamic(value).toJson.toString

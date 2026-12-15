@@ -18,12 +18,12 @@ package zio.elasticsearch.mappings.options
 
 import zio.elasticsearch.mappings.LeafProperty
 
-private[elasticsearch] trait HasFields[P <: HasFields[P]] {
+private[elasticsearch] trait HasFields[P] {
 
   /**
    * Adds multi-fields to this [[zio.elasticsearch.mappings.Property]], which index the same value in other ways, for
    * example a `text` field with a `keyword` multi-field named `raw` that can be searched as `field.raw`. Multi-fields
-   * added by subsequent calls are kept.
+   * added by subsequent calls are kept. A property with multi-fields cannot be a multi-field itself.
    *
    * @param field
    *   the first multi-field, named relative to this property

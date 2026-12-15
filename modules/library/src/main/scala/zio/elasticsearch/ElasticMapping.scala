@@ -258,7 +258,7 @@ object ElasticMapping {
    *   an instance of [[zio.elasticsearch.mappings.KeywordProperty]] that represents the `keyword` property.
    */
   final def keywordProperty(field: Field[_, _]): KeywordProperty =
-    KeywordPropertyOptions(name = field.toString, params = Chunk.empty, fields = Chunk.empty)
+    KeywordPropertyOptions(name = field.toString, params = Chunk.empty)
 
   /**
    * Constructs an instance of [[zio.elasticsearch.mappings.KeywordProperty]] that maps the field as `keyword`.
@@ -269,7 +269,7 @@ object ElasticMapping {
    *   an instance of [[zio.elasticsearch.mappings.KeywordProperty]] that represents the `keyword` property.
    */
   final def keywordProperty(field: String): KeywordProperty =
-    KeywordPropertyOptions(name = field, params = Chunk.empty, fields = Chunk.empty)
+    KeywordPropertyOptions(name = field, params = Chunk.empty)
 
   /**
    * Constructs a type-safe instance of [[zio.elasticsearch.mappings.NumericProperty]] that maps the field as `long`.
@@ -381,7 +381,7 @@ object ElasticMapping {
    *   an instance of [[zio.elasticsearch.mappings.TextProperty]] that represents the `text` property.
    */
   final def textProperty(field: Field[_, _]): TextProperty =
-    TextPropertyOptions(name = field.toString, params = Chunk.empty, fields = Chunk.empty)
+    TextPropertyOptions(name = field.toString, params = Chunk.empty)
 
   /**
    * Constructs an instance of [[zio.elasticsearch.mappings.TextProperty]] that maps the field as `text`.
@@ -392,5 +392,5 @@ object ElasticMapping {
    *   an instance of [[zio.elasticsearch.mappings.TextProperty]] that represents the `text` property.
    */
   final def textProperty(field: String): TextProperty =
-    TextPropertyOptions(name = field, params = Chunk.empty, fields = Chunk.empty)
+    TextPropertyOptions(name = field, params = Chunk.empty)
 }

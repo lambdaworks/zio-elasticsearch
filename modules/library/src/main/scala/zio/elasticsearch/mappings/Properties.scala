@@ -35,7 +35,8 @@ sealed trait Property {
 
 /**
  * A property that can be used as a multi-field of a `keyword` or `text` property: any property except `object` and
- * `nested` ones.
+ * `nested` ones, and except `keyword` and `text` properties that have multi-fields themselves, since a multi-field
+ * cannot have multi-fields.
  */
 sealed trait LeafProperty extends Property
 
@@ -164,12 +165,12 @@ private[elasticsearch] final case class GeoShapePropertyOptions(name: String) ex
     json("geo_shape", Chunk.empty)
 }
 
-sealed trait KeywordProperty
-    extends LeafProperty
-    with HasDocValues[KeywordProperty]
-    with HasFields[KeywordProperty]
-    with HasIndex[KeywordProperty]
-    with HasStore[KeywordProperty] {
+private[elasticsearch] sealed trait KeywordPropertyBase[P <: KeywordPropertyBase[P]]
+    extends Property
+    with HasDocValues[P]
+    with HasFields[KeywordPropertyWithFields]
+    with HasIndex[P]
+    with HasStore[P] {
 
   /**
    * Sets the `ignore_above` parameter of this [[zio.elasticsearch.mappings.KeywordProperty]]: strings longer than this
@@ -180,7 +181,7 @@ sealed trait KeywordProperty
    * @return
    *   an instance of the [[zio.elasticsearch.mappings.KeywordProperty]] enriched with the `ignore_above` parameter.
    */
-  def ignoreAbove(value: Int): KeywordProperty
+  def ignoreAbove(value: Int): P
 
   /**
    * Sets the `normalizer` parameter of this [[zio.elasticsearch.mappings.KeywordProperty]], the normalizer applied to
@@ -191,20 +192,27 @@ sealed trait KeywordProperty
    * @return
    *   an instance of the [[zio.elasticsearch.mappings.KeywordProperty]] enriched with the `normalizer` parameter.
    */
-  def normalizer(value: String): KeywordProperty
+  def normalizer(value: String): P
 }
 
-private[elasticsearch] final case class KeywordPropertyOptions(
-  name: String,
-  params: Chunk[(String, Json)],
-  fields: Chunk[LeafProperty]
-) extends KeywordProperty { self =>
+/**
+ * A `keyword` property without multi-fields, which can itself be a multi-field.
+ */
+sealed trait KeywordProperty extends LeafProperty with KeywordPropertyBase[KeywordProperty]
+
+/**
+ * A `keyword` property with multi-fields. It cannot be a multi-field, since a multi-field cannot have multi-fields.
+ */
+sealed trait KeywordPropertyWithFields extends KeywordPropertyBase[KeywordPropertyWithFields]
+
+private[elasticsearch] final case class KeywordPropertyOptions(name: String, params: Chunk[(String, Json)])
+    extends KeywordProperty { self =>
 
   def docValues(value: Boolean): KeywordProperty =
     self.copy(params = set(params, "doc_values", value.toJson))
 
-  def fields(field: LeafProperty, fields: LeafProperty*): KeywordProperty =
-    self.copy(fields = self.fields ++ (field +: fields))
+  def fields(field: LeafProperty, fields: LeafProperty*): KeywordPropertyWithFields =
+    KeywordPropertyWithFieldsOptions(name = name, params = params, fields = field +: Chunk.fromIterable(fields))
 
   def ignoreAbove(value: Int): KeywordProperty =
     self.copy(params = set(params, "ignore_above", value.toJson))
@@ -216,6 +224,34 @@ private[elasticsearch] final case class KeywordPropertyOptions(
     self.copy(params = set(params, "normalizer", value.toJson))
 
   def store(value: Boolean): KeywordProperty =
+    self.copy(params = set(params, "store", value.toJson))
+
+  private[elasticsearch] def toJson: Json =
+    json("keyword", params)
+}
+
+private[elasticsearch] final case class KeywordPropertyWithFieldsOptions(
+  name: String,
+  params: Chunk[(String, Json)],
+  fields: Chunk[LeafProperty]
+) extends KeywordPropertyWithFields { self =>
+
+  def docValues(value: Boolean): KeywordPropertyWithFields =
+    self.copy(params = set(params, "doc_values", value.toJson))
+
+  def fields(field: LeafProperty, fields: LeafProperty*): KeywordPropertyWithFields =
+    self.copy(fields = self.fields ++ (field +: fields))
+
+  def ignoreAbove(value: Int): KeywordPropertyWithFields =
+    self.copy(params = set(params, "ignore_above", value.toJson))
+
+  def index(value: Boolean): KeywordPropertyWithFields =
+    self.copy(params = set(params, "index", value.toJson))
+
+  def normalizer(value: String): KeywordPropertyWithFields =
+    self.copy(params = set(params, "normalizer", value.toJson))
+
+  def store(value: Boolean): KeywordPropertyWithFields =
     self.copy(params = set(params, "store", value.toJson))
 
   private[elasticsearch] def toJson: Json =
@@ -299,11 +335,11 @@ private[elasticsearch] final case class ObjectPropertyOptions(
     json("object", objectParams(properties, dynamic))
 }
 
-sealed trait TextProperty
-    extends LeafProperty
-    with HasFields[TextProperty]
-    with HasIndex[TextProperty]
-    with HasStore[TextProperty] {
+private[elasticsearch] sealed trait TextPropertyBase[P <: TextPropertyBase[P]]
+    extends Property
+    with HasFields[TextPropertyWithFields]
+    with HasIndex[P]
+    with HasStore[P] {
 
   /**
    * Sets the `analyzer` parameter of this [[zio.elasticsearch.mappings.TextProperty]], the analyzer used when values
@@ -314,7 +350,7 @@ sealed trait TextProperty
    * @return
    *   an instance of the [[zio.elasticsearch.mappings.TextProperty]] enriched with the `analyzer` parameter.
    */
-  def analyzer(value: String): TextProperty
+  def analyzer(value: String): P
 
   /**
    * Sets the `search_analyzer` parameter of this [[zio.elasticsearch.mappings.TextProperty]], the analyzer used when
@@ -325,20 +361,27 @@ sealed trait TextProperty
    * @return
    *   an instance of the [[zio.elasticsearch.mappings.TextProperty]] enriched with the `search_analyzer` parameter.
    */
-  def searchAnalyzer(value: String): TextProperty
+  def searchAnalyzer(value: String): P
 }
 
-private[elasticsearch] final case class TextPropertyOptions(
-  name: String,
-  params: Chunk[(String, Json)],
-  fields: Chunk[LeafProperty]
-) extends TextProperty { self =>
+/**
+ * A `text` property without multi-fields, which can itself be a multi-field.
+ */
+sealed trait TextProperty extends LeafProperty with TextPropertyBase[TextProperty]
+
+/**
+ * A `text` property with multi-fields. It cannot be a multi-field, since a multi-field cannot have multi-fields.
+ */
+sealed trait TextPropertyWithFields extends TextPropertyBase[TextPropertyWithFields]
+
+private[elasticsearch] final case class TextPropertyOptions(name: String, params: Chunk[(String, Json)])
+    extends TextProperty { self =>
 
   def analyzer(value: String): TextProperty =
     self.copy(params = set(params, "analyzer", value.toJson))
 
-  def fields(field: LeafProperty, fields: LeafProperty*): TextProperty =
-    self.copy(fields = self.fields ++ (field +: fields))
+  def fields(field: LeafProperty, fields: LeafProperty*): TextPropertyWithFields =
+    TextPropertyWithFieldsOptions(name = name, params = params, fields = field +: Chunk.fromIterable(fields))
 
   def index(value: Boolean): TextProperty =
     self.copy(params = set(params, "index", value.toJson))
@@ -347,6 +390,31 @@ private[elasticsearch] final case class TextPropertyOptions(
     self.copy(params = set(params, "search_analyzer", value.toJson))
 
   def store(value: Boolean): TextProperty =
+    self.copy(params = set(params, "store", value.toJson))
+
+  private[elasticsearch] def toJson: Json =
+    json("text", params)
+}
+
+private[elasticsearch] final case class TextPropertyWithFieldsOptions(
+  name: String,
+  params: Chunk[(String, Json)],
+  fields: Chunk[LeafProperty]
+) extends TextPropertyWithFields { self =>
+
+  def analyzer(value: String): TextPropertyWithFields =
+    self.copy(params = set(params, "analyzer", value.toJson))
+
+  def fields(field: LeafProperty, fields: LeafProperty*): TextPropertyWithFields =
+    self.copy(fields = self.fields ++ (field +: fields))
+
+  def index(value: Boolean): TextPropertyWithFields =
+    self.copy(params = set(params, "index", value.toJson))
+
+  def searchAnalyzer(value: String): TextPropertyWithFields =
+    self.copy(params = set(params, "search_analyzer", value.toJson))
+
+  def store(value: Boolean): TextPropertyWithFields =
     self.copy(params = set(params, "store", value.toJson))
 
   private[elasticsearch] def toJson: Json =
