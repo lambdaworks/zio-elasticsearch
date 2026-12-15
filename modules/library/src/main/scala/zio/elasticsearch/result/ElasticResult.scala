@@ -16,6 +16,7 @@
 
 package zio.elasticsearch.result
 
+import zio.elasticsearch.IndexName
 import zio.elasticsearch.executor.response.SearchWithAggregationsResponse
 import zio.json.ast.Json
 import zio.prelude.ZValidation
@@ -42,6 +43,25 @@ private[elasticsearch] sealed trait DocumentResult[F[_]] {
   def documentAs[A: Schema]: Task[F[A]]
 }
 
+private[elasticsearch] sealed trait ResultWithSuggestions {
+
+  /**
+   * Returns the suggestions of the suggester with the given name.
+   *
+   * @param name
+   *   the name of the suggester
+   * @return
+   *   an effect that produces the entries of the suggester result, or `None` if there is no suggester with the given
+   *   name.
+   */
+  def suggestion(name: String): UIO[Option[Chunk[Suggestion]]]
+
+  /**
+   * Returns the suggestions of every suggester of the request, by suggester name.
+   */
+  def suggestions: UIO[Map[String, Chunk[Suggestion]]]
+}
+
 final class AggregateResult private[elasticsearch] (
   private val aggs: Map[String, AggregationResult]
 ) extends ResultWithAggregation {
@@ -51,6 +71,48 @@ final class AggregateResult private[elasticsearch] (
 
   def aggregations: Task[Map[String, AggregationResult]] =
     ZIO.succeed(aggs)
+}
+
+/**
+ * The result of a [[zio.elasticsearch.ElasticRequest.GetMappingRequest]]: the mappings of the matched indices.
+ */
+final class GetMappingResult private[elasticsearch] (private val values: Map[String, Json]) {
+
+  /**
+   * The mappings of all matched indices, as JSON, by the name of the index. The keys are the names of the indices, not
+   * of the aliases the request may have used.
+   */
+  def allMappings: Map[String, Json] = values
+
+  /**
+   * The mapping of the specified index, as JSON, or `None` if the request did not match an index with that name. An
+   * alias is not resolved: use the name of the index it points to.
+   *
+   * @param index
+   *   the name of the index
+   */
+  def mapping(index: IndexName): Option[Json] = values.get(IndexName.unwrap(index))
+}
+
+/**
+ * The result of a [[zio.elasticsearch.ElasticRequest.GetSettingsRequest]]: the settings of the matched indices.
+ */
+final class GetSettingsResult private[elasticsearch] (private val values: Map[String, Json]) {
+
+  /**
+   * The settings of all matched indices, as JSON, by the name of the index. The keys are the names of the indices, not
+   * of the aliases the request may have used.
+   */
+  def allSettings: Map[String, Json] = values
+
+  /**
+   * The settings of the specified index, as JSON, or `None` if the request did not match an index with that name. An
+   * alias is not resolved: use the name of the index it points to.
+   *
+   * @param index
+   *   the name of the index
+   */
+  def settings(index: IndexName): Option[Json] = values.get(IndexName.unwrap(index))
 }
 
 final class GetResult private[elasticsearch] (private val doc: Option[Item]) extends DocumentResult[Option] {
@@ -214,8 +276,10 @@ object MultiSearchResult {
 
 final class SearchResult private[elasticsearch] (
   private val hits: Chunk[Item],
+  private val suggests: Map[String, Chunk[Suggestion]],
   private val fullResponse: SearchWithAggregationsResponse
-) extends DocumentResult[Chunk] {
+) extends DocumentResult[Chunk]
+    with ResultWithSuggestions {
 
   def documentAs[A: Schema]: IO[DecodingException, Chunk[A]] =
     ZIO.fromEither {
@@ -229,6 +293,11 @@ final class SearchResult private[elasticsearch] (
   lazy val lastSortValue: UIO[Option[Json]] = ZIO.succeed(fullResponse.lastSortField)
 
   lazy val response: UIO[SearchWithAggregationsResponse] = ZIO.succeed(fullResponse)
+
+  def suggestion(name: String): UIO[Option[Chunk[Suggestion]]] =
+    ZIO.succeed(suggests.get(name))
+
+  lazy val suggestions: UIO[Map[String, Chunk[Suggestion]]] = ZIO.succeed(suggests)
 
   /**
    * Whether a shard stopped collecting documents early because it reached the `terminateAfter` limit of the request.
@@ -250,9 +319,11 @@ final class SearchResult private[elasticsearch] (
 final class SearchAndAggregateResult private[elasticsearch] (
   private[elasticsearch] val hits: Chunk[Item],
   private val aggs: Map[String, AggregationResult],
+  private val suggests: Map[String, Chunk[Suggestion]],
   private val fullResponse: SearchWithAggregationsResponse
 ) extends ResultWithAggregation
-    with DocumentResult[Chunk] {
+    with DocumentResult[Chunk]
+    with ResultWithSuggestions {
 
   def aggregation(name: String): Task[Option[AggregationResult]] =
     ZIO.succeed(aggs.get(name))
@@ -274,6 +345,11 @@ final class SearchAndAggregateResult private[elasticsearch] (
   lazy val lastSortValue: UIO[Option[Json]] = ZIO.succeed(fullResponse.lastSortField)
 
   lazy val response: UIO[SearchWithAggregationsResponse] = ZIO.succeed(fullResponse)
+
+  def suggestion(name: String): UIO[Option[Chunk[Suggestion]]] =
+    ZIO.succeed(suggests.get(name))
+
+  lazy val suggestions: UIO[Map[String, Chunk[Suggestion]]] = ZIO.succeed(suggests)
 
   /**
    * Whether a shard stopped collecting documents early because it reached the `terminateAfter` limit of the request.

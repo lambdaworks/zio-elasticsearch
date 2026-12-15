@@ -369,7 +369,6 @@ sealed trait FunctionScoreQuery[S] extends ElasticQuery[S] with HasBoost[Functio
    *   - [[zio.elasticsearch.query.FunctionScoreScoreMode.Max]]
    *   - [[zio.elasticsearch.query.FunctionScoreScoreMode.Min]]
    *   - [[zio.elasticsearch.query.FunctionScoreScoreMode.Multiply]]
-   *   - [[zio.elasticsearch.query.FunctionScoreScoreMode.None]]
    *   - [[zio.elasticsearch.query.FunctionScoreScoreMode.Sum]]
    * @return
    *   an instance of [[zio.elasticsearch.query.FunctionScoreQuery]] enriched with the `scoreMode` parameter.
@@ -428,11 +427,11 @@ private[elasticsearch] final case class FunctionScore[S](
         Chunk(
           Some("functions" -> Arr(functionScoreFunctions.map(_.toJson))),
           boost.map("boost" -> _.toJson),
-          boostMode.map("boost_mode" -> _.toString.toLowerCase.toJson),
+          boostMode.map("boost_mode" -> _.toString.toJson),
           maxBoost.map("max_boost" -> _.toJson),
           minScore.map("min_score" -> _.toJson),
           query.map("query" -> _.toJson(None)),
-          scoreMode.map("score_mode" -> _.toString.toLowerCase.toJson)
+          scoreMode.map("score_mode" -> _.toString.toJson)
         ).flatten
       )
     )
@@ -763,7 +762,7 @@ private[elasticsearch] final case class HasChild[S](
           innerHitsField.map(_.toStringJsonPair(None)),
           maxChildren.map("max_children" -> _.toJson),
           minChildren.map("min_children" -> _.toJson),
-          scoreMode.map("score_mode" -> _.toString.toLowerCase.toJson)
+          scoreMode.map("score_mode" -> _.toString.toJson)
         ).flatten
       )
     )
@@ -886,6 +885,14 @@ private[elasticsearch] final case class MatchAll(boost: Option[Double]) extends 
     Obj("match_all" -> Obj(Chunk.fromIterable(boost.map("boost" -> _.toJson))))
 }
 
+sealed trait MatchNoneQuery extends ElasticQuery[Any]
+
+private[elasticsearch] case object MatchNone extends MatchNoneQuery {
+
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
+    Obj("match_none" -> Obj())
+}
+
 sealed trait MatchBooleanPrefixQuery[S] extends ElasticQuery[S] with HasMinimumShouldMatch[MatchBooleanPrefixQuery[S]]
 
 private[elasticsearch] final case class MatchBooleanPrefix[S, A: ElasticPrimitive](
@@ -907,22 +914,45 @@ private[elasticsearch] final case class MatchBooleanPrefix[S, A: ElasticPrimitiv
     )
 }
 
-sealed trait MatchPhraseQuery[S] extends ElasticQuery[S] with HasBoost[MatchPhraseQuery[S]]
+sealed trait MatchPhraseQuery[S] extends ElasticQuery[S] with HasBoost[MatchPhraseQuery[S]] {
 
-private[elasticsearch] final case class MatchPhrase[S](field: String, value: String, boost: Option[Double])
-    extends MatchPhraseQuery[S] { self =>
+  /**
+   * Sets the maximum positional distance allowed between matching tokens. Defaults to zero (an exact phrase).
+   * Transposing two adjacent tokens requires a slop of two.
+   *
+   * @param value
+   *   the non-negative slop for this phrase.
+   */
+  def slop(value: Int): MatchPhraseQuery[S]
+}
+
+private[elasticsearch] final case class MatchPhrase[S](
+  field: String,
+  value: String,
+  boost: Option[Double],
+  slop: Option[Int] = None
+) extends MatchPhraseQuery[S] { self =>
 
   def boost(value: Double): MatchPhraseQuery[S] =
     self.copy(boost = Some(value))
 
-  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
-    Obj(
-      "match_phrase" -> Obj(
-        withPath(fieldPath, field) -> boost.fold(value.toJson)(b =>
-          Obj("query" -> value.toJson) merge Obj("boost" -> b.toJson)
+  def slop(value: Int): MatchPhraseQuery[S] =
+    self.copy(slop = Some(value))
+
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json = {
+    val body =
+      if (boost.isEmpty && slop.isEmpty) value.toJson
+      else
+        Obj(
+          Chunk(
+            Some("query" -> value.toJson),
+            boost.map("boost" -> _.toJson),
+            slop.map("slop" -> _.toJson)
+          ).flatten
         )
-      )
-    )
+
+    Obj("match_phrase" -> Obj(withPath(fieldPath, field) -> body))
+  }
 }
 
 sealed trait MatchPhrasePrefixQuery[S] extends ElasticQuery[S]
@@ -1036,9 +1066,29 @@ private[elasticsearch] final case class Nested[S](
         Chunk(
           Some("path"  -> fieldPath.map(_ + "." + path).map(_.toJson).getOrElse(path.toJson)),
           Some("query" -> query.toJson(fieldPath.map(_ + "." + path).orElse(Some(path)))),
-          scoreMode.map("score_mode" -> _.toString.toLowerCase.toJson),
+          scoreMode.map("score_mode" -> _.toString.toJson),
           ignoreUnmapped.map("ignore_unmapped" -> _.toJson),
           innerHitsField.map(_.toStringJsonPair(fieldPath.map(_ + "." + path).orElse(Some(path))))
+        ).flatten
+      )
+    )
+}
+
+sealed trait ParentIdQuery extends ElasticQuery[Any] with HasIgnoreUnmapped[ParentIdQuery]
+
+private[elasticsearch] final case class ParentId(childType: String, id: String, ignoreUnmapped: Option[Boolean])
+    extends ParentIdQuery { self =>
+
+  def ignoreUnmapped(value: Boolean): ParentIdQuery =
+    self.copy(ignoreUnmapped = Some(value))
+
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
+    Obj(
+      "parent_id" -> Obj(
+        Chunk(
+          Some("type" -> childType.toJson),
+          Some("id"   -> id.toJson),
+          ignoreUnmapped.map("ignore_unmapped" -> _.toJson)
         ).flatten
       )
     )

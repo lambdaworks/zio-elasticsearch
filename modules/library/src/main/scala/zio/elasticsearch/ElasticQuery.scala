@@ -857,6 +857,16 @@ object ElasticQuery {
     Match(field = field, value = value)
 
   /**
+   * Constructs an instance of [[zio.elasticsearch.query.MatchNoneQuery]] used for matching no documents. It is the
+   * inverse of [[zio.elasticsearch.query.MatchAllQuery]].
+   *
+   * @return
+   *   an instance of [[zio.elasticsearch.query.MatchNoneQuery]] that represents the match none query to be performed.
+   */
+  final def matchNone: MatchNoneQuery =
+    MatchNone
+
+  /**
    * Constructs a type-safe instance of [[zio.elasticsearch.query.MatchPhraseQuery]] using the specified parameters.
    * [[zio.elasticsearch.query.MatchPhraseQuery]] analyzes the text and creates a phrase query out of the analyzed text.
    *
@@ -1051,6 +1061,20 @@ object ElasticQuery {
    */
   final def nested(path: String, query: ElasticQuery[_]): NestedQuery[Any] =
     Nested(path = path, query = query, scoreMode = None, ignoreUnmapped = None, innerHitsField = None)
+
+  /**
+   * Constructs an instance of [[zio.elasticsearch.query.ParentIdQuery]] using the specified parameters.
+   * [[zio.elasticsearch.query.ParentIdQuery]] returns child documents joined to a specific parent document.
+   *
+   * @param childType
+   *   a name of the child relationship mapped for the join field
+   * @param id
+   *   the ID of the parent document
+   * @return
+   *   an instance of [[zio.elasticsearch.query.ParentIdQuery]] that represents the parent id query to be performed.
+   */
+  final def parentId(childType: String, id: String): ParentIdQuery =
+    ParentId(childType = childType, id = id, ignoreUnmapped = None)
 
   /**
    * Constructs a type-safe instance of [[zio.elasticsearch.query.PrefixQuery]] using the specified parameters.

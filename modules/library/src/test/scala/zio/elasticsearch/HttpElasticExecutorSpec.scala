@@ -18,30 +18,35 @@ package zio.elasticsearch
 
 import zio.elasticsearch.ElasticAggregation.termsAggregation
 import zio.elasticsearch.ElasticQuery.{kNN, matchAll, term}
+import zio.elasticsearch.ElasticSuggester.termSuggester
 import zio.elasticsearch.domain.TestDocument
 import zio.elasticsearch.executor.response.{
+  BulkOperation,
   BulkResponse,
-  CreateBulkResponse,
+  BulkResponseItem,
   Error,
   Hits,
   SearchWithAggregationsResponse,
-  Shards,
-  UpdateBulkResponse
+  Shards
 }
 import zio.elasticsearch.request.CreationOutcome.{AlreadyExists, Created}
 import zio.elasticsearch.request.DeletionOutcome.Deleted
 import zio.elasticsearch.request.UpdateConflicts.{Abort, Proceed}
-import zio.elasticsearch.request.{SearchType, UpdateOutcome}
+import zio.elasticsearch.request.{OpType, SearchType, UpdateOutcome}
 import zio.elasticsearch.result.{
   DecodingException,
   DeleteByQueryResult,
   ElasticException,
+  ElasticHttpException,
   Item,
   MultiGetItem,
   MultiGetResult,
   MultiSearchItem,
   MultiSearchResult,
+  ReindexResult,
   SearchAndAggregateResult,
+  Suggestion,
+  TermSuggestOption,
   TermsAggregationBucketResult,
   TermsAggregationResult,
   UpdateByQueryResult,
@@ -51,7 +56,7 @@ import zio.elasticsearch.script.Script
 import zio.json.ast.Json
 import zio.json.ast.Json.{Arr, Num, Obj, Str}
 import zio.test.Assertion._
-import zio.test.{Spec, TestEnvironment, TestResultZIOOps, assertZIO}
+import zio.test.{Spec, TestEnvironment, TestResultZIOOps, assertTrue, assertZIO}
 import zio.{Chunk, ZIO}
 
 object HttpElasticExecutorSpec extends SttpBackendStubSpec {
@@ -89,10 +94,11 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
             took = 3,
             errors = false,
             items = Chunk(
-              CreateBulkResponse(
+              BulkResponseItem(
+                operation = BulkOperation.Create,
                 index = "repositories",
                 id = "123",
-                version = Some(1),
+                version = Some(1L),
                 result = Some("created"),
                 shards = Some(Shards(total = 1, successful = 1, failed = 0)),
                 status = Some(201),
@@ -112,7 +118,8 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
             took = 3,
             errors = true,
             items = Chunk(
-              UpdateBulkResponse(
+              BulkResponseItem(
+                operation = BulkOperation.Update,
                 index = "repositories",
                 id = "123",
                 version = None,
@@ -133,6 +140,14 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
           )
 
         assertZIO(executorBulk)(equalTo(expectedBulkResponse))
+      },
+      test("closeIndex") {
+        assertZIO(Elasticsearch.execute(ElasticRequest.closeIndex(index)))(isUnit)
+      },
+      test("closeIndex fails when Elasticsearch does not acknowledge it") {
+        assertZIO(Elasticsearch.execute(ElasticRequest.closeIndex(IndexName("unacknowledged-index"))).exit)(
+          fails(isSubtype[ElasticException](hasMessage(containsString("not acknowledged"))))
+        )
       },
       test("count") {
         val executorCount = Elasticsearch.execute(ElasticRequest.count(index, matchAll).routing(Routing("routing")))
@@ -312,6 +327,47 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
           fails(isSubtype[DecodingException](hasMessage(startsWithString("Could not parse the document"))))
         )
       },
+      test("getMapping") {
+        val expected = Obj("properties" -> Obj("stringField" -> Obj("type" -> Str("keyword"))))
+
+        for {
+          result <- Elasticsearch.execute(ElasticRequest.getMapping(index))
+        } yield assertTrue(
+          result.allMappings == Map[String, Json]("repositories" -> expected),
+          result.mapping(index).contains(expected),
+          result.mapping(IndexName("other-index")).isEmpty
+        )
+      },
+      test("getMapping fails with ElasticHttpException when the index does not exist") {
+        assertZIO(Elasticsearch.execute(ElasticRequest.getMapping(IndexName("missing-index"))).exit)(
+          fails(
+            isSubtype[ElasticHttpException](
+              hasField[ElasticHttpException, Int]("status", _.status, equalTo(404)) &&
+                hasField[ElasticHttpException, Option[String]](
+                  "type",
+                  _.`type`,
+                  isSome(equalTo("index_not_found_exception"))
+                )
+            )
+          )
+        )
+      },
+      test("getMapping fails when the response cannot be decoded") {
+        assertZIO(Elasticsearch.execute(ElasticRequest.getMapping(IndexName("undecodable-index"))).exit)(
+          fails(isSubtype[DecodingException](anything))
+        )
+      },
+      test("getSettings") {
+        val expected =
+          Obj("index" -> Obj("number_of_replicas" -> Str("1"), "refresh_interval" -> Str("30s")))
+
+        for {
+          result <- Elasticsearch.execute(ElasticRequest.getSettings(index))
+        } yield assertTrue(
+          result.allSettings == Map[String, Json]("repositories" -> expected),
+          result.settings(index).contains(expected)
+        )
+      },
       test("knnSearch") {
         val executorSearch =
           Elasticsearch
@@ -471,6 +527,7 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
           new SearchAndAggregateResult(
             hits = Chunk(Item(raw = source, index = "repositories", id = documentId)),
             aggs = Map.empty,
+            suggests = Map.empty,
             fullResponse = SearchWithAggregationsResponse(
               pitId = None,
               scrollId = None,
@@ -479,7 +536,8 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
               terminatedEarly = None,
               shards = Shards(total = 1, successful = 1, failed = 0),
               hits = Hits(total = None, hits = Chunk.empty),
-              aggregations = None
+              aggregations = None,
+              suggest = None
             )
           )
 
@@ -502,9 +560,58 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
           )
         )
       },
+      test("openIndex") {
+        assertZIO(Elasticsearch.execute(ElasticRequest.openIndex(index)))(isUnit)
+      },
+      test("putMapping") {
+        val request = ElasticRequest.putMapping(index, """{"properties":{"stringField":{"type":"keyword"}}}""")
+
+        assertZIO(Elasticsearch.execute(request))(isUnit)
+      },
       test("refresh") {
         val executorRefresh = Elasticsearch.execute(ElasticRequest.refresh(selectors = index))
         assertZIO(executorRefresh)(equalTo(true))
+      },
+      test("reindex") {
+        val executorReindex =
+          Elasticsearch.execute(
+            ElasticRequest
+              .reindex(source = index, dest = IndexName("repositories-copy"))
+              .refreshTrue
+              .requestsPerSecond(500)
+              .slicesAuto
+          )
+
+        val expectedReindexResult =
+          ReindexResult(
+            took = 1,
+            total = 3000000000L,
+            created = 1500000000L,
+            updated = 1000000000L,
+            deleted = 0,
+            versionConflicts = 500000000L
+          )
+
+        assertZIO(executorReindex)(equalTo(expectedReindexResult))
+      },
+      test("reindex in background") {
+        val executorReindex =
+          Elasticsearch.execute(
+            ElasticRequest.reindex(source = index, dest = IndexName("repositories-copy")).inBackground
+          )
+
+        assertZIO(executorReindex)(equalTo(TaskId("oTUltX4IQMOUUVeiohTt8A:12345")))
+      },
+      test("reindex with version conflicts") {
+        val executorReindex =
+          Elasticsearch.execute(
+            ElasticRequest
+              .reindex(source = index, dest = IndexName("repositories-copy"))
+              .conflicts(Abort)
+              .opType(OpType.Create)
+          )
+
+        assertZIO(executorReindex.exit)(fails(equalTo(VersionConflictException(succeeded = 7, failed = 3))))
       },
       test("search") {
         val executorSearch =
@@ -518,6 +625,29 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
             .documentAs[TestDocument]
 
         assertZIO(executorSearch)(equalTo(Chunk(doc))) && assertZIO(executorSearchWithTerms)(equalTo(Chunk(doc)))
+      },
+      test("search with suggesters") {
+        val request =
+          ElasticRequest
+            .search(selectors = IndexName("suggestions"), query = matchAll)
+            .suggest(termSuggester(name = "spelling", field = "stringField", text = "tset"))
+
+        val expected =
+          Chunk(
+            Suggestion(
+              text = "tset",
+              offset = 0,
+              length = 4,
+              options = Chunk(TermSuggestOption(text = "test", score = 0.75, freq = 3))
+            )
+          )
+
+        assertZIO(Elasticsearch.execute(request).suggestions)(equalTo(Map("spelling" -> expected))) &&
+        assertZIO(Elasticsearch.execute(request).suggestion("spelling"))(isSome(equalTo(expected))) &&
+        assertZIO(Elasticsearch.execute(request).suggestion("missing"))(isNone) &&
+        assertZIO(Elasticsearch.execute(request.aggregate(termsAggregation("terms", "name"))).suggestions)(
+          equalTo(Map("spelling" -> expected))
+        )
       },
       test("search returns the hit metadata") {
         val items =
@@ -677,6 +807,11 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
           )
 
         assertZIO(executorUpdateByScript)(equalTo(UpdateOutcome.Updated))
+      },
+      test("updateSettings") {
+        assertZIO(Elasticsearch.execute(ElasticRequest.updateSettings(index, """{"index.number_of_replicas":2}""")))(
+          isUnit
+        )
       },
       test("upsert") {
         val executorUpsert =
