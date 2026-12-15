@@ -13,8 +13,8 @@ import zio.elasticsearch.highlights.{HighlightField, Highlights}
 import zio.elasticsearch.query.InnerHits
 import zio.elasticsearch.query.sort.Missing.First
 import zio.elasticsearch.query.sort.SortByFieldOptions
-import zio.elasticsearch.request.UpdateConflicts.Abort
-import zio.elasticsearch.request.{Document, Executable, RefreshPolicy}
+import zio.elasticsearch.request.UpdateConflicts.{Abort, Proceed}
+import zio.elasticsearch.request.{Document, Executable, OpType, RefreshPolicy}
 import zio.elasticsearch.script.Script
 import zio.elasticsearch.utils.RichString
 import zio.json.ast.Json.{Arr, Bool, Obj, Str}
@@ -378,6 +378,11 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           ) &&
           assert(RefreshPolicy.WaitFor.toString)(equalTo("wait_for"))
         },
+        test("closeIndex") {
+          assert(closeIndex(Index))(equalTo(CloseIndex(Index.toSelector))) &&
+          assert(closeIndex(Indices))(equalTo(CloseIndex(Indices.toSelector))) &&
+          assert(closeIndex(Pattern))(equalTo(CloseIndex(Pattern.toSelector)))
+        },
         test("count") {
           val countRequest              = count(Index)
           val countRequestWithQuery     = count(Index, Query)
@@ -629,6 +634,11 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           assert(existsRequest)(equalTo(Exists(index = Index, id = DocId, routing = None))) &&
           assert(existsRequestWithRouting)(equalTo(Exists(index = Index, id = DocId, routing = Some(RoutingValue))))
         },
+        test("getMapping") {
+          assert(getMapping(Index))(equalTo(GetMapping(Index.toSelector))) &&
+          assert(getMapping(Indices))(equalTo(GetMapping(Indices.toSelector))) &&
+          assert(getMapping(Pattern))(equalTo(GetMapping(Pattern.toSelector)))
+        },
         test("getById") {
           val getByIdRequest              = getById(index = Index, id = DocId)
           val getByIdRequestWithRefresh   = getById(index = Index, id = DocId).refreshTrue
@@ -643,6 +653,11 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           ) && assert(getByIdRequestWithAllParams)(
             equalTo(GetById(index = Index, id = DocId, refresh = Some(true), routing = Some(RoutingValue)))
           )
+        },
+        test("getSettings") {
+          assert(getSettings(Index))(equalTo(GetSettings(Index.toSelector))) &&
+          assert(getSettings(Indices))(equalTo(GetSettings(Indices.toSelector))) &&
+          assert(getSettings(Pattern))(equalTo(GetSettings(Pattern.toSelector)))
         },
         test("knnSearch") {
           val knnSearchRequest            = knnSearch(selectors = Index, query = KnnQuery)
@@ -745,11 +760,85 @@ object ElasticRequestSpec extends ZIOSpecDefault {
             )
           )
         },
+        test("openIndex") {
+          assert(openIndex(Index))(equalTo(OpenIndex(Index.toSelector))) &&
+          assert(openIndex(Indices))(equalTo(OpenIndex(Indices.toSelector))) &&
+          assert(openIndex(Pattern))(equalTo(OpenIndex(Pattern.toSelector)))
+        },
+        test("putMapping") {
+          assert(putMapping(index = Index, mapping = "definition"))(
+            equalTo(PutMapping(selectors = Index.toSelector, body = "definition"))
+          ) &&
+          assert(putMapping(index = Indices, mapping = "definition"))(
+            equalTo(PutMapping(selectors = Indices.toSelector, body = "definition"))
+          ) &&
+          assert(putMapping(index = Pattern, mapping = "definition"))(
+            equalTo(PutMapping(selectors = Pattern.toSelector, body = "definition"))
+          )
+        },
         test("refresh") {
           val refreshRequest        = refresh(Index)
           val refreshWithMultiIndex = refresh(Indices)
           assert(refreshRequest)(equalTo(Refresh(Index.toSelector))) &&
           assert(refreshWithMultiIndex)(equalTo(Refresh(Indices.toSelector)))
+        },
+        test("reindex") {
+          val reindexRequest               = reindex(source = Index, dest = Index2)
+          val reindexRequestWithMultiIndex = reindex(source = Indices, dest = Index2)
+          val reindexRequestWithPattern    = reindex(source = IndexPattern("index*"), dest = Index2)
+          val reindexRequestWithSlicesAuto = reindex(source = Index, dest = Index2).slicesAuto
+          val reindexRequestWithBackground = reindex(source = Index, dest = Index2).query(Query).inBackground
+          val reindexRequestWithAllParams  =
+            reindex(source = Index, dest = Index2)
+              .batchSize(100)
+              .conflicts(Proceed)
+              .maxDocs(1000)
+              .opType(OpType.Create)
+              .pipeline("pipeline")
+              .query(Query)
+              .refreshTrue
+              .requestsPerSecond(500)
+              .script(Script1)
+              .slices(5)
+
+          val expected = Reindex(
+            source = Index.toSelector,
+            dest = Index2,
+            batchSize = None,
+            conflicts = None,
+            maxDocs = None,
+            opType = None,
+            pipeline = None,
+            query = None,
+            refresh = None,
+            requestsPerSecond = None,
+            script = None,
+            slices = None
+          )
+
+          assert(reindexRequest)(equalTo(expected)) &&
+          assert(reindexRequestWithMultiIndex)(equalTo(expected.copy(source = "index,index2"))) &&
+          assert(reindexRequestWithPattern)(equalTo(expected.copy(source = "index*"))) &&
+          assert(reindexRequestWithSlicesAuto)(equalTo(expected.copy(slices = Some("auto")))) &&
+          assert(reindexRequestWithBackground)(
+            equalTo(ReindexInBackground(request = expected.copy(query = Some(Query))))
+          ) &&
+          assert(reindexRequestWithAllParams)(
+            equalTo(
+              expected.copy(
+                batchSize = Some(100),
+                conflicts = Some(Proceed),
+                maxDocs = Some(1000),
+                opType = Some(OpType.Create),
+                pipeline = Some("pipeline"),
+                query = Some(Query),
+                refresh = Some(true),
+                requestsPerSecond = Some(500.0),
+                script = Some(Script1),
+                slices = Some("5")
+              )
+            )
+          )
         },
         test("search") {
           val searchRequest                    = search(selectors = Index, query = Query)
@@ -1319,6 +1408,17 @@ object ElasticRequestSpec extends ZIOSpecDefault {
             )
           )
         },
+        test("updateSettings") {
+          assert(updateSettings(index = Index, settings = "definition"))(
+            equalTo(UpdateSettings(selectors = Index.toSelector, body = "definition"))
+          ) &&
+          assert(updateSettings(index = Indices, settings = "definition"))(
+            equalTo(UpdateSettings(selectors = Indices.toSelector, body = "definition"))
+          ) &&
+          assert(updateSettings(index = Pattern, settings = "definition"))(
+            equalTo(UpdateSettings(selectors = Pattern.toSelector, body = "definition"))
+          )
+        },
         test("updateByScript") {
           val updateRequest              = updateByScript(Index, DocId, Script1)
           val updateRequestWithRefresh   = updateByScript(Index, DocId, Script1).refreshTrue
@@ -1803,6 +1903,70 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                |""".stripMargin
 
           assert(requestBody)(equalTo(expected))
+        },
+        test("reindex") {
+          val jsonRequest = reindex(source = Index, dest = Index2) match {
+            case r: Reindex => r.toJson
+          }
+          val jsonRequestWithAllParams =
+            reindex(source = Indices, dest = Index2)
+              .batchSize(100)
+              .conflicts(Proceed)
+              .maxDocs(1000)
+              .opType(OpType.Create)
+              .pipeline("pipeline")
+              .query(Query)
+              .refreshTrue
+              .requestsPerSecond(500)
+              .script(Script1)
+              .slicesAuto match {
+              case r: Reindex => r.toJson
+            }
+
+          val expected =
+            """
+              |{
+              |  "source": {
+              |    "index": "index"
+              |  },
+              |  "dest": {
+              |    "index": "index2"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithAllParams =
+            """
+              |{
+              |  "conflicts": "proceed",
+              |  "max_docs": 1000,
+              |  "source": {
+              |    "index": "index,index2",
+              |    "query": {
+              |      "range": {
+              |        "intField": {
+              |          "gte": 10
+              |        }
+              |      }
+              |    },
+              |    "size": 100
+              |  },
+              |  "dest": {
+              |    "index": "index2",
+              |    "op_type": "create",
+              |    "pipeline": "pipeline"
+              |  },
+              |  "script": {
+              |    "source": "doc['intField'].value * params['factor']",
+              |    "params": {
+              |      "factor": 2
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(jsonRequest)(equalTo(expected.toJson)) &&
+          assert(jsonRequestWithAllParams)(equalTo(expectedWithAllParams.toJson))
         },
         test("search") {
           val jsonRequest = search(Index, Query) match {
@@ -2425,6 +2589,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
   private val DocId2           = DocumentId("documentid2")
   private val Index            = IndexName("index")
   private val Index2           = IndexName("index2")
+  private val Pattern          = IndexPattern("index*")
   private val MaxAggregation   = ElasticAggregation.maxAggregation(name = "aggregation", field = TestDocument.intField)
   private val Indices          = MultiIndex.names(Index, IndexName("index2"))
   private val Query            = ElasticQuery.range(TestDocument.intField).gte(10)

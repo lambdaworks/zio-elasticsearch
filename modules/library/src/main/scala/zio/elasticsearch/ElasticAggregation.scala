@@ -237,6 +237,65 @@ object ElasticAggregation {
     )
 
   /**
+   * Constructs a type-safe instance of [[zio.elasticsearch.aggregation.DateRangeAggregation]] using the specified
+   * parameters.
+   *
+   * @param name
+   *   aggregation name
+   * @param field
+   *   the type-safe field for which the date range aggregation will be executed
+   * @param range
+   *   the first [[zio.elasticsearch.aggregation.DateRangeBound]] of the aggregation
+   * @param ranges
+   *   the rest of the [[zio.elasticsearch.aggregation.DateRangeBound]]s of the aggregation
+   * @tparam A
+   *   expected date or number type
+   * @return
+   *   an instance of [[zio.elasticsearch.aggregation.DateRangeAggregation]] that represents date range aggregation to
+   *   be performed.
+   */
+  final def dateRangeAggregation[A: NumericOrDate](
+    name: String,
+    field: Field[_, A],
+    range: DateRangeBound,
+    ranges: DateRangeBound*
+  ): DateRangeAggregation =
+    dateRangeAggregation(name, field.toString, range, ranges: _*)
+
+  /**
+   * Constructs an instance of [[zio.elasticsearch.aggregation.DateRangeAggregation]] using the specified parameters.
+   *
+   * @param name
+   *   aggregation name
+   * @param field
+   *   the field for which the date range aggregation will be executed
+   * @param range
+   *   the first [[zio.elasticsearch.aggregation.DateRangeBound]] of the aggregation
+   * @param ranges
+   *   the rest of the [[zio.elasticsearch.aggregation.DateRangeBound]]s of the aggregation
+   * @return
+   *   an instance of [[zio.elasticsearch.aggregation.DateRangeAggregation]] that represents date range aggregation to
+   *   be performed.
+   */
+  final def dateRangeAggregation(
+    name: String,
+    field: String,
+    range: DateRangeBound,
+    ranges: DateRangeBound*
+  ): DateRangeAggregation =
+    DateRange(
+      name = name,
+      field = field,
+      format = None,
+      isKeyed = false,
+      meta = Chunk.empty,
+      missing = None,
+      ranges = NonEmptyChunk(range, ranges: _*),
+      subAggregations = Chunk.empty,
+      timeZone = None
+    )
+
+  /**
    * Constructs an instance of [[zio.elasticsearch.aggregation.DerivativeAggregation]] using the specified parameters.
    * It calculates the derivative of a metric in each bucket of its parent histogram or date histogram aggregation.
    *

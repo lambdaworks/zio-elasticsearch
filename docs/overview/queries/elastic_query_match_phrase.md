@@ -8,23 +8,29 @@ The `MatchPhrase` query analyzes the text and creates a `phrase` query out of th
 
 In order to use the `MatchPhrase` query import the following:
 ```scala
-import zio.elasticsearch.query.MatchPhraseQuery
 import zio.elasticsearch.ElasticQuery._
 ```
 
 You can create a `MatchPhrase` query using the `matchPhrase` method this way:
 ```scala
-val query: MatchPhraseQuery = matchPhrase(field = "stringField", value = "test")
+val query = matchPhrase(field = "stringField", value = "test")
 ```
 
 You can create a [type-safe](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_zio_prelude_schema) `MatchPhrase` query using the `matchPhrase` method this way:
 ```scala
-val query: MatchPhraseQuery = matchPhrase(field = Document.stringField, value = "test")
+val typedQuery = matchPhrase(field = Document.stringField, value = "test")
 ```
 
 If you want to change the `boost`, you can use `boost` method:
 ```scala
-val queryWithBoost: MatchPhraseQuery = matchPhrase(field = Document.stringField, value = "test")g.boost(2.0)
+val queryWithBoost = typedQuery.boost(2.0)
+```
+
+By default, the tokens must occur in order at consecutive positions. Use `slop` to allow a gap.
+For example, this query matches both "quick fox" and "quick brown fox":
+
+```scala
+val relaxed = matchPhrase(field = "stringField", value = "quick fox").slop(1)
 ```
 
 You can find more information about `MatchPhrase` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-match-query-phrase.html).
