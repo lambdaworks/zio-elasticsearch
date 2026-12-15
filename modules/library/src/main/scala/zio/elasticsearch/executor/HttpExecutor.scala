@@ -296,13 +296,15 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
 
   /**
    * Gets the next page of a scroll. Elasticsearch applies `allow_partial_search_results` only to the first request of a
-   * scroll, so a page with failed shards fails here when the request does not allow partial results.
+   * scroll, so a page with failed shards fails here when the request does not allow partial results. The scroll ID
+   * returned with the page is recorded in `scrollIdRef` before that, so the scroll context it names gets cleared.
    */
   private def executeGetByScroll(
     r: Search,
     scrollId: String,
+    scrollIdRef: Ref[Option[String]],
     config: StreamConfig
-  ): Task[(Chunk[Item], Option[String])] =
+  ): Task[(Chunk[Item], String)] =
     send(
       jsonRequest(
         post(uri"${esConfig.uri}/$Search/$Scroll", Scroll -> Some(config.keepAlive)),
@@ -310,14 +312,18 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       )
     ) { case (HttpOk, body) =>
       decode[SearchWithAggregationsResponse](body).flatMap { response =>
-        if (r.params.allowPartialSearchResults.contains(false) && response.shards.failed > 0)
-          ZIO.fail(
-            new ElasticException(
-              s"Could not get the next page of the scroll, the search failed on ${response.shards.failed} of " +
-                s"${response.shards.total} shards and partial search results are not allowed."
+        val nextScrollId = response.scrollId.getOrElse(scrollId)
+
+        scrollIdRef.set(Some(nextScrollId)) *> {
+          if (r.params.allowPartialSearchResults.contains(false) && response.shards.failed > 0)
+            ZIO.fail(
+              new ElasticException(
+                s"Could not get the next page of the scroll, the search failed on ${response.shards.failed} of " +
+                  s"${response.shards.total} shards and partial search results are not allowed."
+              )
             )
-          )
-        else ZIO.succeed((itemsFromHits(response.hits.hits), response.scrollId))
+          else ZIO.succeed((itemsFromHits(response.hits.hits), nextScrollId))
+        }
       }
     }
 
@@ -695,10 +701,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         val nextPages = firstScrollId.filter(_ => firstItems.nonEmpty) match {
           case Some(scrollId) =>
             ZStream.paginateChunkZIO(scrollId) { currentScrollId =>
-              executeGetByScroll(r, currentScrollId, config).flatMap { case (items, newScrollId) =>
-                val nextScrollId = newScrollId.getOrElse(currentScrollId)
-
-                scrollIdRef.set(Some(nextScrollId)).as((items, if (items.isEmpty) None else Some(nextScrollId)))
+              executeGetByScroll(r, currentScrollId, scrollIdRef, config).map { case (items, nextScrollId) =>
+                (items, if (items.isEmpty) None else Some(nextScrollId))
               }
             }
           case None =>

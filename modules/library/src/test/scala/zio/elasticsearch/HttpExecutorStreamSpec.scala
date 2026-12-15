@@ -111,7 +111,7 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
               isSome(equalTo("""{ "query": { "match_all": {} }, "explain": true, "sort": ["_doc"] }""".toJson))
             )
         },
-        test("fails on a page with failed shards when partial search results are not allowed") {
+        test("fails on a page with failed shards when partial search results are not allowed and clears its scroll") {
           for {
             backend <- RecordingBackend.make(pages = 3, partialPage = Some(2))
             strict  <- runStream(
@@ -124,6 +124,7 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
             items    <- runStream(lenient, ElasticRequest.search(index, matchAll), StreamConfig.Scroll)
           } yield assert(strict)(fails(isSubtype[ElasticException](anything))) &&
             assert(requests.last.method)(equalTo(Method.DELETE)) &&
+            assert(requests.last.body)(isSome(equalTo(Obj("scroll_id" -> Str("scroll-2"))))) &&
             assert(pagesOf(items))(equalTo(Chunk(1, 2, 3)))
         },
         test("uses the sort of the request and ignores its size") {
