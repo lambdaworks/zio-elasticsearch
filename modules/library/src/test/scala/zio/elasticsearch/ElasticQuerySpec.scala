@@ -4608,10 +4608,10 @@ object ElasticQuerySpec extends ZIOSpecDefault {
         },
         test("matchPhrase zeroTermsQuery serializes none and all") {
           val simple = matchPhrase("message", "zero").zeroTermsQuery(ZeroTermsQuery.All)
-          val typed =
+          val typed  =
             matchPhrase(TestDocument.stringField, "zero").boost(2.0).slop(1).zeroTermsQuery(ZeroTermsQuery.None)
           val expectedSimple = """{"match_phrase":{"message":{"query":"zero","zero_terms_query":"all"}}}"""
-          val expectedTyped =
+          val expectedTyped  =
             """{"match_phrase":{"stringField":{"query":"zero","boost":2.0,"slop":1,"zero_terms_query":"none"}}}"""
 
           assert(simple.toJson(None))(equalTo(expectedSimple.toJson)) &&

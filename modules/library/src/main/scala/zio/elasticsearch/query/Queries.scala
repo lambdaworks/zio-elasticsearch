@@ -914,7 +914,8 @@ private[elasticsearch] final case class MatchBooleanPrefix[S, A: ElasticPrimitiv
     )
 }
 
-sealed trait MatchPhraseQuery[S] extends ElasticQuery[S]
+sealed trait MatchPhraseQuery[S]
+    extends ElasticQuery[S]
     with HasBoost[MatchPhraseQuery[S]]
     with HasZeroTermsQuery[MatchPhraseQuery[S]] {
 

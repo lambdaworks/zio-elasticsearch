@@ -21,8 +21,8 @@ import zio.elasticsearch.query.ZeroTermsQuery
 private[elasticsearch] trait HasZeroTermsQuery[Q <: HasZeroTermsQuery[Q]] {
 
   /**
-   * Sets what the query returns when analysis removes every token.
-   * Elasticsearch defaults to `ZeroTermsQuery.None` (no documents) when this option is omitted.
+   * Sets what the query returns when analysis removes every token. Elasticsearch defaults to `ZeroTermsQuery.None` (no
+   * documents) when this option is omitted.
    *
    * @param value
    *   use `ZeroTermsQuery.All` to match every document instead.
