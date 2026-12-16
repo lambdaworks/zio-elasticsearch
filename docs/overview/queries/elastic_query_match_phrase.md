@@ -33,4 +33,13 @@ For example, this query matches both "quick fox" and "quick brown fox":
 val relaxed = matchPhrase(field = "stringField", value = "quick fox").slop(1)
 ```
 
+If the analyzer removes every token in a query, the default behavior is to match no documents. Use
+`zeroTermsQuery(ZeroTermsQuery.All)` to match all documents in that case:
+
+```scala
+import zio.elasticsearch.query.ZeroTermsQuery
+
+val queryWithZeroTerms = matchPhrase(field = "stringField", value = "zero").zeroTermsQuery(ZeroTermsQuery.All)
+```
+
 You can find more information about `MatchPhrase` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-match-query-phrase.html).
