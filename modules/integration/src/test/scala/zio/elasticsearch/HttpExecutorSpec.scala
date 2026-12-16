@@ -60,7 +60,8 @@ import zio.elasticsearch.query.{
   GeoShapeQuery,
   InnerHits,
   MinimumShouldMatch,
-  ParentIdQuery
+  ParentIdQuery,
+  ZeroTermsQuery
 }
 import zio.elasticsearch.request.UpdateConflicts.{Abort, Proceed}
 import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome, OpType}
@@ -3346,6 +3347,47 @@ object HttpExecutorSpec extends IntegrationSpec {
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("match phrase zeroTermsQuery can match all for a stop-word-only query") {
+          checkOnce(genDocumentId, genTestDocument) { (id, source) =>
+            val document = source.copy(stringField = "visible")
+            val query    = matchPhrase(TestDocument.stringField, "zero")
+            for {
+              _ <-
+                Elasticsearch.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, id, document).refreshTrue)
+              none <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+              all  <- Elasticsearch
+                       .execute(ElasticRequest.search(firstSearchIndex, query.zeroTermsQuery(ZeroTermsQuery.All)))
+                       .documentAs[TestDocument]
+            } yield assert(none)(Assertion.isEmpty) && assert(all)(Assertion.contains(document))
+          }
+        } @@ around(
+          Elasticsearch.execute(
+            ElasticRequest.createIndex(
+              firstSearchIndex,
+              """{
+                |  "settings": {
+                |    "analysis": {
+                |      "filter": {
+                |        "zero_term_filter": { "type": "stop", "stopwords": ["zero"] }
+                |      },
+                |      "analyzer": {
+                |        "zero_term_analyzer": {
+                |          "tokenizer": "standard",
+                |          "filter": ["lowercase", "zero_term_filter"]
+                |        }
+                |      }
+                |    }
+                |  },
+                |  "mappings": {
+                |    "properties": {
+                |      "stringField": { "type": "text", "analyzer": "zero_term_analyzer" }
+                |    }
+                |  }
+                |}""".stripMargin
+            )
+          ),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("match phrase prefix query") {
