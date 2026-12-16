@@ -23,7 +23,7 @@ sealed trait ZeroTermsQuery
 
 object ZeroTermsQuery {
 
-  /** Returns no documents when analysis removes every token. */
+  /** Returns no documents when analysis removes every token. This is the Elasticsearch default. */
   case object None extends ZeroTermsQuery {
     override def toString: String = "none"
   }

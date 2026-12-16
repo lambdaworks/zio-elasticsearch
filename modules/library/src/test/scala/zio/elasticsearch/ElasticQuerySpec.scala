@@ -1540,7 +1540,18 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           val queryTs         = matchPhrase(TestDocument.stringField, "this is a test")
           val queryWithSuffix = matchPhrase(TestDocument.stringField.raw, "this is a test")
           val queryWithBoost  = matchPhrase(TestDocument.stringField, "this is a test").boost(3)
+          val withZeroTerms   = query.zeroTermsQuery(ZeroTermsQuery.All)
 
+          assert(withZeroTerms)(
+            equalTo(
+              MatchPhrase[Any](
+                field = "stringField",
+                value = "this is a test",
+                boost = None,
+                zeroTermsQuery = Some(ZeroTermsQuery.All)
+              )
+            )
+          ) &&
           assert(query)(equalTo(MatchPhrase[Any](field = "stringField", value = "this is a test", boost = None))) &&
           assert(queryTs)(
             equalTo(MatchPhrase[TestDocument](field = "stringField", value = "this is a test", boost = None))
@@ -4596,10 +4607,12 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(typed.toJson(None))(equalTo(expectedTyped.toJson))
         },
         test("matchPhrase zeroTermsQuery serializes none and all") {
-          val simple         = matchPhrase("message", "zero").zeroTermsQuery(ZeroTermsQuery.All)
-          val typed          = matchPhrase(TestDocument.stringField, "zero").zeroTermsQuery(ZeroTermsQuery.None)
+          val simple = matchPhrase("message", "zero").zeroTermsQuery(ZeroTermsQuery.All)
+          val typed =
+            matchPhrase(TestDocument.stringField, "zero").boost(2.0).slop(1).zeroTermsQuery(ZeroTermsQuery.None)
           val expectedSimple = """{"match_phrase":{"message":{"query":"zero","zero_terms_query":"all"}}}"""
-          val expectedTyped  = """{"match_phrase":{"stringField":{"query":"zero","zero_terms_query":"none"}}}"""
+          val expectedTyped =
+            """{"match_phrase":{"stringField":{"query":"zero","boost":2.0,"slop":1,"zero_terms_query":"none"}}}"""
 
           assert(simple.toJson(None))(equalTo(expectedSimple.toJson)) &&
           assert(typed.toJson(None))(equalTo(expectedTyped.toJson))

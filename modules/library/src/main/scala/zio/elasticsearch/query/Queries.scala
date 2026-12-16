@@ -914,7 +914,9 @@ private[elasticsearch] final case class MatchBooleanPrefix[S, A: ElasticPrimitiv
     )
 }
 
-sealed trait MatchPhraseQuery[S] extends ElasticQuery[S] with HasBoost[MatchPhraseQuery[S]] {
+sealed trait MatchPhraseQuery[S] extends ElasticQuery[S]
+    with HasBoost[MatchPhraseQuery[S]]
+    with HasZeroTermsQuery[MatchPhraseQuery[S]] {
 
   /**
    * Sets the maximum positional distance allowed between matching tokens. Defaults to zero (an exact phrase).
@@ -924,14 +926,6 @@ sealed trait MatchPhraseQuery[S] extends ElasticQuery[S] with HasBoost[MatchPhra
    *   the non-negative slop for this phrase.
    */
   def slop(value: Int): MatchPhraseQuery[S]
-
-  /**
-   * Sets what a phrase query should return if its analyzer removes every token.
-   *
-   * @param value
-   *   `ZeroTermsQuery.None` returns no documents; `ZeroTermsQuery.All` returns all documents.
-   */
-  def zeroTermsQuery(value: ZeroTermsQuery): MatchPhraseQuery[S]
 }
 
 private[elasticsearch] final case class MatchPhrase[S](
