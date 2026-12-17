@@ -278,19 +278,6 @@ abstract class AggregationAccessors[R, E] private[elasticsearch] () {
     aggregationAs[RangeAggregationResult](name)
 
   /**
-   * Retrieves the `reverse_nested` aggregation with the given name.
-   *
-   * @param name
-   *   the name of the aggregation to retrieve
-   * @return
-   *   an effect that produces the aggregation as an instance of [[ReverseNestedAggregationResult]], or `None` if there
-   *   is no aggregation with the given name. It fails with a [[DecodingException]] if the aggregation is of another
-   *   type.
-   */
-  final def asReverseNestedAggregation(name: String): ZIO[R, E, Option[ReverseNestedAggregationResult]] =
-    aggregationAs[ReverseNestedAggregationResult](name)
-
-  /**
    * Retrieves the `sampler` aggregation with the given name.
    *
    * @param name

@@ -1397,17 +1397,17 @@ sealed trait NestedAggregation
     with HasMeta[NestedAggregation]
     with WithSubAgg[NestedAggregation, ElasticAggregation]
 
-private[elasticsearch] final case class NestedBucket(
+private[elasticsearch] final case class Nested(
   name: String,
   path: String,
   meta: Chunk[(String, Json)],
   subAggregations: Chunk[SingleElasticAggregation]
-) extends NestedAggregation {
+) extends NestedAggregation { self =>
   def meta[B: ElasticPrimitive](key: String, value: B): NestedAggregation =
-    copy(meta = Params.addMeta(meta, key, value.toJson))
+    self.copy(meta = Params.addMeta(meta, key, value.toJson))
 
   def withSubAgg(aggregation: ElasticAggregation): NestedAggregation =
-    copy(subAggregations = subAggregations ++ aggregation.singleAggregations)
+    self.copy(subAggregations = subAggregations ++ aggregation.singleAggregations)
 
   private[elasticsearch] def aggregationType: String = "nested"
 
@@ -1568,22 +1568,23 @@ sealed trait ReverseNestedAggregation
     with HasMeta[ReverseNestedAggregation]
     with WithSubAgg[ReverseNestedAggregation, ElasticAggregation]
 
-private[elasticsearch] final case class ReverseNestedBucket(
+private[elasticsearch] final case class ReverseNested(
   name: String,
   path: Option[String],
   meta: Chunk[(String, Json)],
   subAggregations: Chunk[SingleElasticAggregation]
-) extends ReverseNestedAggregation {
+) extends ReverseNestedAggregation { self =>
   def meta[B: ElasticPrimitive](key: String, value: B): ReverseNestedAggregation =
-    copy(meta = Params.addMeta(meta, key, value.toJson))
+    self.copy(meta = Params.addMeta(meta, key, value.toJson))
 
   def withSubAgg(aggregation: ElasticAggregation): ReverseNestedAggregation =
-    copy(subAggregations = subAggregations ++ aggregation.singleAggregations)
+    self.copy(subAggregations = subAggregations ++ aggregation.singleAggregations)
 
   private[elasticsearch] def aggregationType: String = "reverse_nested"
 
   private[elasticsearch] def params: Json = path.fold[Json](Obj())(value => Obj("path" -> value.toJson))
 }
+
 sealed trait SamplerAggregation
     extends SingleBucketAggregation
     with HasMeta[SamplerAggregation]

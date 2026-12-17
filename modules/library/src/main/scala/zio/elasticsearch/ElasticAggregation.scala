@@ -664,10 +664,11 @@ object ElasticAggregation {
     Multiple(aggregations = Chunk.empty)
 
   /**
-   * Enter the nested documents at a typed sequence field.
+   * Constructs a type-safe instance of [[zio.elasticsearch.aggregation.NestedAggregation]] using the specified
+   * parameters.
    *
    * @param name
-   *   the aggregation name
+   *   the name of the aggregation
    * @param path
    *   the nested document path
    * @tparam S
@@ -675,23 +676,25 @@ object ElasticAggregation {
    * @tparam A
    *   the nested document type
    * @return
-   *   an instance of [[zio.elasticsearch.aggregation.NestedAggregation]]
+   *   an instance of [[zio.elasticsearch.aggregation.NestedAggregation]] that represents nested aggregation to be
+   *   performed.
    */
   final def nestedAggregation[S, A](name: String, path: Field[S, Seq[A]]): NestedAggregation =
     nestedAggregation(name, path.toString)
 
   /**
-   * Enter the nested documents at the given mapped path.
+   * Constructs an instance of [[zio.elasticsearch.aggregation.NestedAggregation]] using the specified parameters.
    *
    * @param name
-   *   the aggregation name
+   *   the name of the aggregation
    * @param path
    *   the nested document path
    * @return
-   *   an instance of [[zio.elasticsearch.aggregation.NestedAggregation]]
+   *   an instance of [[zio.elasticsearch.aggregation.NestedAggregation]] that represents nested aggregation to be
+   *   performed.
    */
   final def nestedAggregation(name: String, path: String): NestedAggregation =
-    NestedBucket(name, path, Chunk.empty, Chunk.empty)
+    Nested(name = name, path = path, meta = Chunk.empty, subAggregations = Chunk.empty)
 
   /**
    * Constructs a type-safe instance of [[zio.elasticsearch.aggregation.PercentileRanksAggregation]] using the specified
@@ -850,34 +853,39 @@ object ElasticAggregation {
     )
 
   /**
-   * Return from a nested bucket to its root documents.
+   * Constructs an instance of [[zio.elasticsearch.aggregation.ReverseNestedAggregation]] using the specified
+   * parameters.
    *
    * @param name
-   *   the aggregation name
+   *   the name of the aggregation
    * @return
-   *   an instance of [[zio.elasticsearch.aggregation.ReverseNestedAggregation]]
+   *   an instance of [[zio.elasticsearch.aggregation.ReverseNestedAggregation]] that represents reverse nested
+   *   aggregation to be performed.
    */
   final def reverseNestedAggregation(name: String): ReverseNestedAggregation =
-    ReverseNestedBucket(name, None, Chunk.empty, Chunk.empty)
+    ReverseNested(name = name, path = None, meta = Chunk.empty, subAggregations = Chunk.empty)
 
   /**
-   * Return to an enclosing nested path.
+   * Constructs an instance of [[zio.elasticsearch.aggregation.ReverseNestedAggregation]] using the specified
+   * parameters.
    *
    * @param name
-   *   the aggregation name
+   *   the name of the aggregation
    * @param path
    *   the enclosing nested document path
    * @return
-   *   an instance of [[zio.elasticsearch.aggregation.ReverseNestedAggregation]]
+   *   an instance of [[zio.elasticsearch.aggregation.ReverseNestedAggregation]] that represents reverse nested
+   *   aggregation to be performed.
    */
   final def reverseNestedAggregation(name: String, path: String): ReverseNestedAggregation =
-    ReverseNestedBucket(name, Some(path), Chunk.empty, Chunk.empty)
+    ReverseNested(name = name, path = Some(path), meta = Chunk.empty, subAggregations = Chunk.empty)
 
   /**
-   * Return to an enclosing nested sequence field.
+   * Constructs a type-safe instance of [[zio.elasticsearch.aggregation.ReverseNestedAggregation]] using the specified
+   * parameters.
    *
    * @param name
-   *   the aggregation name
+   *   the name of the aggregation
    * @param path
    *   the enclosing nested document path
    * @tparam S
@@ -885,7 +893,8 @@ object ElasticAggregation {
    * @tparam A
    *   the nested document type
    * @return
-   *   an instance of [[zio.elasticsearch.aggregation.ReverseNestedAggregation]]
+   *   an instance of [[zio.elasticsearch.aggregation.ReverseNestedAggregation]] that represents reverse nested
+   *   aggregation to be performed.
    */
   final def reverseNestedAggregation[S, A](name: String, path: Field[S, Seq[A]]): ReverseNestedAggregation =
     reverseNestedAggregation(name, path.toString)
