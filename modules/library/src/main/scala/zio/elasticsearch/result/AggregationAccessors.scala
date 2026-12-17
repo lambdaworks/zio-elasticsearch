@@ -130,14 +130,6 @@ abstract class AggregationAccessors[R, E] private[elasticsearch] () {
   final def asFilterAggregation(name: String): ZIO[R, E, Option[FilterAggregationResult]] =
     aggregationAs[FilterAggregationResult](name)
 
-  /** Retrieve a nested bucket and its sub-aggregations. */
-  final def asNestedAggregation(name: String): ZIO[R, E, Option[NestedAggregationResult]] =
-    aggregationAs[NestedAggregationResult](name)
-
-  /** Retrieve a reverse nested bucket and its sub-aggregations. */
-  final def asReverseNestedAggregation(name: String): ZIO[R, E, Option[ReverseNestedAggregationResult]] =
-    aggregationAs[ReverseNestedAggregationResult](name)
-
   /**
    * Retrieves the `filters` aggregation with the given name.
    *
@@ -237,6 +229,18 @@ abstract class AggregationAccessors[R, E] private[elasticsearch] () {
     aggregationAs[MissingAggregationResult](name)
 
   /**
+   * Retrieves the `nested` aggregation with the given name.
+   *
+   * @param name
+   *   the name of the aggregation to retrieve
+   * @return
+   *   an effect that produces the aggregation as an instance of [[NestedAggregationResult]], or `None` if there is no
+   *   aggregation with the given name. It fails with a [[DecodingException]] if the aggregation is of another type.
+   */
+  final def asNestedAggregation(name: String): ZIO[R, E, Option[NestedAggregationResult]] =
+    aggregationAs[NestedAggregationResult](name)
+
+  /**
    * Retrieves the `percentile_ranks` aggregation with the given name.
    *
    * @param name
@@ -272,6 +276,19 @@ abstract class AggregationAccessors[R, E] private[elasticsearch] () {
    */
   final def asRangeAggregation(name: String): ZIO[R, E, Option[RangeAggregationResult]] =
     aggregationAs[RangeAggregationResult](name)
+
+  /**
+   * Retrieves the `reverse_nested` aggregation with the given name.
+   *
+   * @param name
+   *   the name of the aggregation to retrieve
+   * @return
+   *   an effect that produces the aggregation as an instance of [[ReverseNestedAggregationResult]], or `None` if there
+   *   is no aggregation with the given name. It fails with a [[DecodingException]] if the aggregation is of another
+   *   type.
+   */
+  final def asReverseNestedAggregation(name: String): ZIO[R, E, Option[ReverseNestedAggregationResult]] =
+    aggregationAs[ReverseNestedAggregationResult](name)
 
   /**
    * Retrieves the `sampler` aggregation with the given name.

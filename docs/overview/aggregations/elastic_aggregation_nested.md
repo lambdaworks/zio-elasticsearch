@@ -1,24 +1,38 @@
 ---
 id: elastic_aggregation_nested
-title: Nested and reverse nested aggregations
+title: "Nested Aggregation"
+description: "Aggregate nested documents at a mapped path with ZIO Elasticsearch."
 ---
 
-A product can have several offers mapped as Elasticsearch `nested` documents.
-Count the offers and their distinct parent products in the same request.
+Map `subDocumentList` as `nested` in Elasticsearch. Use its typed sequence field or pass the mapped path as a string. Each nested document contributes to the bucket count.
+
+Import the constructors and the aggregation type:
 
 ```scala
-import zio.elasticsearch.ElasticAggregation._
-
-val offers = nestedAggregation("offers", "offers")
-  .withSubAgg(minAggregation("lowest", "offers.price"))
-  .withSubAgg(reverseNestedAggregation("products"))
+import zio.elasticsearch.ElasticAggregation.{nestedAggregation, reverseNestedAggregation, termsAggregation}
+import zio.elasticsearch.aggregation.NestedAggregation
 ```
 
-Use `asNestedAggregation("offers")` to read the bucket. Its `docCount` counts
-offers. The `products` entry in `subAggregations` is a `ReverseNestedAggregationResult`
-whose `docCount` counts each product once, even when several offers matched.
+Create a bucket:
 
-Both constructors also accept a typed sequence field. For a deeper mapping,
-`nestedAggregation("prices", "offers.prices").withSubAgg(reverseNestedAggregation("offers", "offers"))`
-returns to the enclosing offers instead of the root. Add reverse buckets directly
-to a nested aggregation with `withSubAgg`.
+```scala
+val items: NestedAggregation = nestedAggregation("items", Document.subDocumentList)
+```
+
+Use `withAgg` for sibling aggregations at the same level:
+
+```scala
+val siblings = items.withAgg(termsAggregation("tags", Document.stringField))
+```
+
+Use `withSubAgg` to count distinct parents alongside the nested document count:
+
+```scala
+val grouped = items.withSubAgg(reverseNestedAggregation("parents"))
+```
+
+Add metadata with `meta`:
+
+```scala
+val labeled = items.meta("scope", "children")
+```

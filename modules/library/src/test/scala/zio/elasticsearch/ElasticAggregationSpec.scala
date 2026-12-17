@@ -698,18 +698,29 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
             )
           )
         },
-        test("nested buckets accept typed paths and reverse to the root or an ancestor") {
-          val aggregation = nestedAggregation("items", TestDocument.subDocumentList)
-            .withSubAgg(reverseNestedAggregation("parents"))
-          val expected = Obj(
-            "items" -> Obj(
-              "nested" -> Obj("path" -> Str("subDocumentList")),
-              "aggs"   -> Obj("parents" -> Obj("reverse_nested" -> Obj()))
-            )
+        test("nested") {
+          val parents = reverseNestedAggregation("parents")
+          val items   = nestedAggregation("items", TestDocument.subDocumentList)
+          assert(items)(equalTo(NestedBucket("items", "subDocumentList", Chunk.empty, Chunk.empty))) &&
+          assert(items.meta("scope", "children").withSubAgg(parents))(
+            equalTo(NestedBucket("items", "subDocumentList", Chunk("scope" -> Str("children")), Chunk(parents)))
           )
-          val ancestor = reverseNestedAggregation("parents", TestDocument.subDocumentList)
-          assert(aggregation.toJson)(equalTo(expected)) &&
-          assert(ancestor.params)(equalTo(Obj("path" -> Str("subDocumentList"))))
+        },
+        test("reverse nested") {
+          val tags    = termsAggregation("tags", "tags")
+          val parents = reverseNestedAggregation("parents")
+          assert(parents)(equalTo(ReverseNestedBucket("parents", None, Chunk.empty, Chunk.empty))) &&
+          assert(reverseNestedAggregation("parents", "items").meta("scope", "ancestor").withSubAgg(tags))(
+            equalTo(ReverseNestedBucket("parents", Some("items"), Chunk("scope" -> Str("ancestor")), Chunk(tags)))
+          )
+        },
+        test("reverse nested under terms") {
+          val tags    = termsAggregation("tags", "tags")
+          val parents = reverseNestedAggregation("parents").withSubAgg(tags)
+          val users   = termsAggregation("users", "comments.username").withSubAgg(parents)
+          assert(nestedAggregation("comments", "comments").withSubAgg(users))(
+            equalTo(NestedBucket("comments", "comments", Chunk.empty, Chunk(users)))
+          )
         },
         test("filter") {
           val query                         = term(TestDocument.stringField, "test")
@@ -3004,6 +3015,38 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
           assert(aggregationWithMissing.toJson)(equalTo(expectedWithMissing.toJson)) &&
           assert(aggregationWithSigma.toJson)(equalTo(expectedWithSigma.toJson)) &&
           assert(aggregationWithMissingAndSigma.toJson)(equalTo(expectedWithMissingAndSigma.toJson))
+        },
+        test("nested") {
+          val items = nestedAggregation("items", TestDocument.subDocumentList)
+            .meta("scope", "children")
+            .withSubAgg(reverseNestedAggregation("parents"))
+          assert(items.toJson)(
+            equalTo(
+              Obj(
+                "items" -> Obj(
+                  "nested" -> Obj("path" -> Str("subDocumentList")),
+                  "meta"   -> Obj("scope" -> Str("children")),
+                  "aggs"   -> Obj("parents" -> Obj("reverse_nested" -> Obj()))
+                )
+              )
+            )
+          )
+        },
+        test("reverse nested") {
+          val parents = reverseNestedAggregation("parents", TestDocument.subDocumentList)
+            .meta("scope", "ancestor")
+            .withSubAgg(minAggregation("lowest", "price"))
+          assert(parents.toJson)(
+            equalTo(
+              Obj(
+                "parents" -> Obj(
+                  "reverse_nested" -> Obj("path" -> Str("subDocumentList")),
+                  "meta"           -> Obj("scope" -> Str("ancestor")),
+                  "aggs"           -> Obj("lowest" -> Obj("min" -> Obj("field" -> Str("price"))))
+                )
+              )
+            )
+          )
         },
         test("filter") {
           val query                         = term(TestDocument.stringField, "test")
