@@ -67,6 +67,7 @@ object AggregationResult {
       StatsAggregationResult,
       SumAggregationResult,
       TermsAggregationResult,
+      TopHitsAggregationResult,
       ValueCountAggregationResult,
       WeightedAvgAggregationResult
     ).flatMap(result => result.typedKeys.map(_ -> result.widenedDecoder)).toMap
@@ -957,6 +958,34 @@ object TermsAggregationBucketResult {
         keyAsString = keyAsString,
         docCount = docCount,
         subAggregations = subAggregations
+      )
+    )
+}
+
+/** Ranked documents returned by a top_hits aggregation. */
+final case class TopHitsAggregationResult private[elasticsearch] (
+  hits: Chunk[Item],
+  total: Option[Long],
+  maxScore: Option[Double],
+  meta: Map[String, Json]
+) extends AggregationResult {
+
+  /** Decode the selected sources using the document schema. */
+  def documentAs[A: zio.schema.Schema]: zio.IO[DecodingException, Chunk[A]] =
+    zio.ZIO.foreach(hits)(hit => zio.ZIO.fromEither(hit.documentAs[A]).mapError(e => DecodingException(e.message)))
+}
+
+object TopHitsAggregationResult extends AggregationResultDecoder[TopHitsAggregationResult]("top_hits") {
+  private[elasticsearch] implicit val decoder: JsonDecoder[TopHitsAggregationResult] =
+    ResultFields.decoder(fields =>
+      for {
+        hits <- fields.required[zio.elasticsearch.executor.response.Hits]("hits")
+        meta <- fields.meta
+      } yield TopHitsAggregationResult(
+        hits.hits.map(hit => Item.fromHit(hit, Map.empty)),
+        hits.total.map(_.value),
+        hits.maxScore,
+        meta
       )
     )
 }

@@ -1593,6 +1593,27 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
+        test("top hits aggregation decodes documents") {
+          checkOnce(genDocumentId, genTestDocument) { (id, document) =>
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <-
+                Elasticsearch.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, id, document).refreshTrue)
+              result <- Elasticsearch
+                          .execute(
+                            ElasticRequest.aggregate(
+                              selectors = firstSearchIndex,
+                              aggregation = topHitsAggregation("latest").size(1)
+                            )
+                          )
+                          .asTopHitsAggregation("latest")
+              documents <- result.head.documentAs[TestDocument]
+            } yield assert(withoutVectors(documents))(equalTo(withoutVectors(Chunk(document))))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
         test("value count aggregation") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>

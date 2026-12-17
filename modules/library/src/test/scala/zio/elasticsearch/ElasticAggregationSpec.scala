@@ -19,6 +19,32 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
   def spec: Spec[TestEnvironment, Any] =
     suite("ElasticAggregation")(
       suite("constructing")(
+        test("top hits supports pagination, sorting, source filtering and highlighting") {
+          val order     = ElasticSort.sortBy("date")
+          val highlight = ElasticHighlight.highlight("title")
+          val agg       = topHitsAggregation("latest")
+            .size(2)
+            .from(1)
+            .sort(order)
+            .sourceIncludes("title")
+            .sourceExcludes("secret")
+            .highlights(highlight)
+          val grouped = termsAggregation("tags", "tag").withSubAgg(agg)
+          assertTrue(
+            grouped.subAggregations == Chunk(agg),
+            topHitsAggregation("latest").toJson == Obj("latest" -> Obj("top_hits" -> Obj())),
+            agg.params == Obj(
+              "size"    -> Num(2),
+              "from"    -> Num(1),
+              "sort"    -> zio.json.ast.Json.Arr(order.toJson),
+              "_source" -> Obj(
+                "includes" -> zio.json.ast.Json.Arr(Str("title")),
+                "excludes" -> zio.json.ast.Json.Arr(Str("secret"))
+              ),
+              "highlight" -> highlight.toJson(None)
+            )
+          )
+        },
         test("avg") {
           val aggregation              = avgAggregation("aggregation", "testField")
           val aggregationTs            = avgAggregation("aggregation", TestSubDocument.intField)

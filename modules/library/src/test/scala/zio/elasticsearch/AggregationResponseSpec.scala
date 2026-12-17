@@ -11,6 +11,28 @@ object AggregationResponseSpec extends ZIOSpecDefault {
 
   def spec: Spec[TestEnvironment, Any] =
     suite("AggregationResponse")(
+      test("typed top hits in a terms bucket retain the source and highlight") {
+        val json =
+          """{
+            |  "sterms#byTag": {
+            |    "doc_count_error_upper_bound": 0, "sum_other_doc_count": 0,
+            |    "buckets": [{"key":"scala","doc_count":1,"top_hits#latest":{
+            |      "hits":{"total":{"value":1,"relation":"eq"},"max_score":null,
+            |        "hits":[{"_id":"1","_index":"posts","_source":{"title":"news"},
+            |          "highlight":{"title":["<em>news</em>"]}}]}
+            |    }}]
+            |  }
+            |}""".stripMargin
+        val hits = results(json).toOption
+          .flatMap(_.get("byTag"))
+          .collect { case terms: TermsAggregationResult =>
+            terms.buckets.head
+          }
+          .flatMap(_.subAggregationAs[TopHitsAggregationResult]("latest").toOption.flatten)
+        assert(hits.flatMap(_.total))(equalTo(Some(1L))) &&
+        assert(hits.map(_.hits.head.raw))(equalTo(Some(Obj("title" -> Str("news"))))) &&
+        assert(hits.exists(_.hits.head.highlight.nonEmpty))(equalTo(true))
+      },
       suite("decoding null metric values")(
         test("avg, max, min and weighted avg") {
           val aggregations =

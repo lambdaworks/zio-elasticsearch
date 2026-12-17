@@ -31,6 +31,10 @@ import scala.reflect.ClassTag
  */
 abstract class AggregationAccessors[R, E] private[elasticsearch] () {
 
+  /** Retrieves the ranked hits for the named top_hits aggregation. */
+  final def asTopHitsAggregation(name: String): ZIO[R, E, Option[TopHitsAggregationResult]] =
+    aggregationAs[TopHitsAggregationResult](name)
+
   /**
    * Retrieves the aggregation with the given name as an instance of `A`.
    *
