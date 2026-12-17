@@ -88,10 +88,12 @@ import zio.elasticsearch.result.{
   MissingAggregationResult,
   MultiGetItem,
   MultiSearchItem,
+  NestedAggregationResult,
   PhraseSuggestOption,
   RangeAggregationBucketResult,
   RangeAggregationResult,
   ReindexResult,
+  ReverseNestedAggregationResult,
   SamplerAggregationResult,
   SimpleValueAggregationResult,
   StatsAggregationResult,
@@ -1457,6 +1459,68 @@ object HttpExecutorSpec extends IntegrationSpec {
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("nested aggregation with reverse nested sub aggregation") {
+          checkOnce(genDocumentId, genTestDocument) { (id, document) =>
+            val aggregation = nestedAggregation("children", TestDocument.subDocumentList)
+              .withSubAgg(reverseNestedAggregation("parents"))
+            val parents  = ReverseNestedAggregationResult(1L, Map.empty)
+            val expected = NestedAggregationResult(document.subDocumentList.size.toLong, Map("parents" -> parents))
+            for {
+              _ <-
+                Elasticsearch.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, id, document).refreshTrue)
+              result <- Elasticsearch
+                          .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                          .asNestedAggregation("children")
+            } yield assert(result)(isSome(equalTo(expected)))
+          }
+        } @@ around(
+          Elasticsearch.execute(
+            ElasticRequest.createIndex(
+              firstSearchIndex,
+              """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
+            )
+          ),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("nested aggregation with terms and reverse nested sub aggregations") {
+          checkOnce(genDocumentId, genTestDocument, genTestSubDocument) { (id, original, child) =>
+            val user        = child.copy(stringField = "alice")
+            val document    = original.copy(subDocumentList = List(user, user))
+            val aggregation = nestedAggregation("children", TestDocument.subDocumentList)
+              .withSubAgg(
+                termsAggregation("users", "subDocumentList.stringField").withSubAgg(reverseNestedAggregation("parents"))
+              )
+            val parents = ReverseNestedAggregationResult(1L, Map.empty)
+            val users   = TermsAggregationResult(
+              docErrorCount = 0,
+              sumOtherDocCount = 0,
+              buckets = Chunk(
+                TermsAggregationBucketResult(
+                  key = "alice",
+                  keyAsString = None,
+                  docCount = 2,
+                  subAggregations = Map("parents" -> parents)
+                )
+              )
+            )
+            val expected = NestedAggregationResult(2L, Map("users" -> users))
+            for {
+              _ <-
+                Elasticsearch.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, id, document).refreshTrue)
+              result <- Elasticsearch
+                          .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                          .asNestedAggregation("children")
+            } yield assert(result)(isSome(equalTo(expected)))
+          }
+        } @@ around(
+          Elasticsearch.execute(
+            ElasticRequest.createIndex(
+              firstSearchIndex,
+              """{ "mappings": { "properties": { "subDocumentList": { "type": "nested", "properties": { "stringField": { "type": "keyword" } } } } } }"""
+            )
+          ),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("multiple terms aggregations") {

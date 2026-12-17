@@ -1392,6 +1392,28 @@ private[elasticsearch] final case class Multiple(aggregations: Chunk[ElasticAggr
     aggregations.map(_.toJson).foldLeft[Json](Obj())(_.merge(_))
 }
 
+sealed trait NestedAggregation
+    extends SingleBucketAggregation
+    with HasMeta[NestedAggregation]
+    with WithSubAgg[NestedAggregation, ElasticAggregation]
+
+private[elasticsearch] final case class Nested(
+  name: String,
+  path: String,
+  meta: Chunk[(String, Json)],
+  subAggregations: Chunk[SingleElasticAggregation]
+) extends NestedAggregation { self =>
+  def meta[B: ElasticPrimitive](key: String, value: B): NestedAggregation =
+    self.copy(meta = Params.addMeta(meta, key, value.toJson))
+
+  def withSubAgg(aggregation: ElasticAggregation): NestedAggregation =
+    self.copy(subAggregations = subAggregations ++ aggregation.singleAggregations)
+
+  private[elasticsearch] def aggregationType: String = "nested"
+
+  private[elasticsearch] def params: Json = Obj("path" -> path.toJson)
+}
+
 sealed trait PercentileRanksAggregation
     extends MetricAggregation
     with HasMeta[PercentileRanksAggregation]
@@ -1538,6 +1560,29 @@ object RangeBound {
       case _: Byte | _: Short | _: Int | _: Long | _: Char => BigDecimal(N.toLong(value))
       case _                                               => BigDecimal(N.toDouble(value))
     }
+}
+
+/** Elasticsearch requires a nested ancestor, optionally separated by other buckets. */
+sealed trait ReverseNestedAggregation
+    extends SingleBucketAggregation
+    with HasMeta[ReverseNestedAggregation]
+    with WithSubAgg[ReverseNestedAggregation, ElasticAggregation]
+
+private[elasticsearch] final case class ReverseNested(
+  name: String,
+  path: Option[String],
+  meta: Chunk[(String, Json)],
+  subAggregations: Chunk[SingleElasticAggregation]
+) extends ReverseNestedAggregation { self =>
+  def meta[B: ElasticPrimitive](key: String, value: B): ReverseNestedAggregation =
+    self.copy(meta = Params.addMeta(meta, key, value.toJson))
+
+  def withSubAgg(aggregation: ElasticAggregation): ReverseNestedAggregation =
+    self.copy(subAggregations = subAggregations ++ aggregation.singleAggregations)
+
+  private[elasticsearch] def aggregationType: String = "reverse_nested"
+
+  private[elasticsearch] def params: Json = path.fold[Json](Obj())(value => Obj("path" -> value.toJson))
 }
 
 sealed trait SamplerAggregation
