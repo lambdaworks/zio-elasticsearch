@@ -946,6 +946,14 @@ object ElasticQuery {
   final def multiMatch(value: String): MultiMatchQuery[Any] =
     MultiMatch(fields = Chunk.empty, value = value, boost = None, matchingType = None, minimumShouldMatch = None)
 
+  /** Find documents similar to the supplied text. */
+  final def moreLikeThis(text: String): MoreLikeThisQuery[Any] = moreLikeThis(LikeInput.Text(text))
+
+  /** Find documents similar to one or more text samples or indexed documents. */
+  final def moreLikeThis(first: LikeInput, rest: LikeInput*): MoreLikeThisQuery[Any] = MoreLikeThis(
+    Chunk.fromIterable(first +: rest)
+  )
+
   /**
    * Constructs a type-safe instance of [[zio.elasticsearch.query.BoolQuery]] with queries that must satisfy the
    * criteria using the specified parameters.

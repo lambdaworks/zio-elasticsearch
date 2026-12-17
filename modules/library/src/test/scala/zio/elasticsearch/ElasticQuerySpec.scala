@@ -4635,6 +4635,20 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(query.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
           assert(queryTs.toJson(fieldPath = None))(equalTo(expected.toJson))
         },
+        test("more like this supports mixed examples and nested fields") {
+          val query = moreLikeThis(LikeInput.Text("alpha"), LikeInput.Document("articles", "42"))
+            .fields(TestDocument.stringField)
+            .unlike("beta")
+            .minDocFreq(1)
+            .minTermFreq(1)
+            .include(true)
+          val expected =
+            """{"more_like_this":{"like":["alpha",{"_index":"articles","_id":"42"}],"fields":["child.stringField"],"unlike":["beta"],"min_term_freq":1,"min_doc_freq":1,"include":true}}"""
+          val simple = """{"more_like_this":{"like":["alpha"],"fields":["title"]}}"""
+          assert(query.toJson(Some("child")))(equalTo(expected.toJson)) && assert(
+            moreLikeThis("alpha").fields("title").toJson(None)
+          )(equalTo(simple.toJson))
+        },
         test("multiMatch") {
           val query                                 = multiMatch("this is a test")
           val queryWithFields                       = multiMatch("this is a test").fields("stringField1", "stringField2")
