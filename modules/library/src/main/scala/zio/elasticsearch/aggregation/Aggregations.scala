@@ -898,6 +898,56 @@ private[elasticsearch] final case class ExtendedStats(
       )
 }
 
+sealed trait NestedAggregation
+    extends SingleBucketAggregation
+    with HasMeta[NestedAggregation]
+    with WithSubAgg[NestedAggregation, ElasticAggregation] {
+  def withSubAgg(aggregation: ReverseNestedAggregation): NestedAggregation
+}
+
+private[elasticsearch] final case class NestedBucket(
+  name: String,
+  path: String,
+  meta: Chunk[(String, Json)],
+  subAggregations: Chunk[SingleElasticAggregation]
+) extends NestedAggregation {
+  def meta[B: ElasticPrimitive](key: String, value: B): NestedAggregation =
+    copy(meta = Params.addMeta(meta, key, value.toJson))
+
+  def withSubAgg(aggregation: ElasticAggregation): NestedAggregation =
+    copy(subAggregations = subAggregations ++ aggregation.singleAggregations)
+
+  def withSubAgg(aggregation: ReverseNestedAggregation): NestedAggregation =
+    copy(subAggregations = subAggregations :+ aggregation)
+
+  private[elasticsearch] def aggregationType: String = "nested"
+
+  private[elasticsearch] def params: Json = Obj("path" -> path.toJson)
+}
+
+// A reverse bucket requires a nested parent, so it cannot be used as a top-level ElasticAggregation.
+sealed trait ReverseNestedAggregation
+    extends SingleElasticAggregation
+    with HasMeta[ReverseNestedAggregation]
+    with WithSubAgg[ReverseNestedAggregation, ElasticAggregation]
+
+private[elasticsearch] final case class ReverseNestedBucket(
+  name: String,
+  path: Option[String],
+  meta: Chunk[(String, Json)],
+  subAggregations: Chunk[SingleElasticAggregation]
+) extends ReverseNestedAggregation {
+  def meta[B: ElasticPrimitive](key: String, value: B): ReverseNestedAggregation =
+    copy(meta = Params.addMeta(meta, key, value.toJson))
+
+  def withSubAgg(aggregation: ElasticAggregation): ReverseNestedAggregation =
+    copy(subAggregations = subAggregations ++ aggregation.singleAggregations)
+
+  private[elasticsearch] def aggregationType: String = "reverse_nested"
+
+  private[elasticsearch] def params: Json = path.fold[Json](Obj())(value => Obj("path" -> value.toJson))
+}
+
 sealed trait FilterAggregation
     extends SingleBucketAggregation
     with HasMeta[FilterAggregation]

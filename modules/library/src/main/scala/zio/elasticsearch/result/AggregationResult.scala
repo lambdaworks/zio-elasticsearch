@@ -51,6 +51,8 @@ object AggregationResult {
       DerivativeAggregationResult,
       ExtendedStatsAggregationResult,
       FilterAggregationResult,
+      NestedAggregationResult,
+      ReverseNestedAggregationResult,
       FiltersAggregationResult,
       HistogramAggregationResult,
       IpRangeAggregationResult,
@@ -451,6 +453,41 @@ object FilterAggregationResult extends AggregationResultDecoder[FilterAggregatio
         subAggregations <- fields.subAggregations
         meta            <- fields.meta
       } yield FilterAggregationResult(docCount = docCount, subAggregations = subAggregations, meta = meta)
+    )
+}
+
+final case class NestedAggregationResult private[elasticsearch] (
+  docCount: Long,
+  subAggregations: Map[String, AggregationResult],
+  meta: Map[String, Json] = Map.empty
+) extends SingleBucketAggregationResult
+
+object NestedAggregationResult extends AggregationResultDecoder[NestedAggregationResult]("nested") {
+  private[elasticsearch] implicit val decoder: JsonDecoder[NestedAggregationResult] =
+    ResultFields.decoder(fields =>
+      for {
+        docCount        <- fields.docCount
+        subAggregations <- fields.subAggregations
+        meta            <- fields.meta
+      } yield NestedAggregationResult(docCount = docCount, subAggregations = subAggregations, meta = meta)
+    )
+}
+
+final case class ReverseNestedAggregationResult private[elasticsearch] (
+  docCount: Long,
+  subAggregations: Map[String, AggregationResult],
+  meta: Map[String, Json] = Map.empty
+) extends SingleBucketAggregationResult
+
+object ReverseNestedAggregationResult
+    extends AggregationResultDecoder[ReverseNestedAggregationResult]("reverse_nested") {
+  private[elasticsearch] implicit val decoder: JsonDecoder[ReverseNestedAggregationResult] =
+    ResultFields.decoder(fields =>
+      for {
+        docCount        <- fields.docCount
+        subAggregations <- fields.subAggregations
+        meta            <- fields.meta
+      } yield ReverseNestedAggregationResult(docCount = docCount, subAggregations = subAggregations, meta = meta)
     )
 }
 

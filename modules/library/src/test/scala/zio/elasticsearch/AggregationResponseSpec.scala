@@ -34,6 +34,12 @@ object AggregationResponseSpec extends ZIOSpecDefault {
             )
           )
         },
+        test("nested and reverse nested counts") {
+          val json    = """{"nested#items":{"doc_count":3,"reverse_nested#parents":{"doc_count":1}}}"""
+          val parents = ReverseNestedAggregationResult(1L, Map.empty)
+          val items   = NestedAggregationResult(3L, Map("parents" -> parents))
+          assert(results(json))(isRight(equalTo(Map("items" -> items))))
+        },
         test("stats") {
           val aggregations =
             """{

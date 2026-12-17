@@ -24,6 +24,26 @@ import zio.{Chunk, NonEmptyChunk}
 
 object ElasticAggregation {
 
+  /** Enter the nested documents at a typed sequence field. */
+  final def nestedAggregation[S, A](name: String, path: Field[S, Seq[A]]): NestedAggregation =
+    nestedAggregation(name, path.toString)
+
+  /** Enter the nested documents at the given mapped path. */
+  final def nestedAggregation(name: String, path: String): NestedAggregation =
+    NestedBucket(name, path, Chunk.empty, Chunk.empty)
+
+  /** Return from a nested bucket to its root documents. */
+  final def reverseNestedAggregation(name: String): ReverseNestedAggregation =
+    ReverseNestedBucket(name, None, Chunk.empty, Chunk.empty)
+
+  /** Return to an enclosing nested path. */
+  final def reverseNestedAggregation(name: String, path: String): ReverseNestedAggregation =
+    ReverseNestedBucket(name, Some(path), Chunk.empty, Chunk.empty)
+
+  /** Return to an enclosing nested sequence field. */
+  final def reverseNestedAggregation[S, A](name: String, path: Field[S, Seq[A]]): ReverseNestedAggregation =
+    reverseNestedAggregation(name, path.toString)
+
   /**
    * Constructs a type-safe instance of [[zio.elasticsearch.aggregation.AvgAggregation]] using the specified parameters.
    *

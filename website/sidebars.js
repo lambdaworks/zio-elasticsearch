@@ -67,6 +67,7 @@ module.exports = {
                     'overview/aggregations/elastic_aggregation_date_range',
                     'overview/aggregations/elastic_aggregation_derivative',
                     'overview/aggregations/elastic_aggregation_extended_stats',
+                    'overview/aggregations/elastic_aggregation_nested',
                     'overview/aggregations/elastic_aggregation_filter',
                     'overview/aggregations/elastic_aggregation_filters',
                     'overview/aggregations/elastic_aggregation_histogram',

@@ -698,6 +698,19 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
             )
           )
         },
+        test("nested buckets accept typed paths and reverse to the root or an ancestor") {
+          val aggregation = nestedAggregation("items", TestDocument.subDocumentList)
+            .withSubAgg(reverseNestedAggregation("parents"))
+          val expected = Obj(
+            "items" -> Obj(
+              "nested" -> Obj("path" -> Str("subDocumentList")),
+              "aggs"   -> Obj("parents" -> Obj("reverse_nested" -> Obj()))
+            )
+          )
+          val ancestor = reverseNestedAggregation("parents", TestDocument.subDocumentList)
+          assert(aggregation.toJson)(equalTo(expected)) &&
+          assert(ancestor.params)(equalTo(Obj("path" -> Str("subDocumentList"))))
+        },
         test("filter") {
           val query                         = term(TestDocument.stringField, "test")
           val aggregation                   = filterAggregation("aggregation", query)

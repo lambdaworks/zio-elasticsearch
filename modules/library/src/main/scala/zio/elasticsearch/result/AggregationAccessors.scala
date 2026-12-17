@@ -130,6 +130,14 @@ abstract class AggregationAccessors[R, E] private[elasticsearch] () {
   final def asFilterAggregation(name: String): ZIO[R, E, Option[FilterAggregationResult]] =
     aggregationAs[FilterAggregationResult](name)
 
+  /** Retrieve a nested bucket and its sub-aggregations. */
+  final def asNestedAggregation(name: String): ZIO[R, E, Option[NestedAggregationResult]] =
+    aggregationAs[NestedAggregationResult](name)
+
+  /** Retrieve a reverse nested bucket and its sub-aggregations. */
+  final def asReverseNestedAggregation(name: String): ZIO[R, E, Option[ReverseNestedAggregationResult]] =
+    aggregationAs[ReverseNestedAggregationResult](name)
+
   /**
    * Retrieves the `filters` aggregation with the given name.
    *
