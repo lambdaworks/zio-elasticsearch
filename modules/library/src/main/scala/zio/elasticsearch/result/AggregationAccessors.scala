@@ -350,6 +350,18 @@ abstract class AggregationAccessors[R, E] private[elasticsearch] () {
     aggregationAs[TermsAggregationResult](name)
 
   /**
+   * Retrieves the `top_hits` aggregation with the given name.
+   *
+   * @param name
+   *   the name of the aggregation to retrieve
+   * @return
+   *   an effect that produces the aggregation as an instance of [[TopHitsAggregationResult]], or `None` if there is no
+   *   aggregation with the given name. It fails with a [[DecodingException]] if the aggregation is of another type.
+   */
+  final def asTopHitsAggregation(name: String): ZIO[R, E, Option[TopHitsAggregationResult]] =
+    aggregationAs[TopHitsAggregationResult](name)
+
+  /**
    * Retrieves the `value_count` aggregation with the given name.
    *
    * @param name

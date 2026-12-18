@@ -16,11 +16,13 @@
 
 package zio.elasticsearch.result
 
-import zio.Chunk
+import zio.elasticsearch.executor.response.Hits
 import zio.json.JsonDecoder
 import zio.json.ast.Json
 import zio.json.ast.Json.{Arr, Num, Obj, Str}
-import zio.prelude.Validation
+import zio.prelude.{Validation, ZValidation}
+import zio.schema.Schema
+import zio.{Chunk, IO, ZIO}
 
 import scala.reflect.ClassTag
 
@@ -67,6 +69,7 @@ object AggregationResult {
       StatsAggregationResult,
       SumAggregationResult,
       TermsAggregationResult,
+      TopHitsAggregationResult,
       ValueCountAggregationResult,
       WeightedAvgAggregationResult
     ).flatMap(result => result.typedKeys.map(_ -> result.widenedDecoder)).toMap
@@ -957,6 +960,48 @@ object TermsAggregationBucketResult {
         keyAsString = keyAsString,
         docCount = docCount,
         subAggregations = subAggregations
+      )
+    )
+}
+
+/**
+ * Ranked documents returned by a top_hits aggregation.
+ * @param hits
+ *   the selected page in rank order
+ * @param total
+ *   the reported hit count without its relation, or None when absent
+ * @param maxScore
+ *   the maximum score when Elasticsearch returns it
+ * @param meta
+ *   user-defined aggregation metadata
+ */
+final case class TopHitsAggregationResult private[elasticsearch] (
+  hits: Chunk[Item],
+  total: Option[Long],
+  maxScore: Option[Double],
+  meta: Map[String, Json] = Map.empty
+) extends AggregationResult {
+
+  /** Decode the selected sources, reporting all invalid documents together. */
+  def documentAs[A: Schema]: IO[DecodingException, Chunk[A]] =
+    ZIO.fromEither {
+      ZValidation.validateAll(hits.map(item => ZValidation.fromEither(item.documentAs[A]))).toEitherWith { errors =>
+        DecodingException(s"Could not parse all documents successfully: ${errors.map(_.message).mkString(", ")}")
+      }
+    }
+}
+
+object TopHitsAggregationResult extends AggregationResultDecoder[TopHitsAggregationResult]("top_hits") {
+  private[elasticsearch] implicit val decoder: JsonDecoder[TopHitsAggregationResult] =
+    ResultFields.decoder(fields =>
+      for {
+        hits <- fields.required[Hits]("hits")
+        meta <- fields.meta
+      } yield TopHitsAggregationResult(
+        hits.hits.map(hit => Item.fromHit(hit, Map.empty)),
+        hits.total.map(_.value),
+        hits.maxScore,
+        meta
       )
     )
 }

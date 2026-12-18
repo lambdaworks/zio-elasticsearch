@@ -101,6 +101,7 @@ import zio.elasticsearch.result.{
   TermSuggestOption,
   TermsAggregationBucketResult,
   TermsAggregationResult,
+  TopHitsAggregationResult,
   UpdateByQueryResult,
   VersionConflictException
 }
@@ -1588,6 +1589,55 @@ object HttpExecutorSpec extends IntegrationSpec {
                              )
                 agg <- aggsRes.asTermsAggregation("aggregationString")
               } yield assert(agg.map(_.buckets.size))(isSome(equalTo(1)))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("terms aggregation with top hits sub aggregation") {
+          checkOnce(genTestDocument) { sample =>
+            val docs = for {
+              group <- List("zio scala", "zio search")
+              rank  <- List(1, 2, 3)
+            } yield sample.copy(stringField = group, intField = rank)
+            val top = topHitsAggregation("latest")
+              .sort(sortBy(TestDocument.intField).order(Desc))
+              .from(1)
+              .size(2)
+              .includes("*")
+              .excludes("unused")
+              .highlights(highlight(TestDocument.stringField))
+            val grouped = termsAggregation("groups", TestDocument.stringField.keyword).withSubAgg(top)
+            for {
+              _ <-
+                ZIO.foreachDiscard(docs.zipWithIndex) { case (doc, index) =>
+                  Elasticsearch.execute(
+                    ElasticRequest.upsert[TestDocument](firstSearchIndex, DocumentId(index.toString), doc).refreshTrue
+                  )
+                }
+              result <-
+                Elasticsearch
+                  .execute(
+                    ElasticRequest.search(firstSearchIndex, matches(TestDocument.stringField, "zio")).aggregate(grouped)
+                  )
+                  .asTermsAggregation("groups")
+              groups <- ZIO.foreach(result.toList.flatMap(_.buckets.toList)) { bucket =>
+                          for {
+                            topHits   <- ZIO.fromEither(bucket.subAggregationAs[TopHitsAggregationResult]("latest"))
+                            hits      <- ZIO.fromOption(topHits).orElseFail(DecodingException("Missing latest"))
+                            documents <- hits.documentAs[TestDocument]
+                          } yield (
+                            documents.map(_.intField),
+                            documents.map(_.stringField).distinct,
+                            hits.hits.forall(_.highlight.nonEmpty)
+                          )
+                        }
+            } yield assertTrue(
+              groups.size == 2,
+              groups.forall(_._1 == Chunk(2, 1)),
+              groups.map(_._2).toSet == Set(Chunk("zio scala"), Chunk("zio search")),
+              groups.forall(_._3)
+            )
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),

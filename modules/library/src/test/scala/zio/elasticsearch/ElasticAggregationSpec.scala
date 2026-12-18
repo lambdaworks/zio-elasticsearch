@@ -8,7 +8,7 @@ import zio.elasticsearch.query.sort.SortOrder.{Asc, Desc}
 import zio.elasticsearch.query.sort.{SortByFieldOptions, SortOrder}
 import zio.elasticsearch.script.Script
 import zio.elasticsearch.utils._
-import zio.json.ast.Json.{Num, Obj, Str}
+import zio.json.ast.Json.{Arr, Num, Obj, Str}
 import zio.test.Assertion.{equalTo, isLeft, isRight}
 import zio.test._
 import zio.{Chunk, NonEmptyChunk}
@@ -2184,6 +2184,32 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
             )
           )
         },
+        test("topHits") {
+          val order = ElasticSort.sortBy("date")
+          val hl    = ElasticHighlight.highlight("title")
+          val agg   = topHitsAggregation("latest")
+            .size(2)
+            .from(1)
+            .sort(order)
+            .sort(order)
+            .includes("title")
+            .includes(TestDocument.stringField)
+            .excludes("secret")
+            .excludes("private")
+            .highlights(hl)
+          assertTrue(
+            agg == TopHits(
+              "latest",
+              Chunk.empty,
+              Some(2),
+              Some(1),
+              Chunk(order, order),
+              Chunk("title", "stringField"),
+              Chunk("secret", "private"),
+              Some(hl)
+            )
+          )
+        },
         test("valueCount") {
           val aggregation              = valueCountAggregation("aggregation", "testField")
           val aggregationTs            = valueCountAggregation("aggregation", TestDocument.stringField)
@@ -4328,6 +4354,25 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
           assert(aggregationWithSize.toJson)(equalTo(expectedWithSize.toJson)) &&
           assert(aggregationWithAllParams.toJson)(equalTo(expectedWithAllParams.toJson)) &&
           assert(aggregationWithMinDocCountAndMeta.toJson)(equalTo(expectedAggregationWithMinDocCountAndMeta.toJson))
+        },
+        test("topHits") {
+          val agg = topHitsAggregation("latest")
+            .size(2)
+            .from(1)
+            .includes("title")
+            .includes("tag")
+            .excludes("secret")
+            .excludes("draft")
+          val query    = termsAggregation("tags", "tag").withSubAgg(agg)
+          val expected =
+            """{"tags":{"terms":{"field":"tag"},"aggs":{"latest":{"top_hits":{"size":2,"from":1,"_source":{"includes":["title","tag"],"excludes":["secret","draft"]}}}}}}"""
+          val order = ElasticSort.sortBy("date")
+          val hl    = ElasticHighlight.highlight("title")
+          assert(query.toJson)(equalTo(expected.toJson)) &&
+          assertTrue(
+            topHitsAggregation("latest").sort(order).sort(order).highlights(hl).params ==
+              Obj("sort" -> Arr(order.toJson, order.toJson), "highlight" -> hl.toJson(None))
+          )
         },
         test("valueCount") {
           val aggregation           = valueCountAggregation("aggregation", "testField")
