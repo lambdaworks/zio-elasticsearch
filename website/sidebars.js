@@ -97,6 +97,7 @@ module.exports = {
                 items: [
                     'overview/elastic_request',
                     'overview/requests/elastic_request_aggregate',
+                    'overview/requests/elastic_request_aliases',
                     'overview/requests/elastic_request_bulk',
                     'overview/requests/elastic_request_close_index',
                     'overview/requests/elastic_request_count',
