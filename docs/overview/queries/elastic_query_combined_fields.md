@@ -4,7 +4,7 @@ title: "Combined Fields Query"
 description: "How to search several text fields as if they were one combined field with the Elasticsearch Combined Fields query in ZIO Elasticsearch."
 ---
 
-The `CombinedFields` query analyzes the query text and searches it across several text fields as if their contents had been indexed into one combined field. All fields must use the same search analyzer.
+The `CombinedFields` query analyzes the query text and searches it across several text fields as if their contents had been indexed into one combined field. All fields must use the same search analyzer. This query requires Elasticsearch 7.13 or newer.
 
 In order to use the `CombinedFields` query import the following:
 ```scala
@@ -14,15 +14,15 @@ import zio.elasticsearch.ElasticQuery._
 
 You can create a `CombinedFields` query using the `combinedFields` method this way:
 ```scala
-val query: CombinedFieldsQuery[Any] = combinedFields(value = "database systems", field = "title", fields = "abstract", "body")
+val query: CombinedFieldsQuery[Any] = combinedFields(value = "database systems", field = "title", fields = "summary", "body")
 ```
 
 You can create a [type-safe](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_zio_prelude_schema) `CombinedFields` query using the `combinedFields` method this way:
 ```scala
-val query: CombinedFieldsQuery[Document] = combinedFields(value = "database systems", field = Document.title, fields = Document.abstract, Document.body)
+val query: CombinedFieldsQuery[Document] = combinedFields(value = "database systems", field = Document.title, fields = Document.summary, Document.body)
 ```
 
-Per-field boosts can be set with the `^` notation in the field name:
+Per-field boosts can be set with the `^` notation in the field name, which is available only when fields are passed as `String` values. Elasticsearch rejects field boosts lower than `1` for this query (e.g. `title^0.5`):
 ```scala
 val query: CombinedFieldsQuery[Any] = combinedFields(value = "database systems", field = "title^2", fields = "body")
 ```
@@ -58,7 +58,10 @@ If you want to change the `boost`, you can use the `boost` method:
 val queryWithBoost: CombinedFieldsQuery[Document] = combinedFields(value = "database systems", field = Document.title, fields = Document.body).boost(2.2)
 ```
 
-Use `name` to identify the query in Elasticsearch’s `matched_queries` response.
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: CombinedFieldsQuery[Document] = combinedFields(value = "database systems", field = Document.title, fields = Document.body).name("name")
+```
 
 When a `CombinedFields` query is used inside a [`Nested`](https://lambdaworks.github.io/zio-elasticsearch/overview/queries/elastic_query_nested) query, the nested path is prepended to every field:
 ```scala

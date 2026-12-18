@@ -44,6 +44,7 @@ import zio.elasticsearch.domain.{
   PartialTestDocument,
   ShapeDocument,
   TestDocument,
+  TestNestedField,
   TestSubDocument
 }
 import zio.elasticsearch.query.DistanceUnit.Kilometers
@@ -3685,26 +3686,41 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("combined fields query") {
-          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+          checkOnce(genDocumentId, genTestSubDocument, genDocumentId, genTestSubDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
+              val document =
+                firstDocument.copy(
+                  stringField = "quick brown",
+                  nestedField = firstDocument.nestedField.copy(stringField = "fox")
+                )
+              val partialDocument =
+                secondDocument.copy(
+                  stringField = "quick red",
+                  nestedField = secondDocument.nestedField.copy(stringField = "dog")
+                )
+              val anyTermQuery = combinedFields(
+                "quick fox",
+                TestSubDocument.stringField,
+                TestSubDocument.nestedField / TestNestedField.stringField
+              )
+              val allTermsQuery = anyTermQuery.operator(Operator.And)
+
               for {
-                _              <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
-                document        = firstDocument.copy(stringField = "the quick brown fox")
-                partialDocument = secondDocument.copy(stringField = "the quick red dog")
-                _              <- Elasticsearch.execute(
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
                        ElasticRequest
                          .bulk(
-                           ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, document),
-                           ElasticRequest.upsert[TestDocument](firstSearchIndex, secondDocumentId, partialDocument)
+                           ElasticRequest.upsert[TestSubDocument](firstSearchIndex, firstDocumentId, document),
+                           ElasticRequest.upsert[TestSubDocument](firstSearchIndex, secondDocumentId, partialDocument)
                          )
                          .refreshTrue
                      )
-                anyTermQuery  = combinedFields("quick fox", TestDocument.stringField)
-                allTermsQuery = combinedFields("quick fox", TestDocument.stringField).operator(Operator.And)
-                anyTermRes   <-
-                  Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, anyTermQuery)).documentAs[TestDocument]
-                allTermsRes <-
-                  Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, allTermsQuery)).documentAs[TestDocument]
+                anyTermRes <- Elasticsearch
+                                .execute(ElasticRequest.search(firstSearchIndex, anyTermQuery))
+                                .documentAs[TestSubDocument]
+                allTermsRes <- Elasticsearch
+                                 .execute(ElasticRequest.search(firstSearchIndex, allTermsQuery))
+                                 .documentAs[TestSubDocument]
               } yield assert(anyTermRes)(hasSameElements(List(document, partialDocument))) &&
                 assert(allTermsRes)(equalTo(Chunk(document)))
           }

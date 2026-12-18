@@ -204,7 +204,8 @@ sealed trait CombinedFieldsQuery[S]
     extends ElasticQuery[S]
     with HasBoost[CombinedFieldsQuery[S]]
     with HasMinimumShouldMatch[CombinedFieldsQuery[S]]
-    with HasQueryName[CombinedFieldsQuery[S]] {
+    with HasQueryName[CombinedFieldsQuery[S]]
+    with HasZeroTermsQuery[CombinedFieldsQuery[S]] {
 
   /**
    * Sets the `auto_generate_synonyms_phrase_query` parameter for the [[zio.elasticsearch.query.CombinedFieldsQuery]].
@@ -228,18 +229,6 @@ sealed trait CombinedFieldsQuery[S]
    *   an instance of the [[zio.elasticsearch.query.CombinedFieldsQuery]] enriched with the `operator` parameter.
    */
   def operator(value: Operator): CombinedFieldsQuery[S]
-
-  /**
-   * Sets the `zero_terms_query` parameter for the [[zio.elasticsearch.query.CombinedFieldsQuery]], which decides what
-   * is returned when the analyzer removes all terms of the query text.
-   *
-   * @param value
-   *   the [[zio.elasticsearch.query.ZeroTermsQuery]] to use
-   * @return
-   *   an instance of the [[zio.elasticsearch.query.CombinedFieldsQuery]] enriched with the `zero_terms_query`
-   *   parameter.
-   */
-  def zeroTermsQuery(value: ZeroTermsQuery): CombinedFieldsQuery[S]
 }
 
 private[elasticsearch] final case class CombinedFields[S](

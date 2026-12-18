@@ -420,8 +420,12 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           )
         },
         test("combinedFields") {
-          val query              = combinedFields("this is a test", "stringField1", "stringField2")
-          val queryTs            = combinedFields("this is a test", TestDocument.stringField, TestDocument.stringField.raw)
+          val query   = combinedFields("this is a test", "stringField1", "stringField2")
+          val queryTs = combinedFields(
+            "this is a test",
+            TestSubDocument.stringField,
+            TestSubDocument.nestedField / TestNestedField.stringField
+          )
           val queryWithAllParams = combinedFields("this is a test", TestDocument.stringField)
             .operator(Operator.And)
             .minimumShouldMatch(2)
@@ -446,8 +450,8 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           ) &&
           assert(queryTs)(
             equalTo(
-              CombinedFields[TestDocument](
-                fields = Chunk("stringField", "stringField.raw"),
+              CombinedFields[TestSubDocument](
+                fields = Chunk("stringField", "nestedField.stringField"),
                 value = "this is a test",
                 autoGenerateSynonymsPhraseQuery = None,
                 boost = None,
@@ -3251,8 +3255,12 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryTs.toJson(fieldPath = None))(equalTo(expected.toJson))
         },
         test("combinedFields") {
-          val query                                 = combinedFields("this is a test", "stringField1", "stringField2")
-          val queryTs                               = combinedFields("this is a test", TestDocument.stringField, TestDocument.stringField.raw)
+          val query   = combinedFields("this is a test", "stringField1", "stringField2")
+          val queryTs = combinedFields(
+            "this is a test",
+            TestSubDocument.stringField,
+            TestSubDocument.nestedField / TestNestedField.stringField
+          )
           val queryWithPercentageMinimumShouldMatch = combinedFields("this is a test", "stringField")
             .operator(Operator.Or)
             .zeroTermsQuery(ZeroTermsQuery.None)
@@ -3282,7 +3290,7 @@ object ElasticQuerySpec extends ZIOSpecDefault {
               |{
               |  "combined_fields": {
               |    "query": "this is a test",
-              |    "fields": [ "stringField", "stringField.raw" ]
+              |    "fields": [ "stringField", "nestedField.stringField" ]
               |  }
               |}
               |""".stripMargin
