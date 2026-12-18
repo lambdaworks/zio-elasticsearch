@@ -774,6 +774,13 @@ object AggregationResponseSpec extends ZIOSpecDefault {
         }
       ),
       suite("decoding sub aggregations and meta")(
+        test("nested aggregation with reverse nested sub aggregation and meta") {
+          val json =
+            """{"nested#items":{"doc_count":3,"meta":{"scope":"children"},"reverse_nested#parents":{"doc_count":1}}}"""
+          val parents = ReverseNestedAggregationResult(1L, Map.empty)
+          val items   = NestedAggregationResult(3L, Map("parents" -> parents), Map("scope" -> Str("children")))
+          assert(results(json))(isRight(equalTo(Map("items" -> items))))
+        },
         test("sub aggregations of a missing aggregation") {
           val aggregations =
             """{

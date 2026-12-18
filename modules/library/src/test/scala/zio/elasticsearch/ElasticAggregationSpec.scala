@@ -1337,6 +1337,14 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
             )
           )
         },
+        test("nested") {
+          val parents = reverseNestedAggregation("parents")
+          val items   = nestedAggregation("items", TestDocument.subDocumentList)
+          assert(items)(equalTo(Nested("items", "subDocumentList", Chunk.empty, Chunk.empty))) &&
+          assert(items.meta("scope", "children").withSubAgg(parents))(
+            equalTo(Nested("items", "subDocumentList", Chunk("scope" -> Str("children")), Chunk(parents)))
+          )
+        },
         test("percentileRanks") {
           val aggregation            = percentileRanksAggregation("aggregation", "testField", 5, 6)
           val aggregationTs          = percentileRanksAggregation("aggregation", TestSubDocument.intField, 5, 6)
@@ -1613,6 +1621,22 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                 subAggregations = Chunk.empty
               )
             )
+          )
+        },
+        test("reverse nested") {
+          val tags    = termsAggregation("tags", "tags")
+          val parents = reverseNestedAggregation("parents")
+          assert(parents)(equalTo(ReverseNested("parents", None, Chunk.empty, Chunk.empty))) &&
+          assert(reverseNestedAggregation("parents", "items").meta("scope", "ancestor").withSubAgg(tags))(
+            equalTo(ReverseNested("parents", Some("items"), Chunk("scope" -> Str("ancestor")), Chunk(tags)))
+          )
+        },
+        test("reverse nested under terms") {
+          val tags    = termsAggregation("tags", "tags")
+          val parents = reverseNestedAggregation("parents").withSubAgg(tags)
+          val users   = termsAggregation("users", "comments.username").withSubAgg(parents)
+          assert(nestedAggregation("comments", "comments").withSubAgg(users))(
+            equalTo(Nested("comments", "comments", Chunk.empty, Chunk(users)))
           )
         },
         test("sampler") {
@@ -3621,6 +3645,22 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
           assert(aggregationWithSubAggregation.toJson)(equalTo(expectedWithSubAggregation.toJson)) &&
           assert(multipleAggregations.toJson)(equalTo("{}".toJson))
         },
+        test("nested") {
+          val items = nestedAggregation("items", TestDocument.subDocumentList)
+            .meta("scope", "children")
+            .withSubAgg(reverseNestedAggregation("parents"))
+          assert(items.toJson)(
+            equalTo(
+              Obj(
+                "items" -> Obj(
+                  "nested" -> Obj("path" -> Str("subDocumentList")),
+                  "meta"   -> Obj("scope" -> Str("children")),
+                  "aggs"   -> Obj("parents" -> Obj("reverse_nested" -> Obj()))
+                )
+              )
+            )
+          )
+        },
         test("percentileRanks") {
           val aggregation            = percentileRanksAggregation("aggregation", "testField", 5, 6)
           val aggregationTs          = percentileRanksAggregation("aggregation", TestSubDocument.intField, 5, 6)
@@ -3890,6 +3930,22 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
           assert(aggregationWithKeyed.toJson)(equalTo(expectedWithKeyed.toJson)) &&
           assert(aggregationWithSubAggregation.toJson)(equalTo(expectedWithSubAggregation.toJson)) &&
           assert(aggregationWithMixedTypes.toJson)(equalTo(expectedWithMixedTypes.toJson))
+        },
+        test("reverse nested") {
+          val parents = reverseNestedAggregation("parents", TestDocument.subDocumentList)
+            .meta("scope", "ancestor")
+            .withSubAgg(minAggregation("lowest", "price"))
+          assert(parents.toJson)(
+            equalTo(
+              Obj(
+                "parents" -> Obj(
+                  "reverse_nested" -> Obj("path" -> Str("subDocumentList")),
+                  "meta"           -> Obj("scope" -> Str("ancestor")),
+                  "aggs"           -> Obj("lowest" -> Obj("min" -> Obj("field" -> Str("price"))))
+                )
+              )
+            )
+          )
         },
         test("sampler") {
           val aggWithSubAgg = ElasticAggregation.samplerAggregation(

@@ -60,10 +60,11 @@ import zio.elasticsearch.query.{
   GeoShapeQuery,
   InnerHits,
   MinimumShouldMatch,
-  ParentIdQuery
+  ParentIdQuery,
+  ZeroTermsQuery
 }
 import zio.elasticsearch.request.UpdateConflicts.{Abort, Proceed}
-import zio.elasticsearch.request.{AliasAction, CreationOutcome, DeletionOutcome, OpType}
+import zio.elasticsearch.request.{AliasAction, CreationOutcome, DeletionOutcome, OpType, SearchType}
 import zio.elasticsearch.result.{
   BucketMetricValueAggregationResult,
   CompletionSuggestOption,
@@ -88,10 +89,12 @@ import zio.elasticsearch.result.{
   MissingAggregationResult,
   MultiGetItem,
   MultiSearchItem,
+  NestedAggregationResult,
   PhraseSuggestOption,
   RangeAggregationBucketResult,
   RangeAggregationResult,
   ReindexResult,
+  ReverseNestedAggregationResult,
   SamplerAggregationResult,
   SimpleValueAggregationResult,
   StatsAggregationResult,
@@ -1464,6 +1467,68 @@ object HttpExecutorSpec extends IntegrationSpec {
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("nested aggregation with reverse nested sub aggregation") {
+          checkOnce(genDocumentId, genTestDocument) { (id, document) =>
+            val aggregation = nestedAggregation("children", TestDocument.subDocumentList)
+              .withSubAgg(reverseNestedAggregation("parents"))
+            val parents  = ReverseNestedAggregationResult(1L, Map.empty)
+            val expected = NestedAggregationResult(document.subDocumentList.size.toLong, Map("parents" -> parents))
+            for {
+              _ <-
+                Elasticsearch.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, id, document).refreshTrue)
+              result <- Elasticsearch
+                          .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                          .asNestedAggregation("children")
+            } yield assert(result)(isSome(equalTo(expected)))
+          }
+        } @@ around(
+          Elasticsearch.execute(
+            ElasticRequest.createIndex(
+              firstSearchIndex,
+              """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
+            )
+          ),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("nested aggregation with terms and reverse nested sub aggregations") {
+          checkOnce(genDocumentId, genTestDocument, genTestSubDocument) { (id, original, child) =>
+            val user        = child.copy(stringField = "alice")
+            val document    = original.copy(subDocumentList = List(user, user))
+            val aggregation = nestedAggregation("children", TestDocument.subDocumentList)
+              .withSubAgg(
+                termsAggregation("users", "subDocumentList.stringField").withSubAgg(reverseNestedAggregation("parents"))
+              )
+            val parents = ReverseNestedAggregationResult(1L, Map.empty)
+            val users   = TermsAggregationResult(
+              docErrorCount = 0,
+              sumOtherDocCount = 0,
+              buckets = Chunk(
+                TermsAggregationBucketResult(
+                  key = "alice",
+                  keyAsString = None,
+                  docCount = 2,
+                  subAggregations = Map("parents" -> parents)
+                )
+              )
+            )
+            val expected = NestedAggregationResult(2L, Map("users" -> users))
+            for {
+              _ <-
+                Elasticsearch.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, id, document).refreshTrue)
+              result <- Elasticsearch
+                          .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                          .asNestedAggregation("children")
+            } yield assert(result)(isSome(equalTo(expected)))
+          }
+        } @@ around(
+          Elasticsearch.execute(
+            ElasticRequest.createIndex(
+              firstSearchIndex,
+              """{ "mappings": { "properties": { "subDocumentList": { "type": "nested", "properties": { "stringField": { "type": "keyword" } } } } } }"""
+            )
+          ),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("multiple terms aggregations") {
@@ -3550,6 +3615,47 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
+        test("match phrase zeroTermsQuery can match all for a stop-word-only query") {
+          checkOnce(genDocumentId, genTestDocument) { (id, source) =>
+            val document = source.copy(stringField = "visible")
+            val query    = matchPhrase(TestDocument.stringField, "zero")
+            for {
+              _ <-
+                Elasticsearch.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, id, document).refreshTrue)
+              none <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+              all  <- Elasticsearch
+                       .execute(ElasticRequest.search(firstSearchIndex, query.zeroTermsQuery(ZeroTermsQuery.All)))
+                       .documentAs[TestDocument]
+            } yield assert(none)(Assertion.isEmpty) && assert(all)(Assertion.contains(document))
+          }
+        } @@ around(
+          Elasticsearch.execute(
+            ElasticRequest.createIndex(
+              firstSearchIndex,
+              """{
+                |  "settings": {
+                |    "analysis": {
+                |      "filter": {
+                |        "zero_term_filter": { "type": "stop", "stopwords": ["zero"] }
+                |      },
+                |      "analyzer": {
+                |        "zero_term_analyzer": {
+                |          "tokenizer": "standard",
+                |          "filter": ["lowercase", "zero_term_filter"]
+                |        }
+                |      }
+                |    }
+                |  },
+                |  "mappings": {
+                |    "properties": {
+                |      "stringField": { "type": "text", "analyzer": "zero_term_analyzer" }
+                |    }
+                |  }
+                |}""".stripMargin
+            )
+          ),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
         test("match phrase prefix query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
@@ -4233,6 +4339,121 @@ object HttpExecutorSpec extends IntegrationSpec {
                 equalTo(Chunk((documentId, Option.empty[Long], Option.empty[Long], Option.empty[Long])))
               )
           }
+        }
+      ) @@ around(
+        Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+        Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+      ) @@ shrinks(0),
+      suite("search with execution parameters")(
+        test("return the score explanation of each hit when requested") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              withExplanation <-
+                Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchAll).explain(true)).flatMap(_.items)
+              withoutExplanation <-
+                Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchAll)).flatMap(_.items)
+            } yield assert(withExplanation.map(item => (item.id, item.explanation.isDefined)))(
+              equalTo(Chunk((documentId, true)))
+            ) && assert(withoutExplanation.map(item => (item.id, item.explanation)))(
+              equalTo(Chunk((documentId, Option.empty[Json])))
+            )
+          }
+        },
+        test("stop collecting documents on each shard after the given number when terminateAfter is set") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
+              for {
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
+                       ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
+                     )
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
+                         .refreshTrue
+                     )
+                request          = ElasticRequest.search(firstSearchIndex, matchAll).terminateAfter(1)
+                result          <- Elasticsearch.execute(request)
+                items           <- result.items
+                terminatedEarly <- result.terminatedEarly
+                aggregated      <-
+                  Elasticsearch.execute(request.aggregate(maxAggregation("max", TestDocument.intField)))
+                aggregatedTerminatedEarly <- aggregated.terminatedEarly
+                notTerminated             <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchAll))
+                notTerminatedEarly        <- notTerminated.terminatedEarly
+              } yield assert(items)(hasSize(equalTo(1))) && assert(terminatedEarly)(isTrue) &&
+                assert(aggregatedTerminatedEarly)(isTrue) && assert(notTerminatedEarly)(isFalse)
+          }
+        },
+        test("return only the documents with at least the given score when minScore is set") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              below <-
+                Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchAll).minScore(0.5)).flatMap(_.items)
+              above <-
+                Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchAll).minScore(1.5)).flatMap(_.items)
+            } yield assert(below.map(_.id))(equalTo(Chunk(documentId))) && assert(above)(isEmpty)
+          }
+        },
+        test("accept preference, search type, partial results and timeout parameters") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            val request =
+              ElasticRequest
+                .search(firstSearchIndex, matchAll)
+                .allowPartialSearchResults(false)
+                .preference("_local")
+                .searchType(SearchType.DfsQueryThenFetch)
+                .timeout(Duration.ofSeconds(10))
+
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              search      <- Elasticsearch.execute(request).documentAs[TestDocument]
+              aggregate   <- Elasticsearch.execute(request.aggregate(maxAggregation("max", TestDocument.intField)))
+              aggregated  <- aggregate.documentAs[TestDocument]
+              multiSearch <- Elasticsearch.execute(ElasticRequest.multiSearch(request, request.explain(true)))
+              results     <- multiSearch.results
+              explained   <- results(1).items
+            } yield assert(search)(equalTo(Chunk(document))) &&
+              assert(aggregated)(equalTo(Chunk(document))) &&
+              assert(results)(hasSize(equalTo(2))) &&
+              assert(explained.map(item => (item.id, item.explanation.isDefined)))(equalTo(Chunk((documentId, true))))
+          }
+        },
+        test("stream with preference, search type, partial results and timeout parameters") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            val request =
+              ElasticRequest
+                .search(firstSearchIndex, matchAll)
+                .allowPartialSearchResults(false)
+                .preference("_local")
+                .searchType(SearchType.DfsQueryThenFetch)
+                .timeout(Duration.ofSeconds(10))
+
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              scroll      <- Elasticsearch.stream(request, StreamConfig.Scroll).map(_.id).runCollect
+              searchAfter <- Elasticsearch.stream(request, StreamConfig.SearchAfter).map(_.id).runCollect
+            } yield assert(scroll)(equalTo(Chunk(documentId))) && assert(searchAfter)(equalTo(Chunk(documentId)))
+          }
+        },
+        test("fail with an Elasticsearch error for an invalid preference") {
+          assertZIO(
+            Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchAll).preference("_invalid")).exit
+          )(fails(isSubtype[ElasticHttpException](hasField("status", _.status, equalTo(400)))))
         }
       ) @@ around(
         Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
