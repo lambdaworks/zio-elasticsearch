@@ -34,9 +34,9 @@ sealed trait Property {
 }
 
 /**
- * A property that can be used as a multi-field of a `keyword` or `text` property: any property except `object` and
- * `nested` ones, and except `keyword` and `text` properties that have multi-fields themselves, since a multi-field
- * cannot have multi-fields.
+ * A property that can be used as a multi-field of a `keyword` or `text` property: any property except `object`,
+ * `nested`, `dense_vector` and `geo_shape` ones, which Elasticsearch does not accept as multi-fields, and except
+ * `keyword` and `text` properties that have multi-fields themselves, since a multi-field cannot have multi-fields.
  */
 sealed trait LeafProperty extends Property
 
@@ -126,7 +126,7 @@ private[elasticsearch] final case class DatePropertyOptions(name: String, params
     json("date", params)
 }
 
-sealed trait DenseVectorProperty extends LeafProperty
+sealed trait DenseVectorProperty extends Property
 
 private[elasticsearch] final case class DenseVectorPropertyOptions(name: String, dims: Int)
     extends DenseVectorProperty {
@@ -157,7 +157,7 @@ private[elasticsearch] final case class GeoPointPropertyOptions(name: String, pa
     json("geo_point", params)
 }
 
-sealed trait GeoShapeProperty extends LeafProperty
+sealed trait GeoShapeProperty extends Property
 
 private[elasticsearch] final case class GeoShapePropertyOptions(name: String) extends GeoShapeProperty {
 

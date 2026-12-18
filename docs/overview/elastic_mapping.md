@@ -76,7 +76,7 @@ val addresses =
   )
 ```
 
-Multi-fields index the same value in other ways. They are added to `keyword` and `text` properties with `fields`, and are searched as `field.name`. Any property except `object` and `nested` ones can be a multi-field, but a multi-field cannot have multi-fields of its own, so a property that `fields` was called on cannot be passed to `fields`:
+Multi-fields index the same value in other ways. They are added to `keyword` and `text` properties with `fields`, and are searched as `field.name`. Any property except `object`, `nested`, `dense_vector` and `geo_shape` ones can be a multi-field, but a multi-field cannot have multi-fields of its own, so a property that `fields` was called on cannot be passed to `fields`:
 ```scala
 // `title` can be searched as text, and `title.raw` as a keyword
 val title = textProperty("title").fields(keywordProperty("raw"))

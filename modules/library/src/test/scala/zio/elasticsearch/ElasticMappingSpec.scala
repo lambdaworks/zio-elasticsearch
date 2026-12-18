@@ -223,6 +223,29 @@ object ElasticMappingSpec extends ZIOSpecDefault {
             """
           })(Assertion.isLeft)
         },
+        test("dense_vector and geo_shape properties cannot be multi-fields") {
+          assertZIO(typeCheck {
+            """
+              import zio.elasticsearch.ElasticMapping.{booleanProperty, geoPointProperty, textProperty}
+
+              textProperty("title").fields(geoPointProperty("point"), booleanProperty("flag"))
+            """
+          })(Assertion.isRight) &&
+          assertZIO(typeCheck {
+            """
+              import zio.elasticsearch.ElasticMapping.{denseVectorProperty, textProperty}
+
+              textProperty("title").fields(denseVectorProperty("vector", 3))
+            """
+          })(Assertion.isLeft) &&
+          assertZIO(typeCheck {
+            """
+              import zio.elasticsearch.ElasticMapping.{geoShapeProperty, keywordProperty}
+
+              keywordProperty("tag").fields(geoShapeProperty("shape"))
+            """
+          })(Assertion.isLeft)
+        },
         test("dynamic mapping values") {
           def json(value: DynamicMapping): String = mapping().dynamic(value).toJson.toString
 
