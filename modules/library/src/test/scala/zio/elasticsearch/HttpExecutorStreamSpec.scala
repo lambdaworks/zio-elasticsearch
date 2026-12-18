@@ -25,6 +25,7 @@ import zio.elasticsearch.ElasticHighlight.highlight
 import zio.elasticsearch.ElasticQuery.matchAll
 import zio.elasticsearch.ElasticSort.sortBy
 import zio.elasticsearch.query.InnerHits
+import zio.elasticsearch.request.SearchType
 import zio.elasticsearch.result.{ElasticException, Item}
 import zio.elasticsearch.utils._
 import zio.json.DecoderOps
@@ -87,6 +88,46 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
               equalTo(Chunk(Some(Obj("scroll_id" -> Str("scroll-1"))), Some(Obj("scroll_id" -> Str("scroll-2")))))
             ) &&
             assert(requests.last.body)(isSome(equalTo(Obj("scroll_id" -> Str("scroll-3")))))
+        },
+        test("sends the search execution parameters with the first request, except terminate_after and timeout") {
+          val request =
+            ElasticRequest
+              .search(index, matchAll)
+              .allowPartialSearchResults(false)
+              .explain(true)
+              .preference("_local")
+              .searchType(SearchType.DfsQueryThenFetch)
+              .terminateAfter(1)
+              .timeout(1.second)
+
+          for {
+            backend  <- RecordingBackend.make(pages = 1)
+            _        <- runStream(backend, request, StreamConfig.Scroll)
+            requests <- backend.requests
+          } yield assert(requests.head.uri)(
+            equalTo(
+              s"$url/repositories/_search?scroll=1m&allow_partial_search_results=false&preference=_local&search_type=dfs_query_then_fetch"
+            )
+          ) &&
+            assert(requests.head.body)(
+              isSome(equalTo("""{ "query": { "match_all": {} }, "explain": true, "sort": ["_doc"] }""".toJson))
+            )
+        },
+        test("fails on a page with failed shards when partial search results are not allowed and clears its scroll") {
+          for {
+            backend <- RecordingBackend.make(pages = 3, partialPage = Some(2))
+            strict  <- runStream(
+                        backend,
+                        ElasticRequest.search(index, matchAll).allowPartialSearchResults(false),
+                        StreamConfig.Scroll
+                      ).exit
+            requests <- backend.requests
+            lenient  <- RecordingBackend.make(pages = 3, partialPage = Some(2))
+            items    <- runStream(lenient, ElasticRequest.search(index, matchAll), StreamConfig.Scroll)
+          } yield assert(strict)(fails(isSubtype[ElasticException](anything))) &&
+            assert(requests.last.method)(equalTo(Method.DELETE)) &&
+            assert(requests.last.body)(isSome(equalTo(Obj("scroll_id" -> Str("scroll-2"))))) &&
+            assert(pagesOf(items))(equalTo(Chunk(1, 2, 3)))
         },
         test("uses the sort of the request and ignores its size") {
           val request = ElasticRequest.search(index, matchAll).size(0).sort(sortBy("intField"))
@@ -228,6 +269,28 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
             assert(requests.slice(2, 4).map(_.body.flatMap(pitIdOf)))(equalTo(Chunk(Some("pit-1"), Some("pit-2")))) &&
             assert(requests.last.body)(isSome(equalTo(Obj("id" -> Str("pit-3")))))
         },
+        test("sends the preference when opening the point in time and the other parameters with each search") {
+          val request =
+            ElasticRequest
+              .search(index, matchAll)
+              .allowPartialSearchResults(false)
+              .preference("_local")
+              .searchType(SearchType.DfsQueryThenFetch)
+
+          for {
+            backend  <- RecordingBackend.make(pages = 1)
+            _        <- runStream(backend, request, StreamConfig.SearchAfter)
+            requests <- backend.requests
+          } yield assert(requests.map(_.uri).take(3))(
+            equalTo(
+              Chunk(
+                s"$url/repositories/_pit?keep_alive=1m&preference=_local",
+                s"$url/_search?allow_partial_search_results=false&search_type=dfs_query_then_fetch",
+                s"$url/_search?allow_partial_search_results=false&search_type=dfs_query_then_fetch"
+              )
+            )
+          )
+        },
         test("uses the sort and search_after of the request and ignores its size") {
           val request =
             ElasticRequest.search(index, matchAll).size(0).sort(sortBy("intField")).searchAfter(Arr(Num(10)))
@@ -359,6 +422,7 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
    * can't be decoded for `undecodablePage`, leaves out `pit_id` from search responses when `omitPitId` is set, never
    * responds to release requests when `hangOnRelease` is set, and delays the first page by `firstPageDelay`. Each hit
    * has an inner hit named `top`, and its sort values end with a `_shard_doc` tiebreaker when `pitTiebreaker` is set.
+   * The search fails on one of the two shards when serving `partialPage`.
    */
   private final class RecordingBackend(
     pages: Int,
@@ -367,7 +431,8 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
     omitPitId: Boolean,
     hangOnRelease: Boolean,
     firstPageDelay: Option[Duration],
-    pitTiebreaker: Boolean
+    pitTiebreaker: Boolean,
+    partialPage: Option[Int]
   ) {
     private val recorded = new ConcurrentLinkedQueue[RecordedRequest]()
     private val served   = new AtomicInteger(0)
@@ -436,8 +501,12 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
           Chunk(
             "took"      -> Num(1),
             "timed_out" -> Bool(false),
-            "_shards"   -> Obj("total" -> Num(1), "successful" -> Num(1), "failed" -> Num(0)),
-            "hits"      -> Obj("hits" -> Arr(hits))
+            "_shards"   -> Obj(
+              "total"      -> Num(2),
+              "successful" -> Num(if (partialPage.contains(page)) 1 else 2),
+              "failed"     -> Num(if (partialPage.contains(page)) 1 else 0)
+            ),
+            "hits" -> Obj("hits" -> Arr(hits))
           )
       ).toString
     }
@@ -456,7 +525,8 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
       omitPitId: Boolean = false,
       hangOnRelease: Boolean = false,
       firstPageDelay: Option[Duration] = None,
-      pitTiebreaker: Boolean = false
+      pitTiebreaker: Boolean = false,
+      partialPage: Option[Int] = None
     ): UIO[RecordingBackend] =
       ZIO.succeed(
         new RecordingBackend(
@@ -466,7 +536,8 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
           omitPitId,
           hangOnRelease,
           firstPageDelay,
-          pitTiebreaker
+          pitTiebreaker,
+          partialPage
         )
       )
   }

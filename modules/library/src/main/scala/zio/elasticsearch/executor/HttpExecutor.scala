@@ -225,8 +225,9 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     send(
       post(
         uri"${esConfig.uri}/${r.selectors}/$PointInTime",
-        KeepAlive    -> Some(config.keepAlive),
-        RoutingParam -> r.routing
+        KeepAlive       -> Some(config.keepAlive),
+        PreferenceParam -> r.params.preference,
+        RoutingParam    -> r.routing
       ).contentType(ApplicationJson)
     ) { case (HttpOk, body) =>
       decode[PointInTimeResponse](body).map(_.id)
@@ -318,16 +319,37 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       byIndex(body, field = "settings").map(new GetSettingsResult(_))
     }
 
-  private def executeGetByScroll(scrollId: String, config: StreamConfig): Task[(Chunk[Item], Option[String])] =
+  /**
+   * Gets the next page of a scroll. Elasticsearch applies `allow_partial_search_results` only to the first request of a
+   * scroll, so a page with failed shards fails here when the request does not allow partial results. The scroll ID
+   * returned with the page is recorded in `scrollIdRef` before that, so the scroll context it names gets cleared.
+   */
+  private def executeGetByScroll(
+    r: Search,
+    scrollId: String,
+    scrollIdRef: Ref[Option[String]],
+    config: StreamConfig
+  ): Task[(Chunk[Item], String)] =
     send(
       jsonRequest(
         post(uri"${esConfig.uri}/$Search/$Scroll", Scroll -> Some(config.keepAlive)),
         Obj(ScrollId                                      -> scrollId.toJson)
       )
     ) { case (HttpOk, body) =>
-      decode[SearchWithAggregationsResponse](body).flatMap(response =>
-        itemsWithInnerHits(response).map((_, response.scrollId))
-      )
+      decode[SearchWithAggregationsResponse](body).flatMap { response =>
+        val nextScrollId = response.scrollId.getOrElse(scrollId)
+
+        scrollIdRef.set(Some(nextScrollId)) *> {
+          if (r.params.allowPartialSearchResults.contains(false) && response.shards.failed > 0)
+            ZIO.fail(
+              new ElasticException(
+                s"Could not get the next page of the scroll, the search failed on ${response.shards.failed} of " +
+                  s"${response.shards.total} shards and partial search results are not allowed."
+              )
+            )
+          else itemsWithInnerHits(response).map((_, nextScrollId))
+        }
+      }
     }
 
   private def executeKnn(r: KNN): Task[KNNSearchResult] =
@@ -435,8 +457,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       jsonRequest(
         post(
           searchUri(r.selectors),
-          RoutingParam   -> r.routing,
-          TypedKeysParam -> (if (r.params.suggesters.isEmpty) None else Some(true))
+          searchParams(r.params) :+ (TypedKeysParam -> (if (r.params.suggesters.isEmpty) None else Some(true))): _*
         ),
         r.toJson
       )
@@ -469,7 +490,11 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
 
     send(
       jsonRequest(
-        post(uri"${esConfig.uri}/$Search"),
+        post(
+          uri"${esConfig.uri}/$Search",
+          AllowPartialSearchResultsParam -> r.params.allowPartialSearchResults,
+          SearchTypeParam                -> r.params.searchType
+        ),
         streamRequestBody(r, config) merge
           pointInTimeJson merge
           defaultSortJson merge
@@ -496,20 +521,21 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
   }
 
   private def executeSearchAndAggregate(r: SearchAndAggregate): Task[SearchAndAggregateResult] =
-    send(jsonRequest(post(searchUri(r.selectors), RoutingParam -> r.routing, TypedKeysParam -> Some(true)), r.toJson)) {
-      case (HttpOk, body) =>
-        for {
-          response    <- decode[SearchWithAggregationsResponse](body)
-          aggs        <- aggregations(response)
-          items       <- itemsWithInnerHits(response)
-          suggestions <- suggestions(response)
-        } yield new SearchAndAggregateResult(items, aggs, suggestions, response)
+    send(
+      jsonRequest(post(searchUri(r.selectors), searchParams(r.params) :+ (TypedKeysParam -> Some(true)): _*), r.toJson)
+    ) { case (HttpOk, body) =>
+      for {
+        response    <- decode[SearchWithAggregationsResponse](body)
+        aggs        <- aggregations(response)
+        items       <- itemsWithInnerHits(response)
+        suggestions <- suggestions(response)
+      } yield new SearchAndAggregateResult(items, aggs, suggestions, response)
     }
 
   private def executeSearchWithScroll(r: Search, config: StreamConfig): Task[(Chunk[Item], Option[String])] =
     send(
       jsonRequest(
-        post(searchUri(r.selectors), Scroll -> Some(config.keepAlive), RoutingParam -> r.routing),
+        post(searchUri(r.selectors), (Scroll -> Some(config.keepAlive)) +: searchParams(r.params): _*),
         streamRequestBody(r, config) merge (if (r.params.sortBy.isEmpty) Obj("sort" -> Arr(Doc.toJson)) else Obj())
       )
     ) { case (HttpOk, body) =>
@@ -677,6 +703,17 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
   private def scrollIdOf(body: String): Option[String] =
     body.fromJson[Json].flatMap(_.get(ResponseScrollId)).toOption.collect { case Str(scrollId) => scrollId }
 
+  /**
+   * The parameters of a search that Elasticsearch accepts in the URL but not in the body of the request.
+   */
+  private def searchParams(params: SearchParams): Seq[(String, Option[Any])] =
+    Seq(
+      AllowPartialSearchResultsParam -> params.allowPartialSearchResults,
+      PreferenceParam                -> params.preference,
+      RoutingParam                   -> params.routing,
+      SearchTypeParam                -> params.searchType
+    )
+
   private def searchUri(selectors: String): Uri =
     uri"${esConfig.uri}/$selectors/$Search"
 
@@ -767,9 +804,20 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
 
   /**
    * The body of the requests of a stream. Suggesters are left out, since a stream produces only the found documents.
+   * `terminate_after` and `timeout` apply to each page separately, so they could silently end the stream early or skip
+   * documents, and are left out like `from` and `size`.
    */
   private def streamRequestBody(r: Search, config: StreamConfig): Json =
-    r.params.copy(from = None, searchAfter = None, size = config.pageSize, suggesters = Chunk.empty).toJson
+    r.params
+      .copy(
+        from = None,
+        searchAfter = None,
+        size = config.pageSize,
+        suggesters = Chunk.empty,
+        terminateAfter = None,
+        timeout = None
+      )
+      .toJson
 
   private def streamWithScroll(r: Search, config: StreamConfig): Stream[Throwable, Item] =
     ZStream
@@ -782,10 +830,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         val nextPages = firstScrollId.filter(_ => firstItems.nonEmpty) match {
           case Some(scrollId) =>
             ZStream.paginateChunkZIO(scrollId) { currentScrollId =>
-              executeGetByScroll(currentScrollId, config).flatMap { case (items, newScrollId) =>
-                val nextScrollId = newScrollId.getOrElse(currentScrollId)
-
-                scrollIdRef.set(Some(nextScrollId)).as((items, if (items.isEmpty) None else Some(nextScrollId)))
+              executeGetByScroll(r, currentScrollId, scrollIdRef, config).map { case (items, nextScrollId) =>
+                (items, if (items.isEmpty) None else Some(nextScrollId))
               }
             }
           case None =>
@@ -868,14 +914,17 @@ private[elasticsearch] object HttpExecutor {
   private final val Update        = "_update"
   private final val UpdateByQuery = "_update_by_query"
 
-  private final val AlreadyExistsError = "resource_already_exists_exception"
-  private final val ApplicationNdJson  = MediaType("application", "x-ndjson")
-  private final val MultiSearchError   = JsonCursor.field("error")
-  private final val MultiSearchStatus  = JsonCursor.field("status")
-  private final val ResponseScrollId   = JsonCursor.field("_scroll_id")
-  private final val RefreshParam       = "refresh"
-  private final val RoutingParam       = "routing"
-  private final val TypedKeysParam     = "typed_keys"
+  private final val AllowPartialSearchResultsParam = "allow_partial_search_results"
+  private final val AlreadyExistsError             = "resource_already_exists_exception"
+  private final val ApplicationNdJson              = MediaType("application", "x-ndjson")
+  private final val MultiSearchError               = JsonCursor.field("error")
+  private final val MultiSearchStatus              = JsonCursor.field("status")
+  private final val PreferenceParam                = "preference"
+  private final val ResponseScrollId               = JsonCursor.field("_scroll_id")
+  private final val RefreshParam                   = "refresh"
+  private final val RoutingParam                   = "routing"
+  private final val SearchTypeParam                = "search_type"
+  private final val TypedKeysParam                 = "typed_keys"
 
   private[elasticsearch] final val ReleaseTimeout: Duration = 10.seconds
 

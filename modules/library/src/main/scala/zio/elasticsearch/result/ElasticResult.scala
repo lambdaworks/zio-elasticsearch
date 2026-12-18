@@ -299,6 +299,17 @@ final class SearchResult private[elasticsearch] (
 
   lazy val suggestions: UIO[Map[String, Chunk[Suggestion]]] = ZIO.succeed(suggests)
 
+  /**
+   * Whether a shard stopped collecting documents early because it reached the `terminateAfter` limit of the request.
+   */
+  lazy val terminatedEarly: UIO[Boolean] = ZIO.succeed(fullResponse.terminatedEarly.contains(true))
+
+  /**
+   * Whether a shard timed out before completing the search because of the `timeout` of the request, in which case the
+   * result contains only the hits collected before the timeout.
+   */
+  lazy val timedOut: UIO[Boolean] = ZIO.succeed(fullResponse.timedOut)
+
   lazy val total: IO[ElasticException, Long] =
     ZIO
       .fromOption(fullResponse.hits.total)
@@ -339,6 +350,17 @@ final class SearchAndAggregateResult private[elasticsearch] (
     ZIO.succeed(suggests.get(name))
 
   lazy val suggestions: UIO[Map[String, Chunk[Suggestion]]] = ZIO.succeed(suggests)
+
+  /**
+   * Whether a shard stopped collecting documents early because it reached the `terminateAfter` limit of the request.
+   */
+  lazy val terminatedEarly: UIO[Boolean] = ZIO.succeed(fullResponse.terminatedEarly.contains(true))
+
+  /**
+   * Whether a shard timed out before completing the search because of the `timeout` of the request, in which case the
+   * result contains only the hits collected before the timeout.
+   */
+  lazy val timedOut: UIO[Boolean] = ZIO.succeed(fullResponse.timedOut)
 
   lazy val total: IO[ElasticException, Long] =
     ZIO
