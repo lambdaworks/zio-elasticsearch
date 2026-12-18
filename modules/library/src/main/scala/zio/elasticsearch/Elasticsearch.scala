@@ -55,7 +55,8 @@ trait Elasticsearch {
    * @param request
    *   the [[zio.elasticsearch.ElasticRequest.SearchRequest]] to execute
    * @param config
-   *   the [[zio.elasticsearch.StreamConfig]] object that represents configuration options for the stream
+   *   the [[zio.elasticsearch.StreamConfig]] object that represents configuration options for the stream (a collapsed
+   *   request is always streamed with `search_after`, since Elasticsearch doesn't support collapsing with scroll)
    * @return
    *   a stream of [[zio.elasticsearch.result.Item]].
    */
@@ -81,7 +82,8 @@ trait Elasticsearch {
    * @param request
    *   the [[zio.elasticsearch.ElasticRequest.SearchRequest]] to execute
    * @param config
-   *   the [[zio.elasticsearch.StreamConfig]] object that represents configuration options for the stream
+   *   the [[zio.elasticsearch.StreamConfig]] object that represents configuration options for the stream (a collapsed
+   *   request is always streamed with `search_after`, since Elasticsearch doesn't support collapsing with scroll)
    * @tparam A
    *   the type of documents to be returned
    * @return

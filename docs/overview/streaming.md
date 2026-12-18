@@ -25,6 +25,10 @@ The page size is taken only from `StreamConfig` (Elasticsearch default if not se
 When using `search_after`, the `searchAfter` value of the request (if any) is used as the starting point of the stream, which requires the request to be sorted, so that the value matches the sort values of the documents.
 It is ignored when using `scroll`, which does not support it.
 
+A [collapsed](https://lambdaworks.github.io/zio-elasticsearch/overview/requests/elastic_request_search) request is always streamed with `search_after` and a point in time, whatever `StreamConfig` says, since Elasticsearch doesn't support collapsing with the Scroll API.
+Its stream is sorted on the collapse field when the request isn't sorted, and Elasticsearch requires a sorted collapsed request to be sorted on the collapse field alone.
+The inner hits of the streamed documents are kept in both modes.
+
 The scroll context or point in time is released as soon as the stream completes, fails or is interrupted (e.g. when using `take`), so it doesn't keep cluster resources open until `keep_alive` expires.
 If releasing it fails or takes longer than 10 seconds, a warning is logged and the context expires after `keep_alive`.
 

@@ -1333,6 +1333,7 @@ object ElasticRequest {
 
   sealed trait SearchRequest
       extends MultiSearchableRequest[SearchResult]
+      with HasCollapse[SearchRequest]
       with HasFrom[SearchRequest]
       with HasHighlights[SearchRequest]
       with HasRouting[SearchRequest]
@@ -1373,6 +1374,7 @@ object ElasticRequest {
 
   sealed trait SearchAndAggregateRequest
       extends MultiSearchableRequest[SearchAndAggregateResult]
+      with HasCollapse[SearchAndAggregateRequest]
       with HasFrom[SearchAndAggregateRequest]
       with HasHighlights[SearchAndAggregateRequest]
       with HasRouting[SearchAndAggregateRequest]
@@ -1406,6 +1408,7 @@ object ElasticRequest {
     included: Chunk[String] = Chunk.empty,
     sortBy: Chunk[Sort] = Chunk.empty,
     allowPartialSearchResults: Option[Boolean] = None,
+    collapse: Option[Collapse] = None,
     explain: Option[Boolean] = None,
     from: Option[Int] = None,
     highlights: Option[Highlights] = None,
@@ -1458,6 +1461,7 @@ object ElasticRequest {
           highlights.map(h => "highlight" -> h.toJson(None)),
           if (sortBy.nonEmpty) Some("sort" -> Arr(sortBy.map(_.toJson))) else None,
           searchAfter.map(sa => "search_after" -> sa),
+          collapse.map(c => "collapse" -> c.toJson),
           seqNoPrimaryTerm.map(value => "seq_no_primary_term" -> value.toJson),
           version.map(value => "version" -> value.toJson),
           explain.map(value => "explain" -> value.toJson),
@@ -1510,6 +1514,9 @@ object ElasticRequest {
 
     final def allowPartialSearchResults(value: Boolean): R =
       withParams(_.copy(allowPartialSearchResults = Some(value)))
+
+    final def collapse(value: Collapse): R =
+      withParams(_.copy(collapse = Some(value)))
 
     final def explain(value: Boolean): R =
       withParams(_.copy(explain = Some(value)))
