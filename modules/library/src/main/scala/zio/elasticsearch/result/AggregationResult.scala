@@ -57,9 +57,11 @@ object AggregationResult {
       MaxAggregationResult,
       MinAggregationResult,
       MissingAggregationResult,
+      NestedAggregationResult,
       PercentileRanksAggregationResult,
       PercentilesAggregationResult,
       RangeAggregationResult,
+      ReverseNestedAggregationResult,
       SamplerAggregationResult,
       SimpleValueAggregationResult,
       StatsAggregationResult,
@@ -642,6 +644,23 @@ object MissingAggregationResult extends AggregationResultDecoder[MissingAggregat
     )
 }
 
+final case class NestedAggregationResult private[elasticsearch] (
+  docCount: Long,
+  subAggregations: Map[String, AggregationResult],
+  meta: Map[String, Json] = Map.empty
+) extends SingleBucketAggregationResult
+
+object NestedAggregationResult extends AggregationResultDecoder[NestedAggregationResult]("nested") {
+  private[elasticsearch] implicit val decoder: JsonDecoder[NestedAggregationResult] =
+    ResultFields.decoder(fields =>
+      for {
+        docCount        <- fields.docCount
+        subAggregations <- fields.subAggregations
+        meta            <- fields.meta
+      } yield NestedAggregationResult(docCount = docCount, subAggregations = subAggregations, meta = meta)
+    )
+}
+
 /**
  * The result of a `percentile_ranks` aggregation.
  *
@@ -728,6 +747,24 @@ object RangeAggregationBucketResult {
         docCount = docCount,
         subAggregations = subAggregations
       )
+    )
+}
+
+final case class ReverseNestedAggregationResult private[elasticsearch] (
+  docCount: Long,
+  subAggregations: Map[String, AggregationResult],
+  meta: Map[String, Json] = Map.empty
+) extends SingleBucketAggregationResult
+
+object ReverseNestedAggregationResult
+    extends AggregationResultDecoder[ReverseNestedAggregationResult]("reverse_nested") {
+  private[elasticsearch] implicit val decoder: JsonDecoder[ReverseNestedAggregationResult] =
+    ResultFields.decoder(fields =>
+      for {
+        docCount        <- fields.docCount
+        subAggregations <- fields.subAggregations
+        meta            <- fields.meta
+      } yield ReverseNestedAggregationResult(docCount = docCount, subAggregations = subAggregations, meta = meta)
     )
 }
 

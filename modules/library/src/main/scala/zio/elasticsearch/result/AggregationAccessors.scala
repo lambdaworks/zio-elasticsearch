@@ -229,6 +229,18 @@ abstract class AggregationAccessors[R, E] private[elasticsearch] () {
     aggregationAs[MissingAggregationResult](name)
 
   /**
+   * Retrieves the `nested` aggregation with the given name.
+   *
+   * @param name
+   *   the name of the aggregation to retrieve
+   * @return
+   *   an effect that produces the aggregation as an instance of [[NestedAggregationResult]], or `None` if there is no
+   *   aggregation with the given name. It fails with a [[DecodingException]] if the aggregation is of another type.
+   */
+  final def asNestedAggregation(name: String): ZIO[R, E, Option[NestedAggregationResult]] =
+    aggregationAs[NestedAggregationResult](name)
+
+  /**
    * Retrieves the `percentile_ranks` aggregation with the given name.
    *
    * @param name

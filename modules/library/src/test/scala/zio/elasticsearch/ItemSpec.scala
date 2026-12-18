@@ -38,7 +38,8 @@ object ItemSpec extends ZIOSpecDefault {
         assert(item.seqNo)(isSome(equalTo(7L))) &&
         assert(item.primaryTerm)(isSome(equalTo(1L))) &&
         assert(item.routing)(isSome(equalTo(Routing("routing")))) &&
-        assert(item.sort)(isSome(equalTo(Num(5))))
+        assert(item.sort)(isSome(equalTo(Num(5)))) &&
+        assert(item.explanation)(isSome(equalTo(Obj("value" -> Num(1.5)))))
       },
       test("take the metadata of inner hits") {
         val innerHit =
@@ -91,6 +92,7 @@ object ItemSpec extends ZIOSpecDefault {
       version = Some(3L),
       seqNo = Some(7L),
       primaryTerm = Some(1L),
-      routing = Some("routing")
+      routing = Some("routing"),
+      explanation = Some(Obj("value" -> Num(1.5)))
     )
 }
