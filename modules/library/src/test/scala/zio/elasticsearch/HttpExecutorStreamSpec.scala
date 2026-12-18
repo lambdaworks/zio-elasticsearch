@@ -467,7 +467,7 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
               released <- awaitScrollReleases(backend)
             } yield assert(items.size)(equalTo(2)) &&
               assert(released)(isSome(anything))
-          } @@ TestAspect.withLiveClock,
+          } @@ TestAspect.withLiveClock @@ TestAspect.nonFlaky(200),
           test("fails when a slice fails and clears the scroll contexts of the other slices") {
             for {
               backend <- RecordingBackend.sliced(pages = 50, failingSlice = Some(1), gate = Some(3))
@@ -478,7 +478,7 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
               released <- awaitScrollReleases(backend)
             } yield assert(exit)(fails(isSubtype[ElasticException](anything))) &&
               assert(released)(isSome(anything))
-          } @@ TestAspect.withLiveClock
+          } @@ TestAspect.withLiveClock @@ TestAspect.nonFlaky(200)
         ),
         suite("search_after")(
           test("opens one point in time, slices the searches and closes the point in time once") {
@@ -497,23 +497,51 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
               assert(searches.flatMap(_.body.flatMap(sliceOf)).distinct.sorted)(equalTo(Chunk((0, 2), (1, 2)))) &&
               assert(searches.forall(_.body.exists(pitIdOf(_).contains("pit-0"))))(isTrue)
           },
-          test("keeps a rotated point in time ID when a slower slice echoes the old ID") {
-            for {
-              rotation <- Promise.make[Nothing, Unit]
-              nextPage <- Promise.make[Nothing, Unit]
-              backend  <- RecordingBackend.sliced(pages = 1, gate = Some(2), rotatePit = Some((rotation, nextPage)))
-              result   <- backend
-                          .stream(ElasticRequest.search(index, matchAll), StreamConfig.SearchAfter.withSlices(2))
-                          .runCollect
-                          .timeout(5.seconds)
-              requests           <- backend.requests
-              secondSliceNextPage =
-                requests.find(r => r.body.flatMap(sliceOf).contains((1, 2)) && r.body.flatMap(searchAfterOf).isDefined)
-            } yield assert(result.map(keysOf(_).sorted))(isSome(equalTo(Chunk("0-1", "1-1")))) &&
-              assert(secondSliceNextPage.flatMap(_.body).flatMap(pitIdOf))(isSome(equalTo("pit-1"))) &&
-              assert(requests.lastOption.flatMap(_.body))(isSome(equalTo(Obj("id" -> Str("pit-1")))))
+          test("keeps the latest point in time ID when a slower slice returns an outdated one") {
+            check(Gen.fromIterable(List("pit-0", "pit-1"))) { outdatedPitId =>
+              for {
+                rotation <- PitRotation.make(latest = "pit-2", outdated = outdatedPitId)
+                backend  <- RecordingBackend.sliced(pages = 1, gate = Some(2), rotatePit = Some(rotation))
+                result   <- backend
+                            .stream(ElasticRequest.search(index, matchAll), StreamConfig.SearchAfter.withSlices(2))
+                            .runCollect
+                            .timeout(5.seconds)
+                requests           <- backend.requests
+                secondSliceNextPage =
+                  requests.find(r =>
+                    r.body.flatMap(sliceOf).contains((1, 2)) && r.body.flatMap(searchAfterOf).isDefined
+                  )
+              } yield assert(result.map(keysOf(_).sorted))(isSome(equalTo(Chunk("0-1", "1-1")))) &&
+                assert(secondSliceNextPage.flatMap(_.body).flatMap(pitIdOf))(isSome(equalTo("pit-2"))) &&
+                assert(requests.lastOption.flatMap(_.body))(isSome(equalTo(Obj("id" -> Str("pit-2")))))
+            }
           } @@ TestAspect.withLiveClock,
-          test("closes the point in time when a slice fails") {
+          test("closes the point in time once when the stream is terminated early") {
+            for {
+              backend <- RecordingBackend.sliced(pages = 50)
+              items   <- backend
+                         .stream(ElasticRequest.search(index, matchAll), StreamConfig.SearchAfter.withSlices(2))
+                         .take(2)
+                         .runCollect
+              requests <- backend.requests
+              closes    = requests.filter(_.method == Method.DELETE)
+            } yield assert(items.size)(equalTo(2)) &&
+              assert(closes)(equalTo(Chunk(closePointInTimeRequest("pit-0"))))
+          },
+          test("closes the point in time once when the consuming fiber is interrupted") {
+            for {
+              backend <- RecordingBackend.sliced(pages = Int.MaxValue)
+              fiber   <- backend
+                         .stream(ElasticRequest.search(index, matchAll), StreamConfig.SearchAfter.withSlices(2))
+                         .runDrain
+                         .fork
+              _        <- backend.requests.repeatUntil(_.exists(_.body.flatMap(searchAfterOf).isDefined))
+              _        <- fiber.interrupt
+              requests <- backend.requests
+              closes    = requests.filter(_.method == Method.DELETE)
+            } yield assert(closes)(equalTo(Chunk(closePointInTimeRequest("pit-0"))))
+          } @@ TestAspect.withLiveClock @@ TestAspect.nonFlaky(200),
+          test("closes the point in time once when a slice fails") {
             for {
               backend <- RecordingBackend.sliced(pages = 5, failingSlice = Some(0))
               exit    <- backend
@@ -521,8 +549,9 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
                         .runCollect
                         .exit
               requests <- backend.requests
-            } yield assert(exit)(fails(anything)) &&
-              assert(requests.count(_.method == Method.DELETE))(equalTo(1))
+              closes    = requests.filter(_.method == Method.DELETE)
+            } yield assert(exit)(fails(isSubtype[ElasticException](anything))) &&
+              assert(closes)(equalTo(Chunk(closePointInTimeRequest("pit-0"))))
           }
         )
       )
@@ -537,6 +566,7 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
    * responds to release requests when `hangOnRelease` is set, and delays the first page by `firstPageDelay`. Each hit
    * has an inner hit named `top`, and its sort values end with a `_shard_doc` tiebreaker when `pitTiebreaker` is set.
    * The search fails on one of the two shards when serving `partialPage`.
+   * When `slicedResponses` is set, it serves the searches instead, with `pages` pages per slice.
    */
   private final class RecordingBackend(
     pages: Int,
@@ -671,7 +701,7 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
       pages: Int,
       failingSlice: Option[Int] = None,
       gate: Option[Int] = None,
-      rotatePit: Option[(Promise[Nothing, Unit], Promise[Nothing, Unit])] = None
+      rotatePit: Option[PitRotation] = None
     ): UIO[RecordingBackend] =
       Promise.make[Nothing, Unit].map { ready =>
         val responses = new SlicedResponses(failingSlice, gate.map((ready, _)), rotatePit)
@@ -679,10 +709,32 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
       }
   }
 
+  /**
+   * Makes the first response of slice `0` return the `latest` point in time ID, and the slower first response of slice
+   * `1` return the `outdated` one. `rotated` is completed once slice `0` uses the `latest` ID, and `nextPage` once
+   * slice `1` requests its second page.
+   */
+  private final case class PitRotation(
+    latest: String,
+    outdated: String,
+    rotated: Promise[Nothing, Unit],
+    nextPage: Promise[Nothing, Unit]
+  )
+
+  private object PitRotation {
+    def make(latest: String, outdated: String): UIO[PitRotation] =
+      Promise.make[Nothing, Unit].zipWith(Promise.make[Nothing, Unit])(PitRotation(latest, outdated, _, _))
+  }
+
+  /**
+   * Serves the pages of every slice separately. The `gate` holds the first pages until the given number of slices have
+   * requested them, `failingSlice` fails from its second page on, and `rotatePit` orders the responses of two slices so
+   * that an outdated point in time ID arrives after a newer one.
+   */
   private final class SlicedResponses(
     failingSlice: Option[Int],
     gate: Option[(Promise[Nothing, Unit], Int)],
-    rotatePit: Option[(Promise[Nothing, Unit], Promise[Nothing, Unit])]
+    rotatePit: Option[PitRotation]
   ) {
     private val firstPageCount = new AtomicInteger(0)
 
@@ -719,12 +771,12 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
           .getOrElse(0) + 1
         val id = body.flatMap(pitIdOf).getOrElse("pit-0")
         rotatePit match {
-          case Some((rotation, nextPage)) =>
+          case Some(PitRotation(latest, outdated, rotated, nextPage)) =>
             (slice, page) match {
-              case ("0", 1) => awaitFirstPages.as(response(slice, page, "pit_id" -> "pit-1"))
+              case ("0", 1) => awaitFirstPages.as(response(slice, page, "pit_id" -> latest))
               // Wait until slice 1 has sent its second request before allowing any other PIT response through.
-              case ("0", 2) => rotation.succeed(()) *> nextPage.await.as(response(slice, page, "pit_id" -> id))
-              case ("1", 1) => (awaitFirstPages *> rotation.await).as(response(slice, page, "pit_id" -> id))
+              case ("0", 2) => rotated.succeed(()) *> nextPage.await.as(response(slice, page, "pit_id" -> id))
+              case ("1", 1) => (awaitFirstPages *> rotated.await).as(response(slice, page, "pit_id" -> outdated))
               case ("1", 2) => nextPage.succeed(()).as(response(slice, page, "pit_id" -> id))
               case _        => ZIO.succeed(response(slice, page, "pit_id" -> id))
             }
@@ -749,6 +801,9 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
       .flatMap(_.body.flatMap(scrollIdOf))
       .map(parseScrollId(_)._1)
       .collect { case slice if slice.nonEmpty && slice.forall(_.isDigit) => slice.toInt }
+
+  private def closePointInTimeRequest(pitId: String): RecordedRequest =
+    RecordedRequest(Method.DELETE, s"$url/_pit", Some(Obj("id" -> Str(pitId))))
 
   private def fieldOf(body: Json, name: String): Option[Json] =
     body match {

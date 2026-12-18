@@ -476,10 +476,15 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
    * Runs in the finalizer of a stream, which is uninterruptible, so the request is made interruptible and bounded by
    * `ReleaseTimeout` to keep an unresponsive cluster from blocking the interruption of the stream.
    */
+  /**
+   * Releases a scroll context or a point in time. The request is sent on a disconnected fiber, since the release can
+   * run while the stream is being interrupted (e.g. a slice stopped by its siblings), which could cancel the request.
+   */
   private def executeReleaseSearchContext(req: Request[String], failureMessage: String): UIO[Unit] =
     send(req) { case (HttpOk | HttpNotFound, _) => ZIO.unit }.interruptible
       .timeoutFail(new ElasticException(s"Request timed out after $ReleaseTimeout."))(ReleaseTimeout)
       .catchAllCause(cause => ZIO.logWarningCause(failureMessage, cause))
+      .disconnect
 
   private def executeSearch(r: Search): Task[SearchResult] =
     send(
@@ -904,11 +909,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         executeSearchWithScroll(r, config, slice).flatMap { case (items, scrollId) =>
           Ref.make(scrollId).map(scrollIdRef => (items, scrollId, scrollIdRef))
         }
-      ) { case (_, _, scrollIdRef) =>
-        // a slice is interrupted by its siblings when the merged stream ends; clearing on a disconnected fiber keeps
-        // that interruption from cancelling the request that releases the scroll context
-        scrollIdRef.get.flatMap(ZIO.foreachDiscard(_)(executeClearScroll)).disconnect
-      }
+      ) { case (_, _, scrollIdRef) => scrollIdRef.get.flatMap(ZIO.foreachDiscard(_)(executeClearScroll)) }
       .flatMap { case (firstItems, firstScrollId, scrollIdRef) =>
         val nextPages = firstScrollId.filter(_ => firstItems.nonEmpty) match {
           case Some(scrollId) =>
@@ -952,8 +953,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         pitId <- pitIdRef.get
         page  <-
           executeSearchAfterRequest(r = r, pitId = pitId, config = config, searchAfter = searchAfter, slice = slice)
-        // A response that echoes the request ID must not overwrite an ID received from another slice.
-        _ <- pitIdRef.set(page.pitId).when(page.pitId != pitId)
+        // A response to a request sent with an outdated ID must not overwrite an ID received from another slice.
+        _ <- pitIdRef.update(current => if (current == pitId) page.pitId else current)
       } yield (page.items, if (page.items.isEmpty) None else page.searchAfter.map(Some(_)))
     }
 

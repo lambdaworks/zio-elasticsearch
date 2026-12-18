@@ -35,15 +35,18 @@ If releasing it fails or takes longer than 10 seconds, a warning is logged and t
 Large result sets can be read faster by splitting the stream into slices that are read concurrently, using the `withSlices` method.
 With `scroll`, every slice opens its own scroll context. With `search_after`, a single point in time is opened, and every slice is paginated over it.
 Items of different slices are interleaved, so the stream is no longer ordered by the sort of the request.
-Every scroll context and the point in time are released when the stream completes, fails or is interrupted, and if one slice fails, the stream fails and the other slices are stopped.
+If one slice fails, the stream fails and the other slices are stopped.
 A value of `1` or less streams without slicing.
 
 ```scala
+val request: SearchRequest =
+  ElasticRequest.search(IndexName("index"), ElasticQuery.matchAll)
+
 val slicedStream: ZStream[Elasticsearch, Throwable, Item] =
   Elasticsearch.stream(request, StreamConfig.Scroll.withPageSize(1000).withSlices(4))
 ```
 
-As a rule of thumb, Elasticsearch recommends not using more slices than the index has shards. You can find more information about slicing [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/paginate-search-results.html#slice-scroll).
+As a rule of thumb, Elasticsearch recommends not using more slices than the index has shards. You can find more information about slicing a [scroll](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/paginate-search-results.html#slice-scroll) and a [point in time](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/point-in-time-api.html#search-slicing) in the Elasticsearch documentation.
 
 When using the `streamAs[A]` method, results are parsed into the desired type `A`, relying on an implicit schema for `A`.
 
