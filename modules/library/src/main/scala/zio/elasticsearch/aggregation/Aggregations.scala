@@ -22,6 +22,7 @@ import zio.elasticsearch.aggregation.options._
 import zio.elasticsearch.highlights.Highlights
 import zio.elasticsearch.query.ElasticQuery
 import zio.elasticsearch.query.sort.Sort
+import zio.elasticsearch.request.options.HasSourceFiltering
 import zio.elasticsearch.script.Script
 import zio.json.ast.Json
 import zio.json.ast.Json.{Arr, Obj}
@@ -1787,60 +1788,75 @@ private[elasticsearch] final case class Terms(
     )
 }
 
-/** Returns the highest ranked hits in each bucket. */
-sealed trait TopHitsAggregation extends MetricAggregation with HasMeta[TopHitsAggregation] {
+/** Returns the highest ranked hits in each bucket or across the whole search. */
+sealed trait TopHitsAggregation
+    extends MetricAggregation
+    with HasMeta[TopHitsAggregation]
+    with HasSize[TopHitsAggregation]
+    with HasSourceFiltering[TopHitsAggregation] {
 
-  /** Maximum number of hits per bucket. */
-  def size(value: Int): TopHitsAggregation
-
-  /** Number of hits to skip in each bucket. */
+  /**
+   * Skips hits before returning a page.
+   * @param value
+   *   the number of hits to skip per bucket
+   * @return
+   *   a [[TopHitsAggregation]] with the requested offset
+   */
   def from(value: Int): TopHitsAggregation
 
-  /** Apply sort criteria in priority order. */
+  /**
+   * Appends sort criteria in priority order.
+   * @param first
+   *   the first criterion to append
+   * @param rest
+   *   additional tie breakers
+   * @return
+   *   a [[TopHitsAggregation]] with the combined sort order
+   */
   def sort(first: Sort, rest: Sort*): TopHitsAggregation
 
-  /** Include only matching source fields. */
-  def sourceIncludes(first: String, rest: String*): TopHitsAggregation
-
-  /** Exclude matching source fields. */
-  def sourceExcludes(first: String, rest: String*): TopHitsAggregation
-
-  /** Request highlighted fragments for the selected fields. */
+  /**
+   * Requests highlighted fragments from the selected fields.
+   * @param value
+   *   the highlight configuration
+   * @return
+   *   a [[TopHitsAggregation]] with highlighting enabled
+   */
   def highlights(value: Highlights): TopHitsAggregation
 }
 
 private[elasticsearch] final case class TopHits(
   name: String,
-  meta: Chunk[(String, Json)] = Chunk.empty,
-  limit: Option[Int] = None,
-  offset: Option[Int] = None,
-  sorts: Chunk[Sort] = Chunk.empty,
-  includes: Chunk[String] = Chunk.empty,
-  excludes: Chunk[String] = Chunk.empty,
-  highlighting: Option[Highlights] = None
+  meta: Chunk[(String, Json)],
+  size: Option[Int],
+  from: Option[Int],
+  sortBy: Chunk[Sort],
+  included: Chunk[String],
+  excluded: Chunk[String],
+  highlights: Option[Highlights]
 ) extends TopHitsAggregation {
   def meta[B: ElasticPrimitive](key: String, value: B): TopHitsAggregation =
     copy(meta = Params.addMeta(meta, key, value.toJson))
-  def size(value: Int): TopHitsAggregation                             = copy(limit = Some(value))
-  def from(value: Int): TopHitsAggregation                             = copy(offset = Some(value))
-  def sort(first: Sort, rest: Sort*): TopHitsAggregation               = copy(sorts = sorts ++ (first +: Chunk.fromIterable(rest)))
-  def sourceIncludes(first: String, rest: String*): TopHitsAggregation =
-    copy(includes = Chunk.fromIterable(first +: rest))
-  def sourceExcludes(first: String, rest: String*): TopHitsAggregation =
-    copy(excludes = Chunk.fromIterable(first +: rest))
-  def highlights(value: Highlights): TopHitsAggregation = copy(highlighting = Some(value))
+  def size(value: Int): TopHitsAggregation                                           = copy(size = Some(value))
+  def from(value: Int): TopHitsAggregation                                           = copy(from = Some(value))
+  def sort(first: Sort, rest: Sort*): TopHitsAggregation                             = copy(sortBy = sortBy ++ (first +: Chunk.fromIterable(rest)))
+  private[elasticsearch] def withIncluded(fields: Chunk[String]): TopHitsAggregation =
+    copy(included = included ++ fields)
+  private[elasticsearch] def withExcluded(fields: Chunk[String]): TopHitsAggregation =
+    copy(excluded = excluded ++ fields)
+  def highlights(value: Highlights): TopHitsAggregation = copy(highlights = Some(value))
   private[elasticsearch] def aggregationType: String    = "top_hits"
   private[elasticsearch] def params: Json               = {
     val source = Chunk(
-      if (includes.nonEmpty) Some("includes" -> Arr(includes.map(Json.Str(_)))) else None,
-      if (excludes.nonEmpty) Some("excludes" -> Arr(excludes.map(Json.Str(_)))) else None
+      if (included.nonEmpty) Some("includes" -> Arr(included.map(Json.Str(_)))) else None,
+      if (excluded.nonEmpty) Some("excludes" -> Arr(excluded.map(Json.Str(_)))) else None
     ).flatten
     Params(
-      limit.map(n => "size" -> Json.Num(n)),
-      offset.map(n => "from" -> Json.Num(n)),
-      if (sorts.nonEmpty) Some("sort" -> Arr(sorts.map(_.toJson))) else None,
+      size.map(n => "size" -> Json.Num(n)),
+      from.map(n => "from" -> Json.Num(n)),
+      if (sortBy.nonEmpty) Some("sort" -> Arr(sortBy.map(_.toJson))) else None,
       if (source.nonEmpty) Some("_source" -> Obj(source)) else None,
-      highlighting.map(h => "highlight" -> h.toJson(None))
+      highlights.map(h => "highlight" -> h.toJson(None))
     )
   }
 }

@@ -31,10 +31,6 @@ import scala.reflect.ClassTag
  */
 abstract class AggregationAccessors[R, E] private[elasticsearch] () {
 
-  /** Retrieves the ranked hits for the named top_hits aggregation. */
-  final def asTopHitsAggregation(name: String): ZIO[R, E, Option[TopHitsAggregationResult]] =
-    aggregationAs[TopHitsAggregationResult](name)
-
   /**
    * Retrieves the aggregation with the given name as an instance of `A`.
    *
@@ -352,6 +348,18 @@ abstract class AggregationAccessors[R, E] private[elasticsearch] () {
    */
   final def asTermsAggregation(name: String): ZIO[R, E, Option[TermsAggregationResult]] =
     aggregationAs[TermsAggregationResult](name)
+
+  /**
+   * Retrieves the `top_hits` aggregation with the given name.
+   *
+   * @param name
+   *   the name of the aggregation to retrieve
+   * @return
+   *   an effect that produces the aggregation as an instance of [[TopHitsAggregationResult]], or `None` if there is no
+   *   aggregation with the given name. It fails with a [[DecodingException]] if the aggregation is of another type.
+   */
+  final def asTopHitsAggregation(name: String): ZIO[R, E, Option[TopHitsAggregationResult]] =
+    aggregationAs[TopHitsAggregationResult](name)
 
   /**
    * Retrieves the `value_count` aggregation with the given name.

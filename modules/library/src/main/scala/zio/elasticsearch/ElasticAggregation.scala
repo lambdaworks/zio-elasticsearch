@@ -25,13 +25,6 @@ import zio.{Chunk, NonEmptyChunk}
 object ElasticAggregation {
 
   /**
-   * Selects the highest ranked documents in each bucket of a parent aggregation.
-   * @param name
-   *   aggregation name used to retrieve the hits
-   */
-  final def topHitsAggregation(name: String): TopHitsAggregation = TopHits(name)
-
-  /**
    * Constructs a type-safe instance of [[zio.elasticsearch.aggregation.AvgAggregation]] using the specified parameters.
    *
    * @param name
@@ -1068,6 +1061,18 @@ object ElasticAggregation {
       size = None,
       subAggregations = Chunk.empty
     )
+
+  /**
+   * Constructs an instance of [[zio.elasticsearch.aggregation.TopHitsAggregation]] using the specified name. Returns
+   * ranked documents per bucket or across the search when used at the top level.
+   *
+   * @param name
+   *   aggregation name
+   * @return
+   *   an instance of [[zio.elasticsearch.aggregation.TopHitsAggregation]]
+   */
+  final def topHitsAggregation(name: String): TopHitsAggregation =
+    TopHits(name, Chunk.empty, None, None, Chunk.empty, Chunk.empty, Chunk.empty, None)
 
   /**
    * Constructs a type-safe instance of [[zio.elasticsearch.aggregation.ValueCountAggregation]] using the specified
