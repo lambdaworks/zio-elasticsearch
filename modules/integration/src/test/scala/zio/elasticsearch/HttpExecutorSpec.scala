@@ -4443,6 +4443,29 @@ object HttpExecutorSpec extends IntegrationSpec {
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("stream every collapsed group once when slicing is configured") {
+          checkOnce(genTestDocument) { document =>
+            for {
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              reqs =
+                (0 until 60).map { i =>
+                  ElasticRequest.create[TestDocument](firstSearchIndex, document.copy(stringField = s"group-${i % 3}"))
+                }
+              _      <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              result <- Elasticsearch
+                          .streamAs[TestDocument](
+                            ElasticRequest
+                              .search(firstSearchIndex, matchAll)
+                              .collapse(collapse(TestDocument.stringField.keyword)),
+                            StreamConfig.SearchAfter.withPageSize(2).withSlices(3)
+                          )
+                          .runCollect
+            } yield assert(result.map(_.stringField))(equalTo(Chunk("group-0", "group-1", "group-2")))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
       ) @@ shrinks(0),
       suite("search with versioning")(

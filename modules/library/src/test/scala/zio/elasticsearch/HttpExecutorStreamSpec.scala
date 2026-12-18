@@ -371,6 +371,18 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
             assert(requests(1).body.flatMap(searchAfterOf))(isSome(equalTo(Arr(Num(10))))) &&
             assert(requests(1).body.flatMap(sortOf))(isSome(equalTo(Arr(Str("group")))))
         },
+        test("doesn't slice a collapsed request") {
+          val request = ElasticRequest.search(index, matchAll).collapse(collapse("group"))
+
+          check(Gen.fromIterable(List(StreamConfig.Scroll, StreamConfig.SearchAfter))) { config =>
+            for {
+              backend  <- RecordingBackend.make(pages = 2)
+              items    <- runStream(backend, request, config.withSlices(3))
+              requests <- backend.requests
+            } yield assert(pagesOf(items))(equalTo(Chunk(1, 2))) &&
+              assert(requests.flatMap(_.body.flatMap(sliceOf)))(isEmpty)
+          }
+        },
         test("keeps the previous point in time ID when the response doesn't contain one") {
           for {
             backend  <- RecordingBackend.make(pages = 2, omitPitId = true)
@@ -565,8 +577,8 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
    * can't be decoded for `undecodablePage`, leaves out `pit_id` from search responses when `omitPitId` is set, never
    * responds to release requests when `hangOnRelease` is set, and delays the first page by `firstPageDelay`. Each hit
    * has an inner hit named `top`, and its sort values end with a `_shard_doc` tiebreaker when `pitTiebreaker` is set.
-   * The search fails on one of the two shards when serving `partialPage`.
-   * When `slicedResponses` is set, it serves the searches instead, with `pages` pages per slice.
+   * The search fails on one of the two shards when serving `partialPage`. When `slicedResponses` is set, it serves the
+   * searches instead, with `pages` pages per slice.
    */
   private final class RecordingBackend(
     pages: Int,

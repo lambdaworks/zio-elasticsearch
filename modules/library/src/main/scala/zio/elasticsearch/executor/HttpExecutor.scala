@@ -888,10 +888,11 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       slice.fold(Obj())(s => Obj("slice" -> Obj("id" -> s.id.toJson, "max" -> s.max.toJson)))
 
   /**
-   * The slices to read concurrently, or a single `None` when the stream is not sliced.
+   * The slices to read concurrently, or a single `None` when the stream is not sliced. Elasticsearch collapses each
+   * slice separately, which would return a group once per slice, so a collapsed search is never sliced.
    */
-  private def slicesOf(config: StreamConfig): Chunk[Option[Slice]] =
-    config.slices.filter(_ > 1) match {
+  private def slicesOf(r: Search, config: StreamConfig): Chunk[Option[Slice]] =
+    config.slices.filter(_ > 1 && r.params.collapse.isEmpty) match {
       case Some(max) => Chunk.fromIterable(0 until max).map(id => Some(Slice(id, max)))
       case None      => Chunk.single(None)
     }
@@ -902,7 +903,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     if (slices.size == 1) f(slices.head) else ZStream.mergeAll(slices.size)(slices.map(f): _*)
 
   private def streamWithScroll(r: Search, config: StreamConfig): Stream[Throwable, Item] =
-    mergeSlices(slicesOf(config))(slice => streamSliceWithScroll(r, config, slice))
+    mergeSlices(slicesOf(r, config))(slice => streamSliceWithScroll(r, config, slice))
 
   private def streamSliceWithScroll(r: Search, config: StreamConfig, slice: Option[Slice]): Stream[Throwable, Item] =
     ZStream
@@ -939,7 +940,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
           _.get.flatMap(executeClosePointInTime)
         )
         .flatMap { pitIdRef =>
-          mergeSlices(slicesOf(config))(slice => streamSliceWithSearchAfter(r, config, pitIdRef, slice))
+          mergeSlices(slicesOf(r, config))(slice => streamSliceWithSearchAfter(r, config, pitIdRef, slice))
         }
     }
 

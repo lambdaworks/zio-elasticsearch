@@ -36,7 +36,7 @@ Large result sets can be read faster by splitting the stream into slices that ar
 With `scroll`, every slice opens its own scroll context. With `search_after`, a single point in time is opened, and every slice is paginated over it.
 Items of different slices are interleaved, so the stream is no longer ordered by the sort of the request.
 If one slice fails, the stream fails and the other slices are stopped.
-A value of `1` or less streams without slicing.
+A value of `1` or less streams without slicing. A collapsed request is also streamed without slicing, since Elasticsearch collapses each slice separately and would return the same group once per slice.
 
 ```scala
 val request: SearchRequest =
