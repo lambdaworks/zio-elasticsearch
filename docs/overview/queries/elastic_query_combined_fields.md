@@ -65,6 +65,8 @@ val queryWithName: CombinedFieldsQuery[Document] = combinedFields(value = "datab
 
 When a `CombinedFields` query is used inside a [`Nested`](https://lambdaworks.github.io/zio-elasticsearch/overview/queries/elastic_query_nested) query, the nested path is prepended to every field:
 ```scala
+import zio.elasticsearch.query.NestedQuery
+
 val query: NestedQuery[Document] =
   nested(path = Document.subDocumentList, query = combinedFields(value = "test", field = SubDocument.stringField))
 // "fields": ["subDocumentList.stringField"]
