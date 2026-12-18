@@ -473,12 +473,13 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     }
 
   /**
-   * Runs in the finalizer of a stream, which is uninterruptible, so the request is made interruptible and bounded by
-   * `ReleaseTimeout` to keep an unresponsive cluster from blocking the interruption of the stream.
-   */
-  /**
-   * Releases a scroll context or a point in time. The request is sent on a disconnected fiber, since the release can
-   * run while the stream is being interrupted (e.g. a slice stopped by its siblings), which could cancel the request.
+   * Releases a scroll context or a point in time. Runs in the finalizer of a stream, which is uninterruptible, so the
+   * request is made interruptible for `timeoutFail` to cut it off after `ReleaseTimeout`, which keeps an unresponsive
+   * cluster from blocking the interruption of the stream.
+   *
+   * `timeoutFail` runs the request on a child fiber, and an interruption that reaches the fiber of the stream during
+   * the release (e.g. when a slice is stopped by its siblings) is forwarded to its children, which would cancel the
+   * request and leak the context. `disconnect` runs the release on a daemon fiber, which is not interrupted that way.
    */
   private def executeReleaseSearchContext(req: Request[String], failureMessage: String): UIO[Unit] =
     send(req) { case (HttpOk | HttpNotFound, _) => ZIO.unit }.interruptible

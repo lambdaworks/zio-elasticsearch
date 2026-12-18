@@ -792,6 +792,7 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
 
   private def awaitScrollReleases(backend: RecordingBackend): UIO[Option[Chunk[RecordedRequest]]] =
     backend.requests
+      .delay(5.millis)
       .repeatUntil(requests => openedScrollSlices(requests).toSet.subsetOf(clearedScrollSlices(requests).toSet))
       .timeout(5.seconds)
 

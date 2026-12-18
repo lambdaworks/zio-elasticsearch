@@ -46,7 +46,10 @@ val slicedStream: ZStream[Elasticsearch, Throwable, Item] =
   Elasticsearch.stream(request, StreamConfig.Scroll.withPageSize(1000).withSlices(4))
 ```
 
-As a rule of thumb, Elasticsearch recommends not using more slices than the index has shards. You can find more information about slicing a [scroll](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/paginate-search-results.html#slice-scroll) and a [point in time](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/point-in-time-api.html#search-slicing) in the Elasticsearch documentation.
+As a rule of thumb, Elasticsearch recommends not using more slices than the index has shards.
+With `scroll`, Elasticsearch also rejects more slices than the `index.max_slices_per_scroll` index setting allows (1024 by default), so the stream fails on its first request.
+
+You can find more information about slicing a [scroll](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/paginate-search-results.html#slice-scroll) and a [point in time](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/point-in-time-api.html#search-slicing) in the Elasticsearch documentation.
 
 When using the `streamAs[A]` method, results are parsed into the desired type `A`, relying on an implicit schema for `A`.
 
