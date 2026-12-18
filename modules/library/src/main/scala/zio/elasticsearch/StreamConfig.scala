@@ -16,11 +16,23 @@
 
 package zio.elasticsearch
 
-final case class StreamConfig(searchAfter: Boolean, keepAlive: String, pageSize: Option[Int] = None) { self =>
+final case class StreamConfig(
+  searchAfter: Boolean,
+  keepAlive: String,
+  pageSize: Option[Int] = None,
+  slices: Option[Int] = None
+) { self =>
 
   def keepAliveFor(s: String): StreamConfig = self.copy(keepAlive = s)
 
   def withPageSize(n: Int): StreamConfig = self.copy(pageSize = Some(n))
+
+  /**
+   * Splits the stream into `n` slices that are read concurrently, each with its own scroll context or, when streaming
+   * with `search_after`, its own pagination over a shared point in time. Items of different slices are interleaved. A
+   * value of `1` or less streams without slicing, and so does a collapsed request.
+   */
+  def withSlices(n: Int): StreamConfig = self.copy(slices = Some(n))
 }
 
 object StreamConfig {
