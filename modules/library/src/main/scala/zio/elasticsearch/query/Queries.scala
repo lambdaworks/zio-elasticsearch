@@ -972,6 +972,100 @@ private[elasticsearch] final case class MatchPhrasePrefix[S](field: String, valu
     Obj("match_phrase_prefix" -> Obj(withPath(fieldPath, field) -> Obj("query" -> value.toJson)))
 }
 
+sealed trait MoreLikeThisQuery[S]
+    extends ElasticQuery[S]
+    with HasFields[MoreLikeThisQuery, S]
+    with HasBoost[MoreLikeThisQuery[S]]
+    with HasMinimumShouldMatch[MoreLikeThisQuery[S]]
+    with HasAnalyzer[MoreLikeThisQuery[S]]
+    with HasQueryName[MoreLikeThisQuery[S]] {
+
+  /** Ignore terms found in these negative examples. */
+  def unlike(first: LikeInput, rest: LikeInput*): MoreLikeThisQuery[S]
+
+  /** Ignore terms from this text. */
+  def unlike(text: String): MoreLikeThisQuery[S]
+
+  /** Set the minimum term frequency in the example (default 2). */
+  def minTermFreq(value: Int): MoreLikeThisQuery[S]
+
+  /** Limit the selected terms (default 25). */
+  def maxQueryTerms(value: Int): MoreLikeThisQuery[S]
+
+  /** Set the minimum document frequency (default 5). */
+  def minDocFreq(value: Int): MoreLikeThisQuery[S]
+
+  /** Set the maximum document frequency (unbounded by default). */
+  def maxDocFreq(value: Int): MoreLikeThisQuery[S]
+
+  /** Set the minimum term length (default 0). */
+  def minWordLength(value: Int): MoreLikeThisQuery[S]
+
+  /** Set the maximum term length (unbounded by default). */
+  def maxWordLength(value: Int): MoreLikeThisQuery[S]
+
+  /** Include the example documents in the results (default false). */
+  def include(value: Boolean): MoreLikeThisQuery[S]
+}
+private[elasticsearch] final case class MoreLikeThis[S](
+  like: Chunk[LikeInput],
+  unlike: Chunk[LikeInput] = Chunk.empty,
+  fields: Chunk[String] = Chunk.empty,
+  minTermFreq: Option[Int] = None,
+  maxQueryTerms: Option[Int] = None,
+  minDocFreq: Option[Int] = None,
+  maxDocFreq: Option[Int] = None,
+  minWordLength: Option[Int] = None,
+  maxWordLength: Option[Int] = None,
+  include: Option[Boolean] = None,
+  boost: Option[Double] = None,
+  minimumShouldMatch: Option[MinimumShouldMatch] = None,
+  analyzer: Option[String] = None,
+  name: Option[String] = None
+) extends MoreLikeThisQuery[S] { self =>
+  def unlike(first: LikeInput, rest: LikeInput*): MoreLikeThisQuery[S] =
+    copy(unlike = Chunk.fromIterable(first +: rest))
+  def unlike(text: String): MoreLikeThisQuery[S]                   = unlike(LikeInput.Text(text))
+  def fields(field: String, fields: String*): MoreLikeThisQuery[S] =
+    copy(fields = Chunk.fromIterable(field +: fields))
+
+  def fields[S1 <: S: Schema](fields: Chunk[Field[S1, _]]): MoreLikeThisQuery[S1] =
+    copy(fields = fields.map(_.toString))
+
+  def fields[S1 <: S: Schema](field: Field[S1, _], fields: Field[S1, _]*): MoreLikeThisQuery[S1] =
+    self.copy(fields = Chunk.fromIterable((field +: fields).map(_.toString)))
+
+  def minTermFreq(value: Int): MoreLikeThisQuery[S]                       = copy(minTermFreq = Some(value))
+  def maxQueryTerms(value: Int): MoreLikeThisQuery[S]                     = copy(maxQueryTerms = Some(value))
+  def minDocFreq(value: Int): MoreLikeThisQuery[S]                        = copy(minDocFreq = Some(value))
+  def maxDocFreq(value: Int): MoreLikeThisQuery[S]                        = copy(maxDocFreq = Some(value))
+  def minWordLength(value: Int): MoreLikeThisQuery[S]                     = copy(minWordLength = Some(value))
+  def maxWordLength(value: Int): MoreLikeThisQuery[S]                     = copy(maxWordLength = Some(value))
+  def include(value: Boolean): MoreLikeThisQuery[S]                       = copy(include = Some(value))
+  def boost(value: Double): MoreLikeThisQuery[S]                          = copy(boost = Some(value))
+  def minimumShouldMatch(value: MinimumShouldMatch): MoreLikeThisQuery[S] = copy(minimumShouldMatch = Some(value))
+  def analyzer(value: String): MoreLikeThisQuery[S]                       = copy(analyzer = Some(value))
+  def name(value: String): MoreLikeThisQuery[S]                           = copy(name = Some(value))
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json      = {
+    val params = List(
+      if (fields.nonEmpty) Some("fields" -> Arr(fields.map(f => withPath(fieldPath, f).toJson))) else None,
+      if (unlike.nonEmpty) Some("unlike" -> Arr(unlike.map(_.json))) else None,
+      minTermFreq.map("min_term_freq" -> _.toJson),
+      maxQueryTerms.map("max_query_terms" -> _.toJson),
+      minDocFreq.map("min_doc_freq" -> _.toJson),
+      maxDocFreq.map("max_doc_freq" -> _.toJson),
+      minWordLength.map("min_word_length" -> _.toJson),
+      maxWordLength.map("max_word_length" -> _.toJson),
+      include.map("include" -> _.toJson),
+      boost.map("boost" -> _.toJson),
+      minimumShouldMatch.map("minimum_should_match" -> _.toJson),
+      analyzer.map("analyzer" -> _.toJson),
+      name.map("_name" -> _.toJson)
+    ).flatten
+    Obj("more_like_this" -> Obj(Chunk.fromIterable(("like" -> Arr(like.map(_.json))) :: params)))
+  }
+}
+
 sealed trait MultiMatchQuery[S]
     extends ElasticQuery[S]
     with HasBoost[MultiMatchQuery[S]]
@@ -1547,92 +1641,5 @@ private[elasticsearch] final case class Wildcard[S](
     )
 
     Obj("wildcard" -> Obj(withPath(fieldPath, field) -> Obj(Chunk.fromIterable(wildcardFields))))
-  }
-}
-
-/** A similarity example for a more_like_this query. */
-sealed trait LikeInput {
-  private[query] def json: Json
-}
-object LikeInput {
-  final case class Text(value: String)                 extends LikeInput { private[query] def json: Json = value.toJson }
-  final case class Document(index: String, id: String) extends LikeInput {
-    private[query] def json: Json = Obj("_index" -> index.toJson, "_id" -> id.toJson)
-  }
-}
-
-sealed trait MoreLikeThisQuery[S]
-    extends ElasticQuery[S]
-    with HasFields[MoreLikeThisQuery, S]
-    with HasBoost[MoreLikeThisQuery[S]]
-    with HasMinimumShouldMatch[MoreLikeThisQuery[S]]
-    with HasAnalyzer[MoreLikeThisQuery[S]]
-    with HasQueryName[MoreLikeThisQuery[S]] {
-  def unlike(first: LikeInput, rest: LikeInput*): MoreLikeThisQuery[S]
-  def unlike(text: String): MoreLikeThisQuery[S]
-  def minTermFreq(value: Int): MoreLikeThisQuery[S]
-  def maxQueryTerms(value: Int): MoreLikeThisQuery[S]
-  def minDocFreq(value: Int): MoreLikeThisQuery[S]
-  def maxDocFreq(value: Int): MoreLikeThisQuery[S]
-  def minWordLength(value: Int): MoreLikeThisQuery[S]
-  def maxWordLength(value: Int): MoreLikeThisQuery[S]
-  def include(value: Boolean): MoreLikeThisQuery[S]
-}
-private[elasticsearch] final case class MoreLikeThis[S](
-  examples: Chunk[LikeInput],
-  excluded: Chunk[LikeInput] = Chunk.empty,
-  fields: Chunk[String] = Chunk.empty,
-  minTermFreq: Option[Int] = None,
-  maxQueryTerms: Option[Int] = None,
-  minDocFreq: Option[Int] = None,
-  maxDocFreq: Option[Int] = None,
-  minWordLength: Option[Int] = None,
-  maxWordLength: Option[Int] = None,
-  include: Option[Boolean] = None,
-  boost: Option[Double] = None,
-  minimumShouldMatch: Option[MinimumShouldMatch] = None,
-  analyzer: Option[String] = None,
-  name: Option[String] = None
-) extends MoreLikeThisQuery[S] { self =>
-  def unlike(first: LikeInput, rest: LikeInput*): MoreLikeThisQuery[S] =
-    copy(excluded = Chunk.fromIterable(first +: rest))
-  def unlike(text: String): MoreLikeThisQuery[S]                   = unlike(LikeInput.Text(text))
-  def fields(field: String, fields: String*): MoreLikeThisQuery[S] =
-    copy(fields = Chunk.fromIterable(field +: fields))
-
-  def fields[S1 <: S: Schema](fields: Chunk[Field[S1, _]]): MoreLikeThisQuery[S1] =
-    copy(fields = fields.map(_.toString))
-
-  def fields[S1 <: S: Schema](field: Field[S1, _], fields: Field[S1, _]*): MoreLikeThisQuery[S1] =
-    self.copy(fields = Chunk.fromIterable((field +: fields).map(_.toString)))
-
-  def minTermFreq(value: Int): MoreLikeThisQuery[S]                       = copy(minTermFreq = Some(value))
-  def maxQueryTerms(value: Int): MoreLikeThisQuery[S]                     = copy(maxQueryTerms = Some(value))
-  def minDocFreq(value: Int): MoreLikeThisQuery[S]                        = copy(minDocFreq = Some(value))
-  def maxDocFreq(value: Int): MoreLikeThisQuery[S]                        = copy(maxDocFreq = Some(value))
-  def minWordLength(value: Int): MoreLikeThisQuery[S]                     = copy(minWordLength = Some(value))
-  def maxWordLength(value: Int): MoreLikeThisQuery[S]                     = copy(maxWordLength = Some(value))
-  def include(value: Boolean): MoreLikeThisQuery[S]                       = copy(include = Some(value))
-  def boost(value: Double): MoreLikeThisQuery[S]                          = copy(boost = Some(value))
-  def minimumShouldMatch(value: MinimumShouldMatch): MoreLikeThisQuery[S] = copy(minimumShouldMatch = Some(value))
-  def analyzer(value: String): MoreLikeThisQuery[S]                       = copy(analyzer = Some(value))
-  def name(value: String): MoreLikeThisQuery[S]                           = copy(name = Some(value))
-  private[elasticsearch] def toJson(fieldPath: Option[String]): Json      = {
-    val params = List(
-      if (fields.nonEmpty) Some("fields" -> Arr(fields.map(f => withPath(fieldPath, f).toJson))) else None,
-      if (excluded.nonEmpty) Some("unlike" -> Arr(excluded.map(_.json))) else None,
-      minTermFreq.map("min_term_freq" -> _.toJson),
-      maxQueryTerms.map("max_query_terms" -> _.toJson),
-      minDocFreq.map("min_doc_freq" -> _.toJson),
-      maxDocFreq.map("max_doc_freq" -> _.toJson),
-      minWordLength.map("min_word_length" -> _.toJson),
-      maxWordLength.map("max_word_length" -> _.toJson),
-      include.map("include" -> _.toJson),
-      boost.map("boost" -> _.toJson),
-      minimumShouldMatch.map("minimum_should_match" -> _.toJson),
-      analyzer.map("analyzer" -> _.toJson),
-      name.map("_name" -> _.toJson)
-    ).flatten
-    Obj("more_like_this" -> Obj(Chunk.fromIterable(("like" -> Arr(examples.map(_.json))) :: params)))
   }
 }

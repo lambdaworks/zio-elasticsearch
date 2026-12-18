@@ -32,7 +32,7 @@ import zio.elasticsearch.query._
 import zio.elasticsearch.script.{Painless, Script}
 import zio.elasticsearch.utils._
 import zio.test.Assertion.equalTo
-import zio.test.{Spec, TestEnvironment, ZIOSpecDefault, assert}
+import zio.test.{Spec, TestEnvironment, ZIOSpecDefault, assert, assertTrue}
 import zio.{Chunk, NonEmptyChunk}
 
 import java.time.LocalDate
@@ -1569,6 +1569,15 @@ object ElasticQuerySpec extends ZIOSpecDefault {
 
           assert(query)(equalTo(MatchPhrasePrefix[Any](field = "stringField", value = "test"))) &&
           assert(queryTs)(equalTo(MatchPhrasePrefix[TestDocument](field = "stringField", value = "test")))
+        },
+        test("moreLikeThis") {
+          val doc  = LikeInput.Document(IndexName("articles"), DocumentId("42"))
+          val text = LikeInput.Text("alpha")
+          assertTrue(
+            moreLikeThis("alpha") == MoreLikeThis[Any](Chunk(text)),
+            moreLikeThis(doc, text).unlike("beta").fields("title") ==
+              MoreLikeThis[Any](Chunk(doc, text), unlike = Chunk(LikeInput.Text("beta")), fields = Chunk("title"))
+          )
         },
         test("multiMatch") {
           val query                       = multiMatch("this is a test")
@@ -4635,15 +4644,23 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(query.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
           assert(queryTs.toJson(fieldPath = None))(equalTo(expected.toJson))
         },
-        test("more like this supports mixed examples and nested fields") {
-          val query = moreLikeThis(LikeInput.Text("alpha"), LikeInput.Document("articles", "42"))
-            .fields(TestDocument.stringField)
-            .unlike("beta")
+        test("moreLikeThis") {
+          val query = moreLikeThis(LikeInput.Text("alpha"), LikeInput.Document(IndexName("articles"), DocumentId("42")))
+            .fields(Chunk(TestDocument.stringField))
+            .unlike(LikeInput.Text("beta"), LikeInput.Text("gamma"))
             .minDocFreq(1)
             .minTermFreq(1)
             .include(true)
+            .maxQueryTerms(12)
+            .maxDocFreq(10)
+            .minWordLength(2)
+            .maxWordLength(20)
+            .boost(2.0)
+            .minimumShouldMatch(MinimumShouldMatch.Count(1))
+            .analyzer("standard")
+            .name("related")
           val expected =
-            """{"more_like_this":{"like":["alpha",{"_index":"articles","_id":"42"}],"fields":["child.stringField"],"unlike":["beta"],"min_term_freq":1,"min_doc_freq":1,"include":true}}"""
+            """{"more_like_this":{"like":["alpha",{"_index":"articles","_id":"42"}],"fields":["child.stringField"],"unlike":["beta","gamma"],"min_term_freq":1,"max_query_terms":12,"min_doc_freq":1,"max_doc_freq":10,"min_word_length":2,"max_word_length":20,"include":true,"boost":2.0,"minimum_should_match":1,"analyzer":"standard","_name":"related"}}"""
           val simple = """{"more_like_this":{"like":["alpha"],"fields":["title"]}}"""
           assert(query.toJson(Some("child")))(equalTo(expected.toJson)) && assert(
             moreLikeThis("alpha").fields("title").toJson(None)

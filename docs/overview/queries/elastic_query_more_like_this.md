@@ -1,28 +1,57 @@
 ---
 id: elastic_query_more_like_this
-title: "More like this query"
-description: "Find documents that share significant terms with supplied examples."
+title: "More Like This Query"
+description: "How to find similar documents with the Elasticsearch More Like This query in ZIO Elasticsearch."
 ---
 
-Use `moreLikeThis` to search for documents similar to free text, indexed
-documents, or a mixture of both.
+Elasticsearch selects significant terms from positive examples and searches for documents containing those terms.
 
 ```scala
+import zio.elasticsearch.{DocumentId, IndexName}
 import zio.elasticsearch.ElasticQuery._
-import zio.elasticsearch.query.LikeInput
-
-val related = moreLikeThis(
-  LikeInput.Text("solar energy storage"),
-  LikeInput.Document("articles", "42")
-).fields("title", "body")
-  .unlike("advertisement")
-  .minTermFreq(1)
-  .minDocFreq(1)
-  .maxQueryTerms(12)
-  .include(false)
+import zio.elasticsearch.query.{LikeInput, MinimumShouldMatch, MoreLikeThisQuery}
 ```
 
-For a single text example, use `moreLikeThis("solar energy")`. The
-`fields` method also accepts typed fields and applies the enclosing
-nested path. Use `unlike` to exclude terms from text or indexed examples.
-Elasticsearch applies its own defaults for omitted options.
+## Free text
+
+Specify the fields to analyze whenever an example includes free text, even when mixing text and documents.
+Unless the index explicitly configures `index.query.default_field`, omitting fields can result in HTTP 400.
+The default minimum frequencies are two occurrences per example and five documents per term.
+Lower both for short samples and small indices.
+
+```scala
+val query: MoreLikeThisQuery[Any] =
+  moreLikeThis("solar energy").fields("title", "body").minTermFreq(1).minDocFreq(1)
+```
+
+## Indexed documents and negative examples
+
+The document identifier and index have distinct types. The example document itself is excluded by default.
+Use `unlike` to ignore terms, not to exclude matching documents.
+
+```scala
+val article = LikeInput.Document(IndexName("articles"), DocumentId("42"))
+val byDocument: MoreLikeThisQuery[Any] = moreLikeThis(article).include(true)
+val mixed: MoreLikeThisQuery[Any] =
+  moreLikeThis(article, LikeInput.Text("solar storage")).fields("body")
+    .unlike(LikeInput.Text("advertisement"), LikeInput.Text("sponsored"))
+```
+
+## Term selection
+
+Select up to 25 terms by default. Limit common terms or filter by word length when a corpus contains noisy tokens.
+
+```scala
+val selected: MoreLikeThisQuery[Any] =
+  query.maxQueryTerms(12).maxDocFreq(1000).minWordLength(3).maxWordLength(20)
+```
+
+## Matching and scoring
+
+```scala
+val ranked: MoreLikeThisQuery[Any] =
+  selected.analyzer("standard").minimumShouldMatch(MinimumShouldMatch.Count(1))
+    .boost(2.0).name("related")
+```
+
+See the [Elasticsearch More Like This query documentation](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-mlt-query.html).

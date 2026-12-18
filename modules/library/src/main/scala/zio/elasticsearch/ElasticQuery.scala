@@ -935,6 +935,32 @@ object ElasticQuery {
     MatchPhrasePrefix(field = field, value = value)
 
   /**
+   * Find documents similar to the supplied text. For free text, specify fields unless the index has an explicit query
+   * default field.
+   *
+   * @param text
+   *   the positive text sample
+   * @return
+   *   an instance of [[zio.elasticsearch.query.MoreLikeThisQuery]]
+   */
+  final def moreLikeThis(text: String): MoreLikeThisQuery[Any] = moreLikeThis(LikeInput.Text(text))
+
+  /**
+   * Find documents similar to one or more text samples or indexed documents. For free text, specify fields unless the
+   * index has an explicit query default field.
+   *
+   * @param first
+   *   the first positive example
+   * @param rest
+   *   additional text or document examples
+   * @return
+   *   an instance of [[zio.elasticsearch.query.MoreLikeThisQuery]]
+   */
+  final def moreLikeThis(first: LikeInput, rest: LikeInput*): MoreLikeThisQuery[Any] = MoreLikeThis(
+    Chunk.fromIterable(first +: rest)
+  )
+
+  /**
    * Constructs an instance of [[zio.elasticsearch.query.MultiMatchQuery]] using the specified parameter.
    * [[zio.elasticsearch.query.MultiMatchQuery]] query builds on the `match` query to allow multi-field queries.
    *
@@ -945,14 +971,6 @@ object ElasticQuery {
    */
   final def multiMatch(value: String): MultiMatchQuery[Any] =
     MultiMatch(fields = Chunk.empty, value = value, boost = None, matchingType = None, minimumShouldMatch = None)
-
-  /** Find documents similar to the supplied text. */
-  final def moreLikeThis(text: String): MoreLikeThisQuery[Any] = moreLikeThis(LikeInput.Text(text))
-
-  /** Find documents similar to one or more text samples or indexed documents. */
-  final def moreLikeThis(first: LikeInput, rest: LikeInput*): MoreLikeThisQuery[Any] = MoreLikeThis(
-    Chunk.fromIterable(first +: rest)
-  )
 
   /**
    * Constructs a type-safe instance of [[zio.elasticsearch.query.BoolQuery]] with queries that must satisfy the
