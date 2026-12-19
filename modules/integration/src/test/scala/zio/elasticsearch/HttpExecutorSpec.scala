@@ -60,6 +60,7 @@ import zio.elasticsearch.query.{
   Fuzziness,
   GeoShapeQuery,
   InnerHits,
+  LikeInput,
   MinimumShouldMatch,
   ParentIdQuery,
   ZeroTermsQuery
@@ -3678,6 +3679,36 @@ object HttpExecutorSpec extends IntegrationSpec {
                         )
                 res <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(document)) && assert(res)(!Assertion.contains(secondDocument))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("more like this query") {
+          checkOnce(genTestDocument) { sample =>
+            val first  = sample.copy(stringField = "solar battery")
+            val second = sample.copy(stringField = "solar panel")
+            val third  = sample.copy(stringField = "battery storage")
+            val seed   = LikeInput.Document(firstSearchIndex, DocumentId("seed"))
+            for {
+              _ <-
+                Elasticsearch.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, DocumentId("seed"), first))
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, DocumentId("panel"), second)
+                   )
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, DocumentId("storage"), third).refreshTrue
+                   )
+              text    = moreLikeThis("solar").fields(TestDocument.stringField).minTermFreq(1).minDocFreq(1)
+              similar =
+                moreLikeThis(seed).fields(TestDocument.stringField).unlike("battery").minTermFreq(1).minDocFreq(1)
+              textHits <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, text)).documentAs[TestDocument]
+              docHits  <-
+                Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, similar)).documentAs[TestDocument]
+            } yield assertTrue(
+              textHits.map(_.stringField).toSet == Set(first.stringField, second.stringField),
+              docHits.map(_.stringField) == Chunk(second.stringField)
+            )
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
