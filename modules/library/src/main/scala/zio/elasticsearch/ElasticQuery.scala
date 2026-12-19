@@ -935,7 +935,8 @@ object ElasticQuery {
     MatchPhrasePrefix(field = field, value = value)
 
   /**
-   * Find documents similar to the supplied text. For free text, specify fields unless the index has an explicit query
+   * Constructs an instance of [[zio.elasticsearch.query.MoreLikeThisQuery]] using the specified parameter. Finds
+   * documents similar to the supplied text. For free text, specify fields unless the index has an explicit query
    * default field.
    *
    * @param text
@@ -946,8 +947,9 @@ object ElasticQuery {
   final def moreLikeThis(text: String): MoreLikeThisQuery[Any] = moreLikeThis(LikeInput.Text(text))
 
   /**
-   * Find documents similar to one or more text samples or indexed documents. For free text, specify fields unless the
-   * index has an explicit query default field.
+   * Constructs an instance of [[zio.elasticsearch.query.MoreLikeThisQuery]] using the specified parameters. Finds
+   * documents similar to one or more text samples or indexed documents. For free text, specify fields unless the index
+   * has an explicit query default field.
    *
    * @param first
    *   the first positive example

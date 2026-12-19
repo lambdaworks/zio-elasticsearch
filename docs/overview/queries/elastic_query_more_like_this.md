@@ -9,7 +9,7 @@ Elasticsearch selects significant terms from positive examples and searches for 
 ```scala
 import zio.elasticsearch.{DocumentId, IndexName}
 import zio.elasticsearch.ElasticQuery._
-import zio.elasticsearch.query.{LikeInput, MinimumShouldMatch, MoreLikeThisQuery}
+import zio.elasticsearch.query.{LikeInput, MinimumShouldMatch, MoreLikeThisQuery, NestedQuery}
 ```
 
 ## Free text
@@ -24,9 +24,22 @@ val query: MoreLikeThisQuery[Any] =
   moreLikeThis("solar energy").fields("title", "body").minTermFreq(1).minDocFreq(1)
 ```
 
+## Type-safe fields
+
+Use the field accessor from your document schema. Inside a nested query, the path prefixes each field.
+
+```scala
+val typed: MoreLikeThisQuery[Document] =
+  moreLikeThis("solar energy").fields(Document.stringField)
+
+val nestedQuery: NestedQuery[Document] =
+  nested(path = Document.subDocumentList, query = moreLikeThis("solar energy").fields(SubDocument.stringField))
+// "fields": ["subDocumentList.stringField"]
+```
+
 ## Indexed documents and negative examples
 
-The document identifier and index have distinct types. The example document itself is excluded by default.
+`LikeInput.Document` sends an object such as `{"_index":"articles","_id":"42"}` in `like` or `unlike`. The example document itself is excluded by default.
 Use `unlike` to ignore terms, not to exclude matching documents.
 
 ```scala
@@ -54,4 +67,4 @@ val ranked: MoreLikeThisQuery[Any] =
     .boost(2.0).name("related")
 ```
 
-See the [Elasticsearch More Like This query documentation](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-mlt-query.html).
+You can find more information about the `MoreLikeThis` query [here](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-mlt-query).

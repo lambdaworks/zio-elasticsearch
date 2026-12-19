@@ -26,7 +26,11 @@ sealed trait LikeInput {
   private[query] def json: Json
 }
 object LikeInput {
-  final case class Text(value: String)                        extends LikeInput { private[query] def json: Json = value.toJson }
+
+  /** Sends a plain string in the query's `like` or `unlike` array. */
+  final case class Text(value: String) extends LikeInput { private[query] def json: Json = value.toJson }
+
+  /** Sends an object with `_index` and `_id` in the query's `like` or `unlike` array. */
   final case class Document(index: IndexName, id: DocumentId) extends LikeInput {
     private[query] def json: Json =
       Obj("_index" -> IndexName.unwrap(index).toJson, "_id" -> DocumentId.unwrap(id).toJson)
