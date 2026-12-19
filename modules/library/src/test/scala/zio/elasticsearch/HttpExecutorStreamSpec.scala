@@ -434,6 +434,22 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
           assert(StreamConfig.Scroll.slices)(isNone) &&
           assert(StreamConfig.SearchAfter.withSlices(2).searchAfter)(isTrue)
         },
+        test("sends no slice when slices are not set or are 1 or less") {
+          val configs =
+            for {
+              config <- List(StreamConfig.Scroll, StreamConfig.SearchAfter)
+              slices <- List(None, Some(1), Some(0), Some(-1))
+            } yield slices.fold(config)(config.withSlices)
+
+          check(Gen.fromIterable(configs)) { config =>
+            for {
+              backend  <- RecordingBackend.sliced(pages = 1)
+              items    <- backend.stream(ElasticRequest.search(index, matchAll), config).runCollect
+              requests <- backend.requests
+            } yield assert(keysOf(items))(equalTo(Chunk("x-1"))) &&
+              assert(requests.flatMap(_.body.flatMap(sliceOf)))(isEmpty)
+          }
+        },
         suite("scroll")(
           test("reads every slice and clears every scroll context") {
             for {
@@ -449,16 +465,6 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
               assert(initial.flatMap(_.body.flatMap(sliceOf)).sorted)(equalTo(Chunk((0, 3), (1, 3), (2, 3)))) &&
               assert(initial.flatMap(_.body.flatMap(sizeOf)))(equalTo(Chunk(5, 5, 5))) &&
               assert(clears.flatMap(_.body.flatMap(scrollIdOf)).sorted)(equalTo(Chunk("s0-4", "s1-4", "s2-4")))
-          },
-          test("sends no slice when the stream is not sliced or has a single slice") {
-            for {
-              backend     <- RecordingBackend.sliced(pages = 1)
-              unsliced    <- backend.stream(ElasticRequest.search(index, matchAll), StreamConfig.Scroll).runCollect
-              singleSlice <-
-                backend.stream(ElasticRequest.search(index, matchAll), StreamConfig.Scroll.withSlices(1)).runCollect
-              requests <- backend.requests
-            } yield assert(keysOf(unsliced ++ singleSlice))(equalTo(Chunk("x-1", "x-1"))) &&
-              assert(requests.flatMap(_.body.flatMap(sliceOf)))(isEmpty)
           },
           test("reads the slices concurrently") {
             for {
@@ -476,10 +482,10 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
                          .stream(ElasticRequest.search(index, matchAll), StreamConfig.Scroll.withSlices(3))
                          .take(2)
                          .runCollect
-              released <- awaitScrollReleases(backend)
+              requests <- backend.requests
             } yield assert(items.size)(equalTo(2)) &&
-              assert(released)(isSome(anything))
-          } @@ TestAspect.withLiveClock @@ TestAspect.nonFlaky(200),
+              assert(clearedScrollSlices(requests).sorted)(equalTo(openedScrollSlices(requests).sorted))
+          } @@ TestAspect.nonFlaky(200),
           test("fails when a slice fails and clears the scroll contexts of the other slices") {
             for {
               backend <- RecordingBackend.sliced(pages = 50, failingSlice = Some(1), gate = Some(3))
@@ -487,10 +493,10 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
                         .stream(ElasticRequest.search(index, matchAll), StreamConfig.Scroll.withSlices(3))
                         .runCollect
                         .exit
-              released <- awaitScrollReleases(backend)
+              requests <- backend.requests
             } yield assert(exit)(fails(isSubtype[ElasticException](anything))) &&
-              assert(released)(isSome(anything))
-          } @@ TestAspect.withLiveClock @@ TestAspect.nonFlaky(200)
+              assert(clearedScrollSlices(requests).sorted)(equalTo(openedScrollSlices(requests).sorted))
+          } @@ TestAspect.nonFlaky(200)
         ),
         suite("search_after")(
           test("opens one point in time, slices the searches and closes the point in time once") {
@@ -801,12 +807,6 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
   private val index: IndexName = IndexName("repositories")
 
   private val url = "http://localhost:9200"
-
-  private def awaitScrollReleases(backend: RecordingBackend): UIO[Option[Chunk[RecordedRequest]]] =
-    backend.requests
-      .delay(5.millis)
-      .repeatUntil(requests => openedScrollSlices(requests).toSet.subsetOf(clearedScrollSlices(requests).toSet))
-      .timeout(5.seconds)
 
   private def clearedScrollSlices(requests: Chunk[RecordedRequest]): Chunk[Int] =
     requests

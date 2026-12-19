@@ -12,8 +12,8 @@ it as a parameter for the method next to `SearchRequest`. If you choose not to p
 `StreamConfig.Default` uses Scroll API by default (which is recommended for queries that have under 10,000 results), has keep_alive parameter set for `1m` and
 uses Elasticsearch default page size.
 
-`StreamConfig` also makes use of our fluent API, so you can use methods `withPageSize` (used to determine how many documents to return per page) 
-and `keepAliveFor` (used to tell Elasticsearch how long should search be kept alive after every pagination using [Time units](https://www.elastic.co/guide/en/elasticsearch/reference/8.6/api-conventions.html#time-units)).
+`StreamConfig` also makes use of our fluent API, so you can use methods `withPageSize` (used to determine how many documents to return per page),
+`withSlices` (used to read the results in several slices concurrently, see [Slicing](#slicing)) and `keepAliveFor` (used to tell Elasticsearch how long should search be kept alive after every pagination using [Time units](https://www.elastic.co/guide/en/elasticsearch/reference/8.6/api-conventions.html#time-units)).
 `StreamConfig` has two predefined values for `StreamConfig.Scroll` that uses ElasticSearch Scroll API and `StreamConfig.SearchAfter` that uses Search After API with Point In Time.
 
 ```scala
@@ -31,25 +31,6 @@ The inner hits of the streamed documents are kept in both modes.
 
 The scroll context or point in time is released as soon as the stream completes, fails or is interrupted (e.g. when using `take`), so it doesn't keep cluster resources open until `keep_alive` expires.
 If releasing it fails or takes longer than 10 seconds, a warning is logged and the context expires after `keep_alive`.
-
-Large result sets can be read faster by splitting the stream into slices that are read concurrently, using the `withSlices` method.
-With `scroll`, every slice opens its own scroll context. With `search_after`, a single point in time is opened, and every slice is paginated over it.
-Items of different slices are interleaved, so the stream is no longer ordered by the sort of the request.
-If one slice fails, the stream fails and the other slices are stopped.
-A value of `1` or less streams without slicing. A collapsed request is also streamed without slicing, since Elasticsearch collapses each slice separately and would return the same group once per slice.
-
-```scala
-val request: SearchRequest =
-  ElasticRequest.search(IndexName("index"), ElasticQuery.matchAll)
-
-val slicedStream: ZStream[Elasticsearch, Throwable, Item] =
-  Elasticsearch.stream(request, StreamConfig.Scroll.withPageSize(1000).withSlices(4))
-```
-
-As a rule of thumb, Elasticsearch recommends not using more slices than the index has shards.
-With `scroll`, Elasticsearch also rejects more slices than the `index.max_slices_per_scroll` index setting allows (1024 by default), so the stream fails on its first request.
-
-You can find more information about slicing a [scroll](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/paginate-search-results.html#slice-scroll) and a [point in time](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/point-in-time-api.html#search-slicing) in the Elasticsearch documentation.
 
 When using the `streamAs[A]` method, results are parsed into the desired type `A`, relying on an implicit schema for `A`.
 
@@ -82,3 +63,24 @@ val defaultStream: ZStream[Elasticsearch, Throwable, Item] =
 val scrollStream: ZStream[Elasticsearch, Throwable, Item]  =
   Elasticsearch.stream(request, StreamConfig.Scroll)
 ```
+
+## Slicing
+
+Large result sets can be read faster by splitting the stream into slices that are read concurrently, using the `withSlices` method.
+With `scroll`, every slice opens its own scroll context. With `search_after`, a single point in time is opened, and every slice is paginated over it.
+Items of different slices are interleaved, so the stream is no longer ordered by the sort of the request.
+If one slice fails, the stream fails and the other slices are stopped.
+A value of `1` or less streams without slicing. A collapsed request is also streamed without slicing, since Elasticsearch collapses each slice separately and would return the same group once per slice.
+
+```scala
+val request: SearchRequest =
+  ElasticRequest.search(IndexName("index"), ElasticQuery.matchAll)
+
+val slicedStream: ZStream[Elasticsearch, Throwable, Item] =
+  Elasticsearch.stream(request, StreamConfig.Scroll.withPageSize(1000).withSlices(4))
+```
+
+As a rule of thumb, Elasticsearch recommends not using more slices than the index has shards.
+With `scroll`, Elasticsearch also rejects more slices than the `index.max_slices_per_scroll` index setting allows (1024 by default), so the stream fails on its first request.
+
+You can find more information about slicing a [scroll](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/paginate-search-results.html#slice-scroll) and a [point in time](https://www.elastic.co/guide/en/elasticsearch/reference/8.19/point-in-time-api.html#search-slicing) in the Elasticsearch documentation.
