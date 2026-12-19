@@ -71,15 +71,15 @@ object ElasticRequest {
   /**
    * Constructs an instance of [[AggregateRequest]] using the specified parameters.
    *
-   * @param selectors
+   * @param index
    *   the name of the index or more indices to aggregate on
    * @param aggregation
    *   the desired [[ElasticAggregation]] to perform
    * @return
    *   an instance of [[AggregateRequest]] that represents the aggregation to be performed.
    */
-  final def aggregate[I: IndexSelector](selectors: I, aggregation: ElasticAggregation): AggregateRequest =
-    Aggregate(selectors = selectors.toSelector, aggregation = aggregation)
+  final def aggregate[I: IndexSelector](index: I, aggregation: ElasticAggregation): AggregateRequest =
+    Aggregate(selectors = index.toSelector, aggregation = aggregation)
 
   /**
    * Constructs an instance of [[AliasExistsRequest]] used for checking whether an alias exists.
@@ -120,6 +120,8 @@ object ElasticRequest {
   /**
    * Constructs an instance of [[BulkRequest]] using the specified index and requests. All requests within this bulk
    * operation will be executed against the provided index, unless a specific request overrides it with its own index.
+   * The `refresh` parameter of the individual requests is ignored, since Elasticsearch supports it only for the whole
+   * bulk operation. An empty bulk succeeds without being sent.
    *
    * @param index
    *   the default index name to be used for all requests within this bulk operation
@@ -189,8 +191,7 @@ object ElasticRequest {
 
   /**
    * Constructs an instance of [[CreateRequest]] used for creating a document. This method is intended to be used within
-   * a bulk operation where the index is specified at the bulk level, or when the default index is configured globally
-   * for the Elasticsearch client.
+   * a bulk operation where the index is specified at the bulk level.
    *
    * @param doc
    *   the document to be created, represented by an instance of type `A`
@@ -215,15 +216,14 @@ object ElasticRequest {
    * @tparam A
    *   the type of the document to be created. An implicit `Schema` instance must be in scope for this type
    * @return
-   *   an instance of [[CreateRequest]] that represents the create with id operation to be performed.
+   *   an instance of [[CreateWithIdRequest]] that represents the create with id operation to be performed.
    */
   final def create[A: Schema](index: IndexName, id: DocumentId, doc: A): CreateWithIdRequest[Executable] =
     CreateWithId(index = Some(index), id = id, document = Document.from(doc), refresh = None, routing = None)
 
   /**
    * Constructs an instance of [[CreateWithIdRequest]] used for creating a document with a specified ID. This method is
-   * intended to be used within a bulk operation where the index is specified at the bulk level, or when the default
-   * index is configured globally for the Elasticsearch client.
+   * intended to be used within a bulk operation where the index is specified at the bulk level.
    *
    * @param id
    *   the ID of the new document
@@ -232,7 +232,7 @@ object ElasticRequest {
    * @tparam A
    *   the type of the document to be created. An implicit `Schema` instance must be in scope for this type
    * @return
-   *   an instance of [[CreateRequest]] that represents the create with id operation to be performed.
+   *   an instance of [[CreateWithIdRequest]] that represents the create with id operation to be performed.
    */
   final def create[A: Schema](id: DocumentId, doc: A): CreateWithIdRequest[NotExecutable] =
     CreateWithId(index = None, id = id, document = Document.from(doc), refresh = None, routing = None)
@@ -254,7 +254,7 @@ object ElasticRequest {
    * @param index
    *   the name of the index to be created
    * @param definition
-   *   the settings for the index
+   *   the definition of the index as JSON, e.g. its settings and mappings
    * @return
    *   an instance of [[CreateIndexRequest]] that represents the create index operation to be performed.
    */
@@ -336,8 +336,7 @@ object ElasticRequest {
 
   /**
    * Constructs an instance of [[DeleteByIdRequest]] used for deleting a document by specified ID. This method is
-   * intended to be used within a bulk operation where the index is specified at the bulk level, or when the default
-   * index is configured globally for the Elasticsearch client.
+   * intended to be used within a bulk operation where the index is specified at the bulk level.
    *
    * @param id
    *   the ID of the document to be deleted
@@ -468,15 +467,15 @@ object ElasticRequest {
    * vector, it finds the k closest vectors and returns those documents as search hits. Requires Elasticsearch 8.4 or
    * newer.
    *
-   * @param selectors
+   * @param index
    *   the name of the index or more indices to search in
    * @param query
    *   an instance of [[zio.elasticsearch.query.KNNQuery]] to run
    * @return
    *   an instance of [[KNNRequest]] that represents k-nearest neighbour (kNN) operation to be performed.
    */
-  final def knnSearch[I: IndexSelector](selectors: I, query: KNNQuery[_]): KNNRequest =
-    KNN(knn = query, selectors = selectors.toSelector, filter = None, routing = None)
+  final def knnSearch[I: IndexSelector](index: I, query: KNNQuery[_]): KNNRequest =
+    KNN(knn = query, selectors = index.toSelector, filter = None, routing = None)
 
   /**
    * Constructs an instance of [[MultiGetRequest]] used for retrieving multiple documents from the specified index, by
@@ -579,13 +578,13 @@ object ElasticRequest {
   /**
    * Constructs an instance of [[RefreshRequest]] used for refreshing an index with the specified name.
    *
-   * @param selectors
+   * @param index
    *   the name of the index or more indices to be refreshed
    * @return
    *   an instance of [[RefreshRequest]] that represents refresh operation to be performed.
    */
-  final def refresh[I: IndexSelector](selectors: I): RefreshRequest =
-    Refresh(selectors = selectors.toSelector)
+  final def refresh[I: IndexSelector](index: I): RefreshRequest =
+    Refresh(selectors = index.toSelector)
 
   /**
    * Constructs an instance of [[ReindexRequest]] used for copying documents from the specified source indices to the
@@ -620,20 +619,20 @@ object ElasticRequest {
   /**
    * Constructs an instance of [[SearchRequest]] using the specified parameters.
    *
-   * @param selectors
+   * @param index
    *   the name of the index or more indices to search in
    * @param query
    *   the [[ElasticQuery]] object representing the search query to execute
    * @return
    *   an instance of [[SearchRequest]] that represents search operation to be performed.
    */
-  final def search[I: IndexSelector](selectors: I, query: ElasticQuery[_]): SearchRequest =
-    Search(params = SearchParams(selectors = selectors.toSelector, query = query))
+  final def search[I: IndexSelector](index: I, query: ElasticQuery[_]): SearchRequest =
+    Search(params = SearchParams(selectors = index.toSelector, query = query))
 
   /**
    * Constructs an instance of [[SearchAndAggregateRequest]] using the specified parameters.
    *
-   * @param selectors
+   * @param index
    *   the name of the index or more indices to search and aggregate in
    * @param query
    *   an [[ElasticQuery]] object for querying documents
@@ -643,13 +642,13 @@ object ElasticRequest {
    *   an instance of [[SearchAndAggregateRequest]] that represents search and aggregate operations to be performed.
    */
   final def search[I: IndexSelector](
-    selectors: I,
+    index: I,
     query: ElasticQuery[_],
     aggregation: ElasticAggregation
   ): SearchAndAggregateRequest =
     SearchAndAggregate(
       aggregation = aggregation,
-      params = SearchParams(selectors = selectors.toSelector, query = query)
+      params = SearchParams(selectors = index.toSelector, query = query)
     )
 
   /**
@@ -679,8 +678,7 @@ object ElasticRequest {
 
   /**
    * Constructs an instance of [[UpdateRequest]] used for updating a document by specified ID. This method is intended
-   * to be used within a bulk operation where the index is specified at the bulk level, or when the default index is
-   * configured globally for the Elasticsearch client.
+   * to be used within a bulk operation where the index is specified at the bulk level.
    *
    * @param id
    *   the ID of the document to update
@@ -794,6 +792,28 @@ object ElasticRequest {
     )
 
   /**
+   * Constructs an instance of [[UpdateRequest]] used for updating the document with specified ID. This method is
+   * intended to be used within a bulk operation where the index is specified at the bulk level.
+   *
+   * @param id
+   *   the ID of the document to update
+   * @param script
+   *   a script containing the update logic to apply to the document
+   * @return
+   *   an instance of [[UpdateRequest]] that represents update by script operation to be performed.
+   */
+  final def updateByScript(id: DocumentId, script: Script): UpdateRequest[NotExecutable] =
+    Update(
+      index = None,
+      id = id,
+      doc = None,
+      refresh = None,
+      routing = None,
+      script = Some(script),
+      upsert = None
+    )
+
+  /**
    * Constructs an instance of [[UpdateSettingsRequest]] used for updating the settings of the specified indices. Static
    * settings can only be updated on closed indices.
    *
@@ -841,8 +861,7 @@ object ElasticRequest {
 
   /**
    * Constructs an instance of [[CreateOrUpdateRequest]] used for creating or updating a document with a specified ID.
-   * This method is intended to be used within a bulk operation where the index is specified at the bulk level, or when
-   * the default index is configured globally for the Elasticsearch client.
+   * This method is intended to be used within a bulk operation where the index is specified at the bulk level.
    *
    * @param id
    *   the ID of the document to be created or updated
@@ -890,7 +909,7 @@ object ElasticRequest {
     def routing(value: Routing): BulkRequest =
       self.copy(routing = Some(value))
 
-    lazy val body: String = requests.flatMap {
+    private[elasticsearch] lazy val body: String = requests.flatMap {
       case Create(index, document, _, routing) =>
         Chunk(
           getActionAndMeta(
@@ -930,8 +949,6 @@ object ElasticRequest {
             routing = routing
           )
         )
-      case Update(_, _, None, _, _, None, _) =>
-        Chunk.empty
       case update @ Update(index, id, _, _, routing, _, _) =>
         Chunk(
           getActionAndMeta(

@@ -20,7 +20,7 @@ import zio.Chunk
 import zio.elasticsearch.ElasticPrimitive.ElasticPrimitiveOps
 import zio.elasticsearch.script.options._
 import zio.json.ast.Json
-import zio.json.ast.Json.{Obj, Str}
+import zio.json.ast.Json.{Arr, Obj, Str}
 
 final case class Script private[elasticsearch] (
   private val source: String,
@@ -42,17 +42,7 @@ final case class Script private[elasticsearch] (
         Some("source" -> source.toJson),
         if (params.nonEmpty) {
           Some("params" -> Obj(Chunk.fromIterable(params).map { case (key, value) =>
-            value match {
-              case value: BigDecimal => key -> value.toJson
-              case value: BigInt     => key -> value.toJson
-              case value: Byte       => key -> value.toJson
-              case value: Double     => key -> value.toJson
-              case value: Float      => key -> value.toJson
-              case value: Int        => key -> value.toJson
-              case value: Long       => key -> value.toJson
-              case value: Short      => key -> value.toJson
-              case _                 => key -> value.toString.toJson
-            }
+            key -> Script.paramToJson(value)
           }))
         } else {
           None
@@ -64,6 +54,26 @@ final case class Script private[elasticsearch] (
 object Script {
   def apply(source: String): Script =
     Script(source = source, params = Map.empty, lang = None)
+
+  private def paramToJson(value: Any): Json =
+    value match {
+      case null | None       => Json.Null
+      case Some(value)       => paramToJson(value)
+      case value: Json       => value
+      case value: BigDecimal => value.toJson
+      case value: BigInt     => value.toJson
+      case value: Boolean    => value.toJson
+      case value: Byte       => value.toJson
+      case value: Double     => value.toJson
+      case value: Float      => value.toJson
+      case value: Int        => value.toJson
+      case value: Long       => value.toJson
+      case value: Short      => value.toJson
+      case value: Map[_, _]  =>
+        Obj(Chunk.fromIterable(value).map { case (key, value) => key.toString -> paramToJson(value) })
+      case value: Iterable[_] => Arr(Chunk.fromIterable(value).map(paramToJson))
+      case _                  => value.toString.toJson
+    }
 }
 
 sealed trait ScriptLang
@@ -72,6 +82,7 @@ case object Expression extends ScriptLang {
   override def toString: String = "expression"
 }
 
+@deprecated("Elasticsearch does not support `java` as a script language. Use `Painless` instead.", "0.7.0")
 case object Java extends ScriptLang {
   override def toString: String = "java"
 }

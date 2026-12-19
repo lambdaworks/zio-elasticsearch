@@ -334,8 +334,8 @@ object ElasticSuggesterSpec extends ZIOSpecDefault {
           val other  = completionSuggester(name = "songs", field = "suggest", prefix = "nir")
 
           (
-            search(selectors = IndexName("index"), query = matchAll).suggest(first, other).suggest(second),
-            search(selectors = IndexName("index"), query = matchAll).suggest(first, second)
+            search(index = IndexName("index"), query = matchAll).suggest(first, other).suggest(second),
+            search(index = IndexName("index"), query = matchAll).suggest(first, second)
           ) match {
             case (searchRequest: Search, sameCallRequest: Search) =>
               assert(searchRequest.params.suggesters)(equalTo(Chunk(other, second))) &&
@@ -347,7 +347,7 @@ object ElasticSuggesterSpec extends ZIOSpecDefault {
         test("search and search + aggregate with suggesters") {
           val term       = termSuggester(name = "spelling", field = "message", text = "tset")
           val completion = completionSuggester(name = "songs", field = "suggest", prefix = "nir")
-          val request    = search(selectors = IndexName("index"), query = matchAll).suggest(term).suggest(completion)
+          val request    = search(index = IndexName("index"), query = matchAll).suggest(term).suggest(completion)
 
           val expected =
             """
@@ -377,7 +377,7 @@ object ElasticSuggesterSpec extends ZIOSpecDefault {
               assert(searchRequest.toJson)(equalTo(expected.toJson)) &&
               assert(searchRequest.params.suggesters)(equalTo(Chunk(term, completion))) &&
               assert(searchAndAggregateRequest.params)(equalTo(searchRequest.params)) &&
-              assert(search(selectors = IndexName("index"), query = matchAll).suggest(term, completion))(
+              assert(search(index = IndexName("index"), query = matchAll).suggest(term, completion))(
                 equalTo(request)
               )
             case (searchRequest, searchAndAggregateRequest) =>

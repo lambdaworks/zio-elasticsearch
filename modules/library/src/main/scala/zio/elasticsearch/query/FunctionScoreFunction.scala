@@ -52,7 +52,7 @@ sealed trait FunctionScoreFunction[-S] {
    */
   def filter(filter: ElasticQuery[Any]): FunctionScoreFunction[Any]
 
-  private[elasticsearch] def toJson: Json
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json
 }
 
 object FunctionScoreFunction {
@@ -470,14 +470,14 @@ final case class DecayFunction[S](
   def weight(value: Double): DecayFunction[S] =
     self.copy(weight = Some(value))
 
-  private[elasticsearch] def toJson: Json =
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
     Obj(
       Chunk(
         Some(
           decayFunctionType.toString -> Obj(
             Chunk(
               Some(
-                s"$field" -> Obj(
+                withPath(fieldPath, field) -> Obj(
                   Chunk(
                     Some("origin" -> Str(origin)),
                     Some("scale"  -> Str(scale)),
@@ -491,7 +491,7 @@ final case class DecayFunction[S](
           )
         ),
         weight.map("weight" -> Num(_)),
-        filter.map("filter" -> _.toJson(None))
+        filter.map("filter" -> _.toJson(fieldPath))
       ).flatten
     )
 }
@@ -569,26 +569,26 @@ final case class FieldValueFactor[S](
   def weight(value: Double): FieldValueFactor[S] =
     self.copy(weight = Some(value))
 
-  private[elasticsearch] def toJson: Json =
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
     Obj(
       Chunk(
         Some(
           "field_value_factor" -> Obj(
             Chunk(
-              Some("field" -> Str(field)),
+              Some("field" -> Str(withPath(fieldPath, field))),
               factor.map("factor" -> Num(_)),
               modifier.map(m => "modifier" -> Str(m.toString)),
               missing.map("missing" -> Num(_))
             ).flatten
           )
         ),
-        filter.map("filter" -> _.toJson(None)),
+        filter.map("filter" -> _.toJson(fieldPath)),
         weight.map("weight" -> Num(_))
       ).flatten
     )
 }
 
-private[elasticsearch] final case class RandomScoreFunction[S](
+final case class RandomScoreFunction[S] private[elasticsearch] (
   filter: Option[ElasticQuery[S]],
   seedAndField: Option[SeedAndField],
   weight: Option[Double]
@@ -612,19 +612,23 @@ private[elasticsearch] final case class RandomScoreFunction[S](
   def weight(value: Double): RandomScoreFunction[S] =
     self.copy(weight = Some(value))
 
-  private[elasticsearch] def toJson: Json =
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
     Obj(
       Chunk(
         Some(
-          "random_score" -> seedAndField.fold(Obj())(sf => Obj("seed" -> Num(sf.seed), "field" -> Str(sf.fieldName)))
+          "random_score" -> seedAndField.fold(Obj()) { sf =>
+            // Metadata fields, such as the default `_seq_no`, don't belong to the nested object.
+            val field = if (sf.fieldName.startsWith("_")) sf.fieldName else withPath(fieldPath, sf.fieldName)
+            Obj("seed" -> Num(sf.seed), "field" -> Str(field))
+          }
         ),
         weight.map("weight" -> Num(_)),
-        filter.map("filter" -> _.toJson(None))
+        filter.map("filter" -> _.toJson(fieldPath))
       ).flatten
     )
 }
 
-private[elasticsearch] final case class ScriptScoreFunction[S](
+final case class ScriptScoreFunction[S] private[elasticsearch] (
   script: ScriptDefinition,
   filter: Option[ElasticQuery[S]],
   weight: Option[Double]
@@ -648,19 +652,21 @@ private[elasticsearch] final case class ScriptScoreFunction[S](
   def weight(value: Double): ScriptScoreFunction[S] =
     self.copy(weight = Some(value))
 
-  private[elasticsearch] def toJson: Json =
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
     Obj(
       Chunk(
         Some("script_score" -> Obj("script" -> script.toJson)),
         weight.map("weight" -> Num(_)),
-        filter.map("filter" -> _.toJson(None))
+        filter.map("filter" -> _.toJson(fieldPath))
       ).flatten
     )
 
 }
 
-private[elasticsearch] final case class WeightFunction[S](weight: Double, filter: Option[ElasticQuery[S]])
-    extends FunctionScoreFunction[S] { self =>
+final case class WeightFunction[S] private[elasticsearch] (
+  weight: Double,
+  filter: Option[ElasticQuery[S]]
+) extends FunctionScoreFunction[S] { self =>
 
   def filter[S1 <: S: Schema](filter: ElasticQuery[S1]): FunctionScoreFunction[S1] =
     self.copy(filter = Some(filter))
@@ -668,11 +674,11 @@ private[elasticsearch] final case class WeightFunction[S](weight: Double, filter
   def filter(filter: ElasticQuery[Any]): FunctionScoreFunction[Any] =
     self.copy(filter = Some(filter))
 
-  private[elasticsearch] def toJson: Json =
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
     Obj(
       Chunk(
         Some("weight" -> Num(weight)),
-        filter.map("filter" -> _.toJson(None))
+        filter.map("filter" -> _.toJson(fieldPath))
       ).flatten
     )
 }

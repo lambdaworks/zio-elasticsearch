@@ -72,7 +72,7 @@ object HttpErrorStatusSpec extends ZIOSpecDefault {
         test("fail with UnauthorizedException holding the error of the response") {
           val reason = "unable to authenticate user [elastic] for REST request [/repositories/_refresh]"
 
-          assertZIO(Elasticsearch.execute(ElasticRequest.refresh(selectors = index)).exit)(
+          assertZIO(Elasticsearch.execute(ElasticRequest.refresh(index = index)).exit)(
             fails(
               isSubtype[UnauthorizedException](
                 equalTo(UnauthorizedException(securityError(401, reason, unauthorized)))
@@ -98,7 +98,7 @@ object HttpErrorStatusSpec extends ZIOSpecDefault {
           val reason =
             "action [indices:admin/refresh] is unauthorized for user [reader] with effective roles [viewer] on indices [repositories]"
 
-          assertZIO(Elasticsearch.execute(ElasticRequest.refresh(selectors = index)).exit)(
+          assertZIO(Elasticsearch.execute(ElasticRequest.refresh(index = index)).exit)(
             fails(
               isSubtype[ForbiddenException](equalTo(ForbiddenException(securityError(403, reason, forbidden)))) &&
                 hasMessage(
@@ -119,7 +119,7 @@ object HttpErrorStatusSpec extends ZIOSpecDefault {
       ).provideShared(executorLayer(StatusCode.Forbidden, forbidden)),
       suite("404 Not Found")(
         test("fail with ElasticHttpException holding the error of the response") {
-          assertZIO(Elasticsearch.execute(ElasticRequest.search(selectors = index, query = matchAll)).exit)(
+          assertZIO(Elasticsearch.execute(ElasticRequest.search(index = index, query = matchAll)).exit)(
             fails(
               isSubtype[ElasticHttpException](
                 equalTo(
@@ -180,7 +180,7 @@ object HttpErrorStatusSpec extends ZIOSpecDefault {
               )
             )
 
-          assertZIO(Elasticsearch.execute(ElasticRequest.search(selectors = index, query = matchAll)).exit)(
+          assertZIO(Elasticsearch.execute(ElasticRequest.search(index = index, query = matchAll)).exit)(
             fails(
               isSubtype[ElasticHttpException](
                 equalTo(
@@ -232,7 +232,7 @@ object HttpErrorStatusSpec extends ZIOSpecDefault {
       ),
       suite("405 Method Not Allowed")(
         test("fail with ElasticHttpException holding the error message of the response") {
-          assertZIO(Elasticsearch.execute(ElasticRequest.refresh(selectors = index)).exit)(
+          assertZIO(Elasticsearch.execute(ElasticRequest.refresh(index = index)).exit)(
             fails(
               isSubtype[ElasticHttpException](
                 equalTo(
@@ -258,7 +258,7 @@ object HttpErrorStatusSpec extends ZIOSpecDefault {
       ),
       suite("502 Bad Gateway")(
         test("fail with ElasticHttpException holding the response body") {
-          assertZIO(Elasticsearch.execute(ElasticRequest.refresh(selectors = index)).exit)(
+          assertZIO(Elasticsearch.execute(ElasticRequest.refresh(index = index)).exit)(
             fails(
               isSubtype[ElasticHttpException](
                 equalTo(

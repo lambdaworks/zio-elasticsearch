@@ -453,7 +453,7 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
           Elasticsearch
             .execute(
               ElasticRequest
-                .knnSearch(selectors = index, query = kNN(TestDocument.vectorField, 2, 5, Chunk(-5.0, 9.0, -12.0)))
+                .knnSearch(index = index, query = kNN(TestDocument.vectorField, 2, 5, Chunk(-5.0, 9.0, -12.0)))
             )
             .documentAs[TestDocument]
         assertZIO(executorSearch)(equalTo(Chunk(doc)))
@@ -535,10 +535,10 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
           Elasticsearch.execute(
             ElasticRequest
               .multiSearch(
-                ElasticRequest.search(selectors = index, query = matchAll, aggregation = terms),
-                ElasticRequest.search(selectors = IndexName("missing-index"), query = matchAll),
-                ElasticRequest.search(selectors = index, query = matchAll),
-                ElasticRequest.search(selectors = index, query = matchAll)
+                ElasticRequest.search(index = index, query = matchAll, aggregation = terms),
+                ElasticRequest.search(index = IndexName("missing-index"), query = matchAll),
+                ElasticRequest.search(index = index, query = matchAll),
+                ElasticRequest.search(index = index, query = matchAll)
               )
               .maxConcurrentSearches(2)
           )
@@ -653,7 +653,7 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
         assertZIO(Elasticsearch.execute(request))(isUnit)
       },
       test("refresh") {
-        val executorRefresh = Elasticsearch.execute(ElasticRequest.refresh(selectors = index))
+        val executorRefresh = Elasticsearch.execute(ElasticRequest.refresh(index = index))
         assertZIO(executorRefresh)(equalTo(true))
       },
       test("reindex") {
@@ -700,12 +700,12 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
       test("search") {
         val executorSearch =
           Elasticsearch
-            .execute(ElasticRequest.search(selectors = index, query = matchAll))
+            .execute(ElasticRequest.search(index = index, query = matchAll))
             .documentAs[TestDocument]
         val terms                   = termsAggregation(name = "aggregation1", field = "name")
         val executorSearchWithTerms =
           Elasticsearch
-            .execute(ElasticRequest.search(selectors = index, query = matchAll, aggregation = terms))
+            .execute(ElasticRequest.search(index = index, query = matchAll, aggregation = terms))
             .documentAs[TestDocument]
 
         assertZIO(executorSearch)(equalTo(Chunk(doc))) && assertZIO(executorSearchWithTerms)(equalTo(Chunk(doc)))
@@ -713,7 +713,7 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
       test("search with suggesters") {
         val request =
           ElasticRequest
-            .search(selectors = IndexName("suggestions"), query = matchAll)
+            .search(index = IndexName("suggestions"), query = matchAll)
             .suggest(termSuggester(name = "spelling", field = "stringField", text = "tset"))
 
         val expected =
@@ -735,7 +735,7 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
       },
       test("search returns the hit metadata") {
         val items =
-          Elasticsearch.execute(ElasticRequest.search(selectors = index, query = matchAll)).flatMap(_.items)
+          Elasticsearch.execute(ElasticRequest.search(index = index, query = matchAll)).flatMap(_.items)
 
         assertZIO(items.map(_.map(_.index)))(equalTo(Chunk("repositories"))) &&
         assertZIO(items.map(_.map(_.id)))(equalTo(Chunk(DocumentId("111")))) &&
@@ -746,7 +746,7 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
         val result =
           Elasticsearch.execute(
             ElasticRequest
-              .search(selectors = index, query = matchAll)
+              .search(index = index, query = matchAll)
               .allowPartialSearchResults(false)
               .explain(true)
               .preference("_local")
@@ -766,7 +766,7 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
         val terms                      = termsAggregation(name = "aggregation1", field = "name")
         val executorSearchAggregations =
           Elasticsearch
-            .execute(ElasticRequest.search(selectors = index, query = matchAll, aggregation = terms))
+            .execute(ElasticRequest.search(index = index, query = matchAll, aggregation = terms))
             .aggregations
 
         val expectedTermsAggregationResult =
@@ -789,7 +789,7 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
           Elasticsearch
             .execute(
               ElasticRequest
-                .search(selectors = index, query = matchAll, aggregation = terms)
+                .search(index = index, query = matchAll, aggregation = terms)
                 .routing(Routing("routing"))
             )
             .aggregations

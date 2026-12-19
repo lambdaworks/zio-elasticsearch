@@ -36,7 +36,8 @@ import zio.elasticsearch.query.{
   IntervalRule,
   IntervalWildcard,
   IntervalWildcardRule,
-  Unbounded
+  Unbounded,
+  escapeWildcard
 }
 import zio.elasticsearch.script.Script
 
@@ -57,6 +58,22 @@ object ElasticIntervalRule {
     IntervalAllOf(intervals = intervals, maxGaps = None, ordered = None, filter = None)
 
   /**
+   * Constructs an instance of [[zio.elasticsearch.query.IntervalRule]] that requires all the given rules to match, in
+   * any order unless [[zio.elasticsearch.query.IntervalAllOfRule#orderedOn]] is used.
+   *
+   * @param interval
+   *   the first interval rule
+   * @param intervals
+   *   the remaining interval rules
+   * @tparam S
+   *   the document type on which the interval rule is executed
+   * @return
+   *   an instance of [[zio.elasticsearch.query.IntervalRule]] representing the `all_of` interval rule.
+   */
+  def intervalAllOf[S](interval: IntervalRule[S], intervals: IntervalRule[S]*): IntervalAllOfRule[S] =
+    intervalAllOf(NonEmptyChunk(interval, intervals: _*))
+
+  /**
    * Constructs an instance of [[zio.elasticsearch.query.IntervalRule]] that requires any one of the given `intervals`
    * to match.
    *
@@ -69,6 +86,22 @@ object ElasticIntervalRule {
    */
   def intervalAnyOf[S](intervals: NonEmptyChunk[IntervalRule[S]]): IntervalAnyOfRule[S] =
     IntervalAnyOf(intervals = intervals, filter = None)
+
+  /**
+   * Constructs an instance of [[zio.elasticsearch.query.IntervalRule]] that requires any one of the given rules to
+   * match.
+   *
+   * @param interval
+   *   the first interval rule
+   * @param intervals
+   *   the remaining interval rules
+   * @tparam S
+   *   the document type on which the interval rule is executed
+   * @return
+   *   an instance of [[zio.elasticsearch.query.IntervalRule]] representing the `any_of` interval rule.
+   */
+  def intervalAnyOf[S](interval: IntervalRule[S], intervals: IntervalRule[S]*): IntervalAnyOfRule[S] =
+    intervalAnyOf(NonEmptyChunk(interval, intervals: _*))
 
   /**
    * Constructs an instance of [[zio.elasticsearch.query.IntervalRule]] that matches terms containing the specified
@@ -233,7 +266,4 @@ object ElasticIntervalRule {
    */
   def intervalWildcard(pattern: String): IntervalWildcardRule[Any] =
     IntervalWildcard(pattern = pattern, analyzer = None, useField = None)
-
-  private def escapeWildcard(value: String): String =
-    value.replace("\\", "\\\\").replace("*", "\\*").replace("?", "\\?")
 }

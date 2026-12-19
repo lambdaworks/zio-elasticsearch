@@ -23,14 +23,13 @@ import zio.json.DecoderOps
 import zio.json.ast.{Json, JsonCursor}
 import zio.prelude.Validation
 import zio.schema.Schema
-import zio.schema.codec.DecodeError
 import zio.schema.codec.JsonCodec.{Configuration => JsonCodecConfig, JsonDecoder}
 
 /**
  * A document returned by Elasticsearch, together with its metadata.
  *
  * @param raw
- *   the source of the document
+ *   the source of the document, or JSON `null` if Elasticsearch did not return it (e.g. `_source` is disabled)
  * @param index
  *   the name of the index that contains the document
  * @param id
@@ -67,8 +66,12 @@ final case class Item(
   explanation: Option[Json] = None
 ) {
 
-  def documentAs[A](implicit schema: Schema[A]): Either[DecodeError, A] =
-    JsonDecoder.decode(schema, raw.toString, JsonCodecConfig.default)
+  def documentAs[A](implicit schema: Schema[A]): Either[DecodingException, A] =
+    raw match {
+      case Json.Null => Left(DecodingException("the _source of the document is not available"))
+      case _         =>
+        JsonDecoder.decode(schema, raw.toString, JsonCodecConfig.default).left.map(e => DecodingException(e.message))
+    }
 
   lazy val highlights: Option[Map[String, Chunk[String]]] = highlight.flatMap { json =>
     json.toString.fromJson[Map[String, Chunk[String]]].toOption
@@ -88,14 +91,7 @@ final case class Item(
       innerHitItems <- innerHit(name).toRight(DecodingException(s"Could not find inner hits with name $name"))
       innerHits     <-
         Validation
-          .validateAll(
-            innerHitItems
-              .map(item =>
-                Validation
-                  .fromEither(JsonDecoder.decode(schema, item.raw.toString, JsonCodecConfig.default))
-                  .mapError(_.message)
-              )
-          )
+          .validateAll(innerHitItems.map(item => Validation.fromEither(item.documentAs[A]).mapError(_.message)))
           .toEitherWith(errors =>
             DecodingException(s"Could not parse all documents successfully: ${errors.mkString(", ")}")
           )

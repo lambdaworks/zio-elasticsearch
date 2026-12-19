@@ -21,26 +21,30 @@ import zio.elasticsearch.executor.response.SearchWithAggregationsResponse
 import zio.json.ast.Json
 import zio.prelude.ZValidation
 import zio.schema.Schema
-import zio.{Chunk, IO, Task, UIO, ZIO}
+import zio.{Chunk, IO, UIO, ZIO}
 
 import scala.reflect.ClassTag
 
 private[elasticsearch] sealed trait ResultWithAggregation extends AggregationAccessors[Any, DecodingException] {
-  def aggregation(name: String): Task[Option[AggregationResult]]
+  def aggregation(name: String): UIO[Option[AggregationResult]]
 
   def aggregationAs[A <: AggregationResult: ClassTag](name: String): IO[DecodingException, Option[A]] =
-    aggregation(name)
-      .mapBoth(
-        e => DecodingException(s"Something went wrong decoding the aggregation with name $name: $e"),
-        AggregationResult.as[A](name, _)
-      )
-      .absolve
+    aggregation(name).flatMap(result => ZIO.fromEither(AggregationResult.as[A](name, result)))
 
-  def aggregations: Task[Map[String, AggregationResult]]
+  def aggregations: UIO[Map[String, AggregationResult]]
 }
 
 private[elasticsearch] sealed trait DocumentResult[F[_]] {
-  def documentAs[A: Schema]: Task[F[A]]
+  def documentAs[A: Schema]: IO[ElasticException, F[A]]
+}
+
+private[elasticsearch] object DocumentResult {
+  def decodeAll[A: Schema](items: Chunk[Item]): IO[DecodingException, Chunk[A]] =
+    ZIO.fromEither {
+      ZValidation.validateAll(items.map(item => ZValidation.fromEither(item.documentAs[A]))).toEitherWith { errors =>
+        DecodingException(s"Could not parse all documents successfully: ${errors.map(_.message).mkString(", ")}")
+      }
+    }
 }
 
 private[elasticsearch] sealed trait ResultWithSuggestions {
@@ -66,10 +70,10 @@ final class AggregateResult private[elasticsearch] (
   private val aggs: Map[String, AggregationResult]
 ) extends ResultWithAggregation {
 
-  def aggregation(name: String): Task[Option[AggregationResult]] =
+  def aggregation(name: String): UIO[Option[AggregationResult]] =
     ZIO.succeed(aggs.get(name))
 
-  def aggregations: Task[Map[String, AggregationResult]] =
+  def aggregations: UIO[Map[String, AggregationResult]] =
     ZIO.succeed(aggs)
 }
 
@@ -139,11 +143,7 @@ final class GetResult private[elasticsearch] (private val doc: Option[Item]) ext
 final class KNNSearchResult private[elasticsearch] (private val hits: Chunk[Item]) extends DocumentResult[Chunk] {
 
   def documentAs[A: Schema]: IO[DecodingException, Chunk[A]] =
-    ZIO.fromEither {
-      ZValidation.validateAll(hits.map(item => ZValidation.fromEither(item.documentAs))).toEitherWith { errors =>
-        DecodingException(s"Could not parse all documents successfully: ${errors.map(_.message).mkString(", ")}")
-      }
-    }
+    DocumentResult.decodeAll(hits)
 
   lazy val items: UIO[Chunk[Item]] = ZIO.succeed(hits)
 }
@@ -282,11 +282,7 @@ final class SearchResult private[elasticsearch] (
     with ResultWithSuggestions {
 
   def documentAs[A: Schema]: IO[DecodingException, Chunk[A]] =
-    ZIO.fromEither {
-      ZValidation.validateAll(hits.map(item => ZValidation.fromEither(item.documentAs))).toEitherWith { errors =>
-        DecodingException(s"Could not parse all documents successfully: ${errors.map(_.message).mkString(", ")}")
-      }
-    }
+    DocumentResult.decodeAll(hits)
 
   lazy val items: UIO[Chunk[Item]] = ZIO.succeed(hits)
 
@@ -325,20 +321,14 @@ final class SearchAndAggregateResult private[elasticsearch] (
     with DocumentResult[Chunk]
     with ResultWithSuggestions {
 
-  def aggregation(name: String): Task[Option[AggregationResult]] =
+  def aggregation(name: String): UIO[Option[AggregationResult]] =
     ZIO.succeed(aggs.get(name))
 
-  def aggregations: Task[Map[String, AggregationResult]] =
+  def aggregations: UIO[Map[String, AggregationResult]] =
     ZIO.succeed(aggs)
 
-  def documentAs[A: Schema]: Task[Chunk[A]] =
-    ZIO.fromEither {
-      ZValidation.validateAll(hits.map(item => ZValidation.fromEither(item.documentAs))).toEitherWith { errors =>
-        DecodingException(
-          s"Could not parse all documents successfully: ${errors.map(_.message).mkString(",")})"
-        )
-      }
-    }
+  def documentAs[A: Schema]: IO[DecodingException, Chunk[A]] =
+    DocumentResult.decodeAll(hits)
 
   lazy val items: UIO[Chunk[Item]] = ZIO.succeed(hits)
 

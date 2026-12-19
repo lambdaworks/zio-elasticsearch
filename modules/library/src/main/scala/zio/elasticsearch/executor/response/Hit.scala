@@ -28,7 +28,7 @@ private[elasticsearch] final case class Hit(
   @jsonField("_score")
   score: Option[Double] = None,
   @jsonField("_source")
-  source: Json,
+  source: Json = Json.Null,
   @jsonField("inner_hits")
   innerHits: Option[Obj],
   sort: Option[Json],

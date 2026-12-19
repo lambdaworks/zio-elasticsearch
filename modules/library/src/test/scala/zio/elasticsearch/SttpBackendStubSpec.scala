@@ -615,7 +615,7 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
       """
         |{
         |  "_index": "repositories",
-        |  "_id": "undecodable-id",
+        |  "_id": 1,
         |  "found": true
         |}""".stripMargin
     )

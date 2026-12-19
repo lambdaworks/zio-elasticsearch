@@ -29,7 +29,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
     suite("ElasticRequest")(
       suite("constructing")(
         test("aggregate") {
-          val aggregateRequest = aggregate(selectors = Index, aggregation = MaxAggregation)
+          val aggregateRequest = aggregate(index = Index, aggregation = MaxAggregation)
 
           assert(aggregateRequest)(equalTo(Aggregate(selectors = Index.toSelector, aggregation = MaxAggregation)))
         },
@@ -703,12 +703,12 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           assert(getSettings(Pattern))(equalTo(GetSettings(Pattern.toSelector)))
         },
         test("knnSearch") {
-          val knnSearchRequest            = knnSearch(selectors = Index, query = KnnQuery)
-          val knnSearchRequestWithFilter  = knnSearch(selectors = Index, query = KnnQuery).filter(query = Query)
+          val knnSearchRequest            = knnSearch(index = Index, query = KnnQuery)
+          val knnSearchRequestWithFilter  = knnSearch(index = Index, query = KnnQuery).filter(query = Query)
           val knnSearchRequestWithRouting =
-            knnSearch(selectors = Index, query = KnnQuery.similarity(3.14)).routing(RoutingValue)
+            knnSearch(index = Index, query = KnnQuery.similarity(3.14)).routing(RoutingValue)
           val knnSearchRequestWithAllParams =
-            knnSearch(selectors = Index, query = KnnQuery).filter(query = Query).routing(RoutingValue)
+            knnSearch(index = Index, query = KnnQuery).filter(query = Query).routing(RoutingValue)
 
           assert(knnSearchRequest)(
             equalTo(KNN(knn = KnnQuery, selectors = Index.toSelector, filter = None, routing = None))
@@ -781,25 +781,25 @@ object ElasticRequestSpec extends ZIOSpecDefault {
         test("multiSearch") {
           val multiSearchRequest =
             multiSearch(
-              search(selectors = Index, query = Query),
-              aggregate(selectors = Indices, aggregation = MaxAggregation)
+              search(index = Index, query = Query),
+              aggregate(index = Indices, aggregation = MaxAggregation)
             )
           val multiSearchRequestWithMaxConcurrentSearches =
-            multiSearch(search(selectors = Index, query = Query)).maxConcurrentSearches(2)
+            multiSearch(search(index = Index, query = Query)).maxConcurrentSearches(2)
 
           assert(multiSearchRequest)(
             equalTo(
               MultiSearch(
                 requests = Chunk(
-                  search(selectors = Index, query = Query),
-                  aggregate(selectors = Indices, aggregation = MaxAggregation)
+                  search(index = Index, query = Query),
+                  aggregate(index = Indices, aggregation = MaxAggregation)
                 ),
                 maxConcurrentSearches = None
               )
             )
           ) && assert(multiSearchRequestWithMaxConcurrentSearches)(
             equalTo(
-              MultiSearch(requests = Chunk(search(selectors = Index, query = Query)), maxConcurrentSearches = Some(2))
+              MultiSearch(requests = Chunk(search(index = Index, query = Query)), maxConcurrentSearches = Some(2))
             )
           )
         },
@@ -884,17 +884,17 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           )
         },
         test("search") {
-          val searchRequest                    = search(selectors = Index, query = Query)
-          val searchRequestWithSort            = search(selectors = Index, query = Query).sort(sortBy(TestDocument.intField))
+          val searchRequest                    = search(index = Index, query = Query)
+          val searchRequestWithSort            = search(index = Index, query = Query).sort(sortBy(TestDocument.intField))
           val searchRequestWithSourceFiltering =
-            search(selectors = Index, query = Query).includes("stringField", "doubleField").excludes("booleanField")
-          val searchRequestWithFrom       = search(selectors = Index, query = Query).from(5)
+            search(index = Index, query = Query).includes("stringField", "doubleField").excludes("booleanField")
+          val searchRequestWithFrom       = search(index = Index, query = Query).from(5)
           val searchRequestWithHighlights =
-            search(selectors = Index, query = Query).highlights(highlight(TestDocument.intField))
-          val searchRequestWithRouting     = search(selectors = Index, query = Query).routing(RoutingValue)
-          val searchRequestWithSearchAfter = search(selectors = Index, query = Query).searchAfter(Arr(Str("12345")))
-          val searchRequestWithSize        = search(selectors = Index, query = Query).size(5)
-          val searchRequestWithAllParams   = search(selectors = Index, query = Query)
+            search(index = Index, query = Query).highlights(highlight(TestDocument.intField))
+          val searchRequestWithRouting     = search(index = Index, query = Query).routing(RoutingValue)
+          val searchRequestWithSearchAfter = search(index = Index, query = Query).searchAfter(Arr(Str("12345")))
+          val searchRequestWithSize        = search(index = Index, query = Query).size(5)
+          val searchRequestWithAllParams   = search(index = Index, query = Query)
             .sort(sortBy("intField"))
             .includes("stringField", "doubleField")
             .excludes("booleanField")
@@ -1007,26 +1007,26 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           )
         },
         test("search + aggregate") {
-          val searchAndAggRequest         = search(selectors = Index, query = Query, aggregation = MaxAggregation)
+          val searchAndAggRequest         = search(index = Index, query = Query, aggregation = MaxAggregation)
           val searchAndAggRequestWithSort =
-            search(selectors = Index, query = Query, aggregation = MaxAggregation).sort(sortBy(TestDocument.intField))
+            search(index = Index, query = Query, aggregation = MaxAggregation).sort(sortBy(TestDocument.intField))
           val searchAndAggRequestWithSourceFiltering =
-            search(selectors = Index, query = Query, aggregation = MaxAggregation)
+            search(index = Index, query = Query, aggregation = MaxAggregation)
               .includes("stringField", "doubleField")
               .excludes("booleanField")
           val searchAndAggRequestWithFrom =
-            search(selectors = Index, query = Query, aggregation = MaxAggregation).from(5)
+            search(index = Index, query = Query, aggregation = MaxAggregation).from(5)
           val searchAndAggRequestWithHighlights =
-            search(selectors = Index, query = Query, aggregation = MaxAggregation).highlights(
+            search(index = Index, query = Query, aggregation = MaxAggregation).highlights(
               highlight(TestDocument.intField)
             )
           val searchAndAggRequestWithRouting =
-            search(selectors = Index, query = Query, aggregation = MaxAggregation).routing(RoutingValue)
+            search(index = Index, query = Query, aggregation = MaxAggregation).routing(RoutingValue)
           val searchAndAggRequestWithSearchAfter =
-            search(selectors = Index, query = Query, aggregation = MaxAggregation).searchAfter(Arr(Str("12345")))
+            search(index = Index, query = Query, aggregation = MaxAggregation).searchAfter(Arr(Str("12345")))
           val searchAndAggRequestWithSize =
-            search(selectors = Index, query = Query, aggregation = MaxAggregation).size(5)
-          val searchAndAggRequestWithAllParams = search(selectors = Index, query = Query, aggregation = MaxAggregation)
+            search(index = Index, query = Query, aggregation = MaxAggregation).size(5)
+          val searchAndAggRequestWithAllParams = search(index = Index, query = Query, aggregation = MaxAggregation)
             .sort(sortBy("intField"))
             .includes("stringField", "doubleField")
             .excludes("booleanField")
@@ -1157,7 +1157,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           )
         },
         test("search + aggregate from search request") {
-          val searchAndAggRequestWithAllParams = search(selectors = Index, query = Query)
+          val searchAndAggRequestWithAllParams = search(index = Index, query = Query)
             .sort(sortBy("intField"))
             .includes("stringField", "doubleField")
             .excludes("booleanField")
@@ -1205,7 +1205,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
         },
         test("search and search + aggregate share the same parameters") {
           val searchReq =
-            search(selectors = Index, query = Query)
+            search(index = Index, query = Query)
               .sort(sortBy("intField"))
               .includes("stringField", "doubleField")
               .excludes("booleanField")
@@ -1232,7 +1232,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
         },
         test("search with execution parameters") {
           val searchRequest =
-            search(selectors = Index, query = Query)
+            search(index = Index, query = Query)
               .allowPartialSearchResults(false)
               .explain(true)
               .minScore(0.5)
@@ -1260,17 +1260,17 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           )
         },
         test("search + aggregate built from search matches search with aggregation") {
-          assert(search(selectors = Index, query = Query).from(5).aggregate(MaxAggregation))(
-            equalTo(search(selectors = Index, query = Query, aggregation = MaxAggregation).from(5))
+          assert(search(index = Index, query = Query).from(5).aggregate(MaxAggregation))(
+            equalTo(search(index = Index, query = Query, aggregation = MaxAggregation).from(5))
           )
         },
         test("search and search + aggregate with collapse") {
           val fieldCollapse = collapse(TestDocument.intField).innerHits(InnerHits().name("top"))
 
-          assert(search(selectors = Index, query = Query).collapse(fieldCollapse))(
+          assert(search(index = Index, query = Query).collapse(fieldCollapse))(
             equalTo(Search(params = SearchParams(Index.toSelector, Query, collapse = Some(fieldCollapse))))
           ) &&
-          assert(search(selectors = Index, query = Query, aggregation = MaxAggregation).collapse(fieldCollapse))(
+          assert(search(index = Index, query = Query, aggregation = MaxAggregation).collapse(fieldCollapse))(
             equalTo(
               SearchAndAggregate(
                 aggregation = MaxAggregation,
@@ -1278,8 +1278,8 @@ object ElasticRequestSpec extends ZIOSpecDefault {
               )
             )
           ) &&
-          assert(search(selectors = Index, query = Query).collapse(fieldCollapse).aggregate(MaxAggregation))(
-            equalTo(search(selectors = Index, query = Query, aggregation = MaxAggregation).collapse(fieldCollapse))
+          assert(search(index = Index, query = Query).collapse(fieldCollapse).aggregate(MaxAggregation))(
+            equalTo(search(index = Index, query = Query, aggregation = MaxAggregation).collapse(fieldCollapse))
           )
         },
         test("update") {
@@ -1941,11 +1941,11 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           assert(jsonRequest.toJson)(equalTo(expected.toJson))
         },
         test("knnSearch") {
-          val jsonRequest = knnSearch(selectors = Index, query = KnnQuery) match {
+          val jsonRequest = knnSearch(index = Index, query = KnnQuery) match {
             case r: ElasticRequest.KNN => r.toJson
           }
           val jsonRequestWithFilter =
-            knnSearch(selectors = Index, query = KnnQuery.similarity(3.14)).filter(query = Query) match {
+            knnSearch(index = Index, query = KnnQuery.similarity(3.14)).filter(query = Query) match {
               case r: ElasticRequest.KNN => r.toJson
             }
 
@@ -2017,10 +2017,10 @@ object ElasticRequestSpec extends ZIOSpecDefault {
         },
         test("multiSearch") {
           val requestBody = multiSearch(
-            search(selectors = Index, query = Query).routing(RoutingValue).size(5),
-            search(selectors = Indices, query = Query, aggregation = TermsAggregation),
-            aggregate(selectors = Index, aggregation = MaxAggregation),
-            search(selectors = Index, query = Query)
+            search(index = Index, query = Query).routing(RoutingValue).size(5),
+            search(index = Indices, query = Query, aggregation = TermsAggregation),
+            aggregate(index = Index, aggregation = MaxAggregation),
+            search(index = Index, query = Query)
               .allowPartialSearchResults(false)
               .preference("_local")
               .routing(RoutingValue)
@@ -2375,20 +2375,20 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           )
         },
         test("search + aggregate") {
-          val jsonRequest = search(selectors = Index, query = Query, aggregation = TermsAggregation) match {
+          val jsonRequest = search(index = Index, query = Query, aggregation = TermsAggregation) match {
             case r: SearchAndAggregate => r.toJson
           }
           val jsonRequestWithFrom =
-            search(selectors = Index, query = Query, aggregation = TermsAggregation).from(10) match {
+            search(index = Index, query = Query, aggregation = TermsAggregation).from(10) match {
               case r: SearchAndAggregate => r.toJson
             }
           val jsonRequestWithSortAndHighlights =
-            search(selectors = Index, query = Query, aggregation = TermsAggregation)
+            search(index = Index, query = Query, aggregation = TermsAggregation)
               .sort(sortBy(TestDocument.intField).missing(First))
               .highlights(highlight(TestDocument.intField)) match {
               case r: SearchAndAggregate => r.toJson
             }
-          val jsonRequestWithAllParams = search(selectors = Index, query = Query)
+          val jsonRequestWithAllParams = search(index = Index, query = Query)
             .aggregate(TermsAggregation)
             .from(10)
             .size(20)
@@ -2524,7 +2524,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           assert(jsonRequestWithAllParams)(equalTo(expectedWithAllParams.toJson))
         },
         test("search + aggregate from search request with search after") {
-          val jsonRequest = search(selectors = Index, query = Query)
+          val jsonRequest = search(index = Index, query = Query)
             .sort(sortBy(TestDocument.intField))
             .searchAfter(Arr(Str("12345")))
             .aggregate(TermsAggregation) match {

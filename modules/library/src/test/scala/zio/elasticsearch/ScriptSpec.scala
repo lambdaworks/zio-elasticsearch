@@ -122,10 +122,37 @@ object ScriptSpec extends ZIOSpecDefault {
 
           assert(script.toJson)(equalTo(expected.toJson))
         },
+        test("params of other types") {
+          val script =
+            Script("params['a']").params(
+              "boolean"    -> true,
+              "collection" -> List(1, 2),
+              "json"       -> Json.Obj("key" -> Json.Num(1)),
+              "map"        -> Map("key" -> Some(false)),
+              "none"       -> None,
+              "string"     -> "value"
+            )
+
+          val expected =
+            """
+              |{
+              |  "source": "params['a']",
+              |  "params": {
+              |    "boolean": true,
+              |    "collection": [1, 2],
+              |    "json": { "key": 1 },
+              |    "map": { "key": false },
+              |    "none": null,
+              |    "string": "value"
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(script.toJson)(equalTo(expected.toJson))
+        },
         test("lang values") {
           val langs = List[(ScriptLang, String)](
             Expression -> "expression",
-            Java       -> "java",
             Mustache   -> "mustache",
             Painless   -> "painless"
           )

@@ -24,12 +24,12 @@ private[elasticsearch] trait HasIntervalFilter[Q[-_], -S] {
    * Sets the `filter` parameter for this [[zio.elasticsearch.query.IntervalRule]], restricting matches to those that
    * also satisfy the given [[zio.elasticsearch.query.IntervalFilter]].
    *
-   * @param f
+   * @param value
    *   the interval filter to apply
    * @tparam S1
    *   a subtype of the base document type `S` for which the filter is defined
    * @return
    *   a new instance of the interval rule with the `filter` value set.
    */
-  def filter[S1 <: S](f: IntervalFilter[S1]): Q[S1]
+  def filter[S1 <: S](value: IntervalFilter[S1]): Q[S1]
 }

@@ -132,8 +132,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       case r: UpdateSettings             => executeUpdateSettings(r)
     }
 
-  def stream(r: SearchRequest): Stream[Throwable, Item] =
-    stream(r, StreamConfig.Default)
+  def stream(request: SearchRequest): Stream[Throwable, Item] =
+    stream(request, StreamConfig.Default)
 
   def stream(request: SearchRequest, config: StreamConfig): Stream[Throwable, Item] =
     request match {
@@ -144,10 +144,16 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     }
 
   def streamAs[A: Schema](request: SearchRequest): Stream[Throwable, A] =
-    stream(request).map(_.documentAs[A]).collectWhileRight
+    streamAs(request, StreamConfig.Default)
 
-  def streamAs[A: Schema](r: SearchRequest, config: StreamConfig): Stream[Throwable, A] =
-    stream(r, config).map(_.documentAs[A]).collectWhileRight
+  def streamAs[A: Schema](request: SearchRequest, config: StreamConfig): Stream[Throwable, A] =
+    stream(request, config).mapChunksZIO(
+      _.mapZIO(item =>
+        ZIO
+          .fromEither(item.documentAs[A])
+          .mapError(e => DecodingException(s"Could not parse the document: ${e.message}"))
+      )
+    )
 
   private def executeAggregate(r: Aggregate): Task[AggregateResult] =
     send(jsonRequest(post(searchUri(r.selectors), TypedKeysParam -> Some(true)), r.toJson)) { case (HttpOk, body) =>
@@ -160,13 +166,18 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       case (HttpNotFound, _) => ZIO.succeed(false)
     }
 
-  private def executeBulk(r: Bulk): Task[BulkResponse] = {
-    val uri = r.index.fold(uri"${esConfig.uri}/$Bulk")(index => uri"${esConfig.uri}/$index/$Bulk")
+  /**
+   * Elasticsearch rejects a bulk request without actions, so an empty one succeeds without being sent.
+   */
+  private def executeBulk(r: Bulk): Task[BulkResponse] =
+    if (r.requests.isEmpty) ZIO.succeed(BulkResponse(took = 0, errors = false, items = Chunk.empty))
+    else {
+      val uri = r.index.fold(uri"${esConfig.uri}/$Bulk")(index => uri"${esConfig.uri}/$index/$Bulk")
 
-    send(post(uri, RefreshParam -> r.refresh, RoutingParam -> r.routing).contentType(ApplicationJson).body(r.body)) {
-      case (HttpOk, body) => decode[BulkResponse](body)
+      send(post(uri, RefreshParam -> r.refresh, RoutingParam -> r.routing).contentType(ApplicationJson).body(r.body)) {
+        case (HttpOk, body) => decode[BulkResponse](body)
+      }
     }
-  }
 
   private def executeCloseIndex(r: CloseIndex): Task[Unit] =
     send(post(uri"${esConfig.uri}/${r.selectors}/$Close")) { case (HttpOk, body) => acknowledged(body) }
@@ -262,8 +273,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         )
       )
     ) {
-      case (HttpOk, _)       => ZIO.succeed(DeletionOutcome.Deleted)
-      case (HttpNotFound, _) => ZIO.succeed(DeletionOutcome.NotFound)
+      case (HttpOk, _)                                   => ZIO.succeed(DeletionOutcome.Deleted)
+      case (HttpNotFound, body) if !isMissingIndex(body) => ZIO.succeed(DeletionOutcome.NotFound)
     }
 
   private def executeDeleteByQuery(r: DeleteByQuery): Task[DeleteByQueryResult] =
@@ -334,7 +345,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
             )
           )
         )
-      case (HttpNotFound, _) =>
+      case (HttpNotFound, body) if !isMissingIndex(body) =>
         ZIO.succeed(new GetResult(doc = None))
     }
 
@@ -579,7 +590,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         .contentType(ApplicationJson)
         .body(r.body)
     ) {
-      case (HttpOk, _)      => ZIO.succeed(UpdateOutcome.Updated)
+      case (HttpOk, body)   => ZIO.succeed(if (isNoop(body)) UpdateOutcome.Noop else UpdateOutcome.Updated)
       case (HttpCreated, _) => ZIO.succeed(UpdateOutcome.Created)
     }
 
@@ -684,6 +695,12 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
 
   private def isMissingAlias(body: String): Boolean =
     body.fromJson[Obj].toOption.flatMap(_.get("error")).exists(_.isInstanceOf[Str])
+
+  private def isMissingIndex(body: String): Boolean =
+    ElasticHttpException.fromResponse(status = HttpNotFound.code, body = body).`type`.contains(IndexNotFoundError)
+
+  private def isNoop(body: String): Boolean =
+    body.fromJson[Obj].toOption.flatMap(_.get("result")).contains(Str("noop"))
 
   private def itemsFromHits(hits: Chunk[Hit]): Chunk[Item] =
     hits.map(hit => Item.fromHit(hit, innerHits = Map.empty))
@@ -972,6 +989,7 @@ private[elasticsearch] object HttpExecutor {
   private final val AllowPartialSearchResultsParam = "allow_partial_search_results"
   private final val AlreadyExistsError             = "resource_already_exists_exception"
   private final val ApplicationNdJson              = MediaType("application", "x-ndjson")
+  private final val IndexNotFoundError             = "index_not_found_exception"
   private final val MultiSearchError               = JsonCursor.field("error")
   private final val MultiSearchStatus              = JsonCursor.field("status")
   private final val PreferenceParam                = "preference"

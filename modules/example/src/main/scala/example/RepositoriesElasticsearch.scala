@@ -274,7 +274,6 @@ final case class RepositoriesElasticsearch(elasticsearch: Elasticsearch, index: 
       found <- ZIO.foreach(items) { item =>
                  ZIO
                    .fromEither(item.documentAs[GitHubRepo])
-                   .mapError(e => DecodingException(e.message))
                    .map(repository =>
                      FoundRepository(
                        id = item.id.toString,

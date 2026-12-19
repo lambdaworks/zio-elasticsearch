@@ -22,6 +22,7 @@ import zio.elasticsearch.Field
 import zio.elasticsearch.data.{GeoPoint, GeoShape, IndexedShape}
 import zio.elasticsearch.query.options._
 import zio.elasticsearch.query.sort.options.HasFormat
+import zio.elasticsearch.script.{Script => ScriptDefinition}
 import zio.json.ast.Json
 import zio.json.ast.Json.{Arr, Obj}
 import zio.schema.Schema
@@ -288,7 +289,7 @@ private[elasticsearch] final case class KNN[S](
   similarity: Option[Double]
 ) extends KNNQuery[S] { self =>
 
-  def similarity(value: Double): KNN[S] =
+  def similarity(value: Double): KNNQuery[S] =
     self.copy(similarity = Some(value))
 
   private[elasticsearch] def toJson: Json = {
@@ -425,12 +426,12 @@ private[elasticsearch] final case class FunctionScore[S](
     Obj(
       "function_score" -> Obj(
         Chunk(
-          Some("functions" -> Arr(functionScoreFunctions.map(_.toJson))),
+          Some("functions" -> Arr(functionScoreFunctions.map(_.toJson(fieldPath)))),
           boost.map("boost" -> _.toJson),
           boostMode.map("boost_mode" -> _.toString.toJson),
           maxBoost.map("max_boost" -> _.toJson),
           minScore.map("min_score" -> _.toJson),
-          query.map("query" -> _.toJson(None)),
+          query.map("query" -> _.toJson(fieldPath)),
           scoreMode.map("score_mode" -> _.toString.toJson)
         ).flatten
       )
@@ -825,7 +826,7 @@ private[elasticsearch] final case class HasParent[S](
   def innerHits(innerHits: InnerHits): HasParentQuery[S] =
     self.copy(innerHitsField = Some(innerHits))
 
-  def withScore(value: Boolean): HasParent[S] =
+  def withScore(value: Boolean): HasParentQuery[S] =
     self.copy(score = Some(value))
 
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
@@ -1010,8 +1011,8 @@ private[elasticsearch] final case class MultiMatch[S](
   minimumShouldMatch: Option[MinimumShouldMatch]
 ) extends MultiMatchQuery[S] { self =>
 
-  def boost(boost: Double): MultiMatchQuery[S] =
-    self.copy(boost = Some(boost))
+  def boost(value: Double): MultiMatchQuery[S] =
+    self.copy(boost = Some(value))
 
   def fields(field: String, fields: String*): MultiMatchQuery[S] =
     copy(fields = Chunk.fromIterable(field +: fields))
@@ -1369,8 +1370,8 @@ private[elasticsearch] final case class Regexp[S](
 
 sealed trait ScriptQuery extends ElasticQuery[Any] with HasBoost[ScriptQuery]
 
-private[elasticsearch] final case class Script(script: zio.elasticsearch.script.Script, boost: Option[Double])
-    extends ScriptQuery { self =>
+private[elasticsearch] final case class Script(script: ScriptDefinition, boost: Option[Double]) extends ScriptQuery {
+  self =>
 
   def boost(value: Double): ScriptQuery =
     self.copy(boost = Some(value))
@@ -1395,7 +1396,7 @@ sealed trait ScriptScoreQuery[S] extends ElasticQuery[S] with HasBoost[ScriptSco
 
 private[elasticsearch] final case class ScriptScore[S](
   query: ElasticQuery[S],
-  script: zio.elasticsearch.script.Script,
+  script: ScriptDefinition,
   boost: Option[Double],
   minScore: Option[Double]
 ) extends ScriptScoreQuery[S] { self =>
@@ -1507,7 +1508,7 @@ private[elasticsearch] final case class TermsSet[S, A: ElasticPrimitive](
   terms: Chunk[A],
   boost: Option[Double],
   minimumShouldMatchField: Option[String],
-  minimumShouldMatchScript: Option[zio.elasticsearch.script.Script]
+  minimumShouldMatchScript: Option[ScriptDefinition]
 ) extends TermsSetQuery[S] { self =>
 
   def boost(value: Double): TermsSetQuery[S] =
@@ -1515,8 +1516,8 @@ private[elasticsearch] final case class TermsSet[S, A: ElasticPrimitive](
 
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json = {
     val termsSetFields =
-      Some("terms" -> Arr(terms.map(_.toJson))) ++ minimumShouldMatchField.map(
-        "minimum_should_match_field" -> _.toJson
+      Some("terms" -> Arr(terms.map(_.toJson))) ++ minimumShouldMatchField.map(field =>
+        "minimum_should_match_field" -> withPath(fieldPath, field).toJson
       ) ++ minimumShouldMatchScript.map("minimum_should_match_script" -> _.toJson) ++ boost.map("boost" -> _.toJson)
 
     Obj("terms_set" -> Obj(withPath(fieldPath, field) -> Obj(Chunk.fromIterable(termsSetFields))))

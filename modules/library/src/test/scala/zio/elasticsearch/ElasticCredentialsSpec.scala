@@ -50,7 +50,7 @@ object ElasticCredentialsSpec extends SttpBackendStubSpec {
       suite("request logging")(
         test("not log credentials") {
           for {
-            _       <- Elasticsearch.execute(ElasticRequest.refresh(selectors = index))
+            _       <- Elasticsearch.execute(ElasticRequest.refresh(index = index))
             output  <- ZTestLogger.logOutput
             messages = output.map(_.message())
             requests = messages.filter(_.startsWith("[es-req]"))

@@ -22,7 +22,7 @@ import zio.schema.{AccessorBuilder, Schema}
 
 import scala.annotation.tailrec
 
-private[elasticsearch] final case class Field[-S, +A](parent: Option[Field[S, _]], name: String) { self =>
+final case class Field[-S, +A] private[elasticsearch] (parent: Option[Field[S, _]], name: String) { self =>
 
   /**
    * Creates a new [[Field]] that represents the path from this [[Field]] to the specified [[Field]].

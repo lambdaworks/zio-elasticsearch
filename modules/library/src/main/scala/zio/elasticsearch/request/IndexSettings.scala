@@ -72,7 +72,7 @@ sealed trait IndexSettings {
 
   /**
    * Sets `index.refresh_interval`, how often the index is refreshed to make recent changes visible to search. A
-   * negative interval disables the periodic refresh, like [[disableRefresh]].
+   * negative or infinite interval disables the periodic refresh, like [[disableRefresh]].
    *
    * @param value
    *   the interval between two refreshes
@@ -120,7 +120,8 @@ object IndexSettings {
       set("index.number_of_shards", value.toJson)
 
     def refreshInterval(value: Duration): IndexSettings =
-      if (value.isNegative) disableRefresh else set(RefreshInterval, Json.Str(timeValue(value)))
+      if (value.isNegative || value == Duration.Infinity) disableRefresh
+      else set(RefreshInterval, Json.Str(timeValue(value)))
 
     def setting[A: ElasticPrimitive](name: String, value: A): IndexSettings =
       set(if (name.startsWith(IndexPrefix)) name else IndexPrefix + name, value.toJson)
@@ -152,7 +153,7 @@ object IndexSettings {
   /**
    * Encodes the duration as an Elasticsearch time value, in the largest unit that represents it exactly.
    */
-  private def timeValue(value: Duration): String = {
+  private[elasticsearch] def timeValue(value: Duration): String = {
     val nanos = value.toNanos
 
     if (nanos == 0) "0s"

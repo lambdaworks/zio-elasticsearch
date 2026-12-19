@@ -19,7 +19,7 @@ package zio.elasticsearch
 import zio.elasticsearch.ElasticAggregation._
 import zio.elasticsearch.ElasticCollapse.collapse
 import zio.elasticsearch.ElasticHighlight.highlight
-import zio.elasticsearch.ElasticIntervalRule.intervalMatch
+import zio.elasticsearch.ElasticIntervalRule._
 import zio.elasticsearch.ElasticMapping.{dateProperty, keywordProperty, longProperty, nestedProperty, textProperty}
 import zio.elasticsearch.ElasticQuery.{contains => _, _}
 import zio.elasticsearch.ElasticSort.sortBy
@@ -62,12 +62,21 @@ import zio.elasticsearch.query.{
   Fuzziness,
   GeoShapeQuery,
   InnerHits,
+  IntervalRule,
   MinimumShouldMatch,
   ParentIdQuery,
   ZeroTermsQuery
 }
 import zio.elasticsearch.request.UpdateConflicts.{Abort, Proceed}
-import zio.elasticsearch.request.{AliasAction, CreationOutcome, DeletionOutcome, IndexSettings, OpType, SearchType}
+import zio.elasticsearch.request.{
+  AliasAction,
+  CreationOutcome,
+  DeletionOutcome,
+  IndexSettings,
+  OpType,
+  SearchType,
+  UpdateOutcome
+}
 import zio.elasticsearch.result.{
   BucketMetricValueAggregationResult,
   CompletionSuggestOption,
@@ -165,7 +174,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 aggregation = avgAggregation(name = "aggregationDouble", field = TestDocument.doubleField)
                 aggsRes    <-
                   Elasticsearch
-                    .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                    .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                     .asAvgAggregation("aggregationDouble")
               } yield assert(aggsRes.head.value)(isSome(equalTo(15.0)))
           }
@@ -190,7 +199,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 aggregation = cardinalityAggregation(name = "aggregationInt", field = TestDocument.intField)
                 aggsRes    <-
                   Elasticsearch
-                    .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                    .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
 
                 cardinalityAgg <- aggsRes.asCardinalityAggregation("aggregationInt")
               } yield assert(cardinalityAgg.map(_.value))(isSome(equalTo(2L)))
@@ -225,7 +234,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                     .withAgg(statsBucketAggregation("statsBucket", "aggregation>sum").format("0.00"))
                 result <-
                   Elasticsearch.execute(
-                    ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation)
+                    ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation)
                   )
                 dateHistogram <- result.asDateHistogramAggregation("aggregation")
                 avgBucket     <- result.asAvgBucketAggregation("avgBucket")
@@ -361,7 +370,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                     )
                 result <-
                   Elasticsearch.execute(
-                    ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation)
+                    ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation)
                   )
                 fixed    <- result.asDateHistogramAggregation("fixed")
                 calendar <- result.asDateHistogramAggregation("calendar")
@@ -428,7 +437,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                     ranges = DateRangeBound().from(LocalDate.of(2024, 2, 1)).to(LocalDate.of(2025, 1, 1))
                   ).withSubAgg(maxAggregation("subAggregation", TestDocument.intField))
                 result <- Elasticsearch
-                            .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                            .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                             .asDateRangeAggregation("aggregation")
               } yield assert(result)(
                 isSome(
@@ -482,7 +491,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                     .timeZone(ZoneOffset.ofHours(1))
                     .keyed
                 result <- Elasticsearch
-                            .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                            .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                             .asDateRangeAggregation("aggregation")
               } yield assert(
                 result.map(
@@ -522,7 +531,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 aggregation = extendedStatsAggregation(name = "aggregation", field = TestDocument.intField).sigma(3)
                 aggsRes    <-
                   Elasticsearch
-                    .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                    .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                     .asExtendedStatsAggregation("aggregation")
               } yield assert(aggsRes.head.count)(equalTo(2L)) &&
                 assert(aggsRes.head.min)(isSome(equalTo(50.0))) &&
@@ -596,7 +605,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                     .withSubAgg(maxAggregation("subAggregation", TestDocument.intField))
                 aggsRes <-
                   Elasticsearch
-                    .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                    .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                     .asFilterAggregation("aggregation")
               } yield assert(aggsRes)(isSome(equalTo(expectedResult)))
           }
@@ -629,7 +638,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                     )
                 result <-
                   Elasticsearch.execute(
-                    ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation)
+                    ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation)
                   )
                 named     <- result.asFiltersAggregation("named")
                 anonymous <- result.asFiltersAggregation("anonymous")
@@ -690,7 +699,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                     )
                 result <-
                   Elasticsearch.execute(
-                    ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation)
+                    ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation)
                   )
                 histogram <- result.asHistogramAggregation("histogram")
                 extended  <- result.asHistogramAggregation("extended")
@@ -776,7 +785,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                     ranges = IpRangeBound().from("10.0.0.100")
                   ).withSubAgg(maxAggregation("subAggregation", TestDocument.intField))
                 result <- Elasticsearch
-                            .execute(ElasticRequest.aggregate(selectors = ipRangeIndex, aggregation = aggregation))
+                            .execute(ElasticRequest.aggregate(index = ipRangeIndex, aggregation = aggregation))
                             .asIpRangeAggregation("aggregation")
               } yield assert(result)(
                 isSome(
@@ -847,7 +856,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                     ranges = IpRangeBound().mask("10.0.0.128/25").key("high")
                   ).keyed
                 result <- Elasticsearch
-                            .execute(ElasticRequest.aggregate(selectors = ipRangeIndex, aggregation = aggregation))
+                            .execute(ElasticRequest.aggregate(index = ipRangeIndex, aggregation = aggregation))
                             .asIpRangeAggregation("aggregation")
               } yield assert(result.map(_.buckets.map(bucket => (bucket.key, bucket.docCount))))(
                 isSome(hasSameElements(Chunk("low" -> 1L, "high" -> 1L)))
@@ -872,7 +881,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 aggregation = maxAggregation(name = "aggregationInt", field = TestDocument.intField)
                 aggsRes    <-
                   Elasticsearch
-                    .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                    .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                     .aggregations
               } yield assert(aggsRes.head)(equalTo(expectedResponse))
           }
@@ -897,7 +906,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 aggregation = minAggregation(name = "aggregationInt", field = TestDocument.intField)
                 aggsRes    <-
                   Elasticsearch
-                    .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                    .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                     .asMinAggregation("aggregationInt")
               } yield assert(aggsRes.head.value)(isSome(equalTo(23.0)))
           }
@@ -929,7 +938,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                   percentileRanksAggregation(name = "aggregation", field = "intField", value = 500.0, values = 600.0)
                 aggsRes <-
                   Elasticsearch
-                    .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                    .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                     .asPercentileRanksAggregation("aggregation")
               } yield assert(aggsRes.head.values)(equalTo(expectedResult))
           }
@@ -955,7 +964,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                   percentilesAggregation(name = "aggregationInt", field = TestDocument.intField).percents(25, 50, 90)
                 aggsRes <-
                   Elasticsearch
-                    .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                    .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                     .asPercentilesAggregation("aggregationInt")
               } yield assert(aggsRes.head.values.size)(equalTo(3))
           }
@@ -983,7 +992,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 aggsRes <- Elasticsearch
                              .execute(
                                ElasticRequest.aggregate(
-                                 selectors = MultiIndex.names(firstSearchIndex, secondSearchIndex),
+                                 index = MultiIndex.names(firstSearchIndex, secondSearchIndex),
                                  aggregation = aggregation
                                )
                              )
@@ -1017,7 +1026,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 aggsRes <- Elasticsearch
                              .execute(
                                ElasticRequest.aggregate(
-                                 selectors = IndexPatternAll,
+                                 index = IndexPatternAll,
                                  aggregation = aggregation
                                )
                              )
@@ -1049,7 +1058,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                     .withSubAgg(percentilesAggregation(name = "second", field = TestSubDocument.intField))
                 aggsRes <-
                   Elasticsearch
-                    .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                    .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                     .aggregations
               } yield assert(aggsRes)(isNonEmpty)
           }
@@ -1083,7 +1092,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                     ranges = RangeBound().from(100).to(200)
                   ).withSubAgg(maxAggregation("subAggregation", TestDocument.intField))
                 result <- Elasticsearch
-                            .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                            .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                             .asRangeAggregation("aggregation")
               } yield assert(result)(
                 isSome(
@@ -1136,7 +1145,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                     ranges = RangeBound().from(100).key("high")
                   ).keyed
                 result <- Elasticsearch
-                            .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                            .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                             .asRangeAggregation("aggregation")
               } yield assert(result.map(_.buckets.map(bucket => (bucket.key, bucket.docCount))))(
                 isSome(hasSameElements(Chunk("low" -> 1L, "high" -> 1L)))
@@ -1205,7 +1214,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                                 .maxDocumentsPerShard(100)
                 aggsRes <-
                   Elasticsearch
-                    .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                    .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                     .aggregations
                     .map(_.head)
 
@@ -1270,7 +1279,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 aggregation = statsAggregation(name = "aggregation", field = TestDocument.intField)
                 aggsRes    <-
                   Elasticsearch
-                    .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                    .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                     .asStatsAggregation("aggregation")
               } yield assert(aggsRes.head.count)(equalTo(3L)) &&
                 assert(aggsRes.head.min)(isSome(equalTo(6.0))) &&
@@ -1300,7 +1309,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 aggregation = sumAggregation(name = "aggregationInt", field = TestDocument.intField)
                 aggsRes    <-
                   Elasticsearch
-                    .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                    .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                     .asSumAggregation("aggregationInt")
               } yield assert(aggsRes.head.value)(equalTo(223.0))
           }
@@ -1327,7 +1336,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                   )
                 aggsRes <-
                   Elasticsearch
-                    .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                    .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                     .aggregations
               } yield assert(aggsRes)(isNonEmpty)
           }
@@ -1362,7 +1371,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                                 termsAggregation(name = "aggregationDate", field = "dateField")
                               )
                 aggsRes <- Elasticsearch
-                             .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                             .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                 booleanAgg <- aggsRes.asTermsAggregation("aggregationBoolean")
                 dateAgg    <- aggsRes.asTermsAggregation("aggregationDate")
               } yield assert(booleanAgg.map(_.buckets))(
@@ -1426,7 +1435,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 aggsRes <- Elasticsearch
                              .execute(
                                ElasticRequest
-                                 .aggregate(selectors = firstSearchIndex, aggregation = aggregation)
+                                 .aggregate(index = firstSearchIndex, aggregation = aggregation)
                              )
                              .aggregations
               } yield assert(aggsRes)(isNonEmpty)
@@ -1451,7 +1460,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 aggregation = missingAggregation(name = "aggregation", field = "nonExistingField")
                                 .withSubAgg(maxAggregation("subAggregation", TestDocument.intField))
                 aggsRes <- Elasticsearch
-                             .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                             .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                              .asMissingAggregation("aggregation")
               } yield assert(aggsRes)(
                 isSome(
@@ -1482,7 +1491,7 @@ object HttpExecutorSpec extends IntegrationSpec {
               _ <-
                 Elasticsearch.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, id, document).refreshTrue)
               result <- Elasticsearch
-                          .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                          .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                           .asNestedAggregation("children")
             } yield assert(result)(isSome(equalTo(expected)))
           }
@@ -1521,7 +1530,7 @@ object HttpExecutorSpec extends IntegrationSpec {
               _ <-
                 Elasticsearch.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, id, document).refreshTrue)
               result <- Elasticsearch
-                          .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                          .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                           .asNestedAggregation("children")
             } yield assert(result)(isSome(equalTo(expected)))
           }
@@ -1557,7 +1566,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 aggsRes <- Elasticsearch
                              .execute(
                                ElasticRequest
-                                 .aggregate(selectors = firstSearchIndex, aggregation = aggregation)
+                                 .aggregate(index = firstSearchIndex, aggregation = aggregation)
                              )
                              .aggregations
               } yield assert(aggsRes)(isNonEmpty)
@@ -1595,7 +1604,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 aggsRes <- Elasticsearch
                              .execute(
                                ElasticRequest
-                                 .aggregate(selectors = firstSearchIndex, aggregation = aggregation)
+                                 .aggregate(index = firstSearchIndex, aggregation = aggregation)
                              )
                 agg <- aggsRes.asTermsAggregation("aggregationString")
               } yield assert(agg.map(_.buckets.size))(isSome(equalTo(1)))
@@ -1631,7 +1640,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 aggregation = valueCountAggregation(name = "aggregation", field = TestDocument.stringField.keyword)
                 aggsRes    <-
                   Elasticsearch
-                    .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                    .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                     .asValueCountAggregation("aggregation")
 
               } yield assert(aggsRes.head.value)(equalTo(2L))
@@ -1671,7 +1680,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                               )
                 aggsRes <-
                   Elasticsearch
-                    .execute(ElasticRequest.aggregate(selectors = firstSearchIndex, aggregation = aggregation))
+                    .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                     .asWeightedAvgAggregation("weightedAggregation")
               } yield assert(aggsRes.head.value)(isSome(equalTo(8.0)))
           }
@@ -1696,7 +1705,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                   )
               res <- Elasticsearch.execute(
                        ElasticRequest.search(
-                         selectors = firstSearchIndex,
+                         index = firstSearchIndex,
                          query = ids("non-existing-id"),
                          aggregation = aggregation
                        )
@@ -1735,7 +1744,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 res <- Elasticsearch.execute(
                          ElasticRequest
                            .search(
-                             selectors = firstSearchIndex,
+                             index = firstSearchIndex,
                              query = query,
                              aggregation = aggregation
                            )
@@ -1769,7 +1778,7 @@ object HttpExecutorSpec extends IntegrationSpec {
               res <- Elasticsearch
                        .execute(
                          ElasticRequest
-                           .search(selectors = firstSearchIndex, query = query, aggregation = aggregation)
+                           .search(index = firstSearchIndex, query = query, aggregation = aggregation)
                            .size(10)
                            .sort(
                              sortBy(TestDocument.intField).order(Asc)
@@ -1779,7 +1788,7 @@ object HttpExecutorSpec extends IntegrationSpec {
               res2 <- Elasticsearch
                         .execute(
                           ElasticRequest
-                            .search(selectors = firstSearchIndex, query = query, aggregation = aggregation)
+                            .search(index = firstSearchIndex, query = query, aggregation = aggregation)
                             .searchAfter(sa.get)
                             .size(10)
                             .sort(
@@ -1819,7 +1828,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 res <- Elasticsearch.execute(
                          ElasticRequest
                            .search(
-                             selectors = firstSearchIndex,
+                             index = firstSearchIndex,
                              query = query,
                              aggregation = aggregation
                            )
@@ -1880,7 +1889,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 res <- Elasticsearch.execute(
                          ElasticRequest
                            .search(
-                             selectors = firstSearchIndex,
+                             index = firstSearchIndex,
                              query = searchQuery,
                              aggregation = aggregation
                            )
@@ -1926,7 +1935,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 res <- Elasticsearch.execute(
                          ElasticRequest
                            .search(
-                             selectors = firstSearchIndex,
+                             index = firstSearchIndex,
                              query = query,
                              aggregation = aggregation
                            )
@@ -2613,18 +2622,38 @@ object HttpExecutorSpec extends IntegrationSpec {
             )
           }
         },
-        test("fail when the found document has no _source") {
+        test("fail with index_not_found_exception for a missing index ") {
+          val isMissingIndex =
+            fails(
+              isSubtype[ElasticHttpException](hasField("type", _.`type`, isSome(equalTo("index_not_found_exception"))))
+            )
+
+          checkOnce(genDocumentId) { documentId =>
+            assertZIO(Elasticsearch.execute(ElasticRequest.getById(refreshFailIndex, documentId)).exit)(
+              isMissingIndex
+            ) &&
+            assertZIO(Elasticsearch.execute(ElasticRequest.deleteById(refreshFailIndex, documentId)).exit)(
+              isMissingIndex
+            )
+          }
+        },
+        test("return the metadata and fail on decoding when the found document has no _source") {
           checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
             val result = for {
               _ <- Elasticsearch.execute(
                      ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
                    )
-              res <- Elasticsearch.execute(ElasticRequest.getById(firstSearchIndex, documentId))
-            } yield res
+              res      <- Elasticsearch.execute(ElasticRequest.getById(firstSearchIndex, documentId))
+              item     <- res.item
+              found    <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchAll)).flatMap(_.items)
+              document <- res.documentAs[TestDocument].exit
+            } yield assert(item.map(_.id))(isSome(equalTo(documentId))) &&
+              assert(found.map(_.id))(equalTo(Chunk(documentId))) &&
+              assert(document)(
+                fails(isSubtype[DecodingException](assertException("the _source of the document is not available")))
+              )
 
-            assertZIO(result.exit)(
-              fails(isSubtype[DecodingException](assertException("Could not parse the document")))
-            )
+            result
           }
         } @@ around(
           Elasticsearch.execute(
@@ -5295,10 +5324,25 @@ object HttpExecutorSpec extends IntegrationSpec {
               res  <- Elasticsearch
                        .stream(
                          ElasticRequest.search(secondSearchIndex, query),
-                         StreamConfig.SearchAfter.withPageSize(40).keepAliveFor("2m")
+                         StreamConfig.SearchAfter.withPageSize(40).keepAliveFor(2.minutes)
                        )
                        .run(sink)
             } yield assert(res)(hasSize(equalTo(201)))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+        ),
+        test("fail when a document of a typed stream cannot be decoded") {
+          checkOnce(genTestDocument) { document =>
+            val request = ElasticRequest.search(secondSearchIndex, matchAll)
+
+            for {
+              _         <- Elasticsearch.execute(ElasticRequest.create(secondSearchIndex, document).refreshTrue)
+              scroll    <- Elasticsearch.streamAs[TestSubDocument](request).runCollect.exit
+              pit       <- Elasticsearch.streamAs[TestSubDocument](request, StreamConfig.SearchAfter).runCollect.exit
+              isDecoding = fails(isSubtype[DecodingException](assertException("Could not parse the document")))
+            } yield assert(scroll)(isDecoding) && assert(pit)(isDecoding)
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
@@ -5583,6 +5627,11 @@ object HttpExecutorSpec extends IntegrationSpec {
         }
       ),
       suite("bulk")(
+        test("succeed without items when there are no requests") {
+          for {
+            res <- Elasticsearch.execute(ElasticRequest.bulk(index))
+          } yield assert(res.items)(Assertion.isEmpty) && assert(res.errors)(isFalse)
+        },
         test("execute bulk query") {
           checkOnce(genDocumentId, genDocumentId, genDocumentId, genTestDocument) {
             (firstDocumentId, secondDocumentId, thirdDocumentId, document) =>
@@ -5679,6 +5728,15 @@ object HttpExecutorSpec extends IntegrationSpec {
         }
       ),
       suite("updating document")(
+        test("return Noop when the document does not change") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _      <- Elasticsearch.execute(ElasticRequest.upsert(index, documentId, document))
+              first  <- Elasticsearch.execute(ElasticRequest.update(index, documentId, document.copy(intField = -1)))
+              second <- Elasticsearch.execute(ElasticRequest.update(index, documentId, document.copy(intField = -1)))
+            } yield assert(first)(equalTo(UpdateOutcome.Updated)) && assert(second)(equalTo(UpdateOutcome.Noop))
+          }
+        },
         test("update with script") {
           checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
             val intField = document.intField
@@ -5996,7 +6054,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                           .execute(
                             ElasticRequest.search(
                               geoBoundingBoxIndex,
-                              ElasticQuery.geoBoundingBoxQuery(
+                              ElasticQuery.geoBoundingBox(
                                 field = "geoPointField",
                                 topLeft = GeoPoint(
                                   math.min(document.geoPointField.lat + 0.1, 90.0),
@@ -6351,7 +6409,57 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
       ),
+      suite("search with every option value")(
+        test("multiMatch matching types") {
+          ZIO
+            .foreach(Chunk(BestFields, BoolPrefix, CrossFields, MostFields, Phrase, PhrasePrefix)) { matchingType =>
+              Elasticsearch.execute(
+                ElasticRequest.search(index, multiMatch("test").fields("stringField").matchingType(matchingType))
+              )
+            }
+            .as(assertCompletes)
+        },
+        test("interval rules") {
+          val rules = Chunk[IntervalRule[Any]](
+            intervalAllOf(intervalMatch("a"), intervalPrefix("b")),
+            intervalAnyOf(intervalMatch("a"), intervalPrefix("b")),
+            intervalContains("a"),
+            intervalEndsWith("a"),
+            intervalFuzzy("test"),
+            intervalMatch("a").filter(intervalFilter(before = Some(intervalMatch("b")))),
+            intervalStartsWith("a"),
+            intervalWildcard("a*")
+          )
+
+          ZIO
+            .foreach(rules)(rule => Elasticsearch.execute(ElasticRequest.search(index, intervals("stringField", rule))))
+            .as(assertCompletes)
+        }
+      ),
       suite("search with FunctionScore")(
+        test("query and filters on fields of a nested object") {
+          checkOnce(genDocumentId, genTestDocument, genTestSubDocument) { (documentId, document, subDocument) =>
+            val nestedDocument = document.copy(subDocumentList = List(subDocument.copy(intField = 7)))
+            val query          = nested(
+              TestDocument.subDocumentList,
+              functionScore(randomScoreFunction()).query(term(TestSubDocument.intField, 7))
+            )
+
+            for {
+              _ <-
+                Elasticsearch.execute(ElasticRequest.upsert(firstSearchIndex, documentId, nestedDocument).refreshTrue)
+              res <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+            } yield assert(res)(equalTo(Chunk(nestedDocument)))
+          }
+        } @@ around(
+          Elasticsearch.execute(
+            ElasticRequest.createIndex(
+              firstSearchIndex,
+              """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
+            )
+          ),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
         test("randomScore function") {
           checkOnce(genTestDocument, genTestDocument) { (firstDocument, secondDocument) =>
             val secondDocumentUpdated = secondDocument.copy(stringField = firstDocument.stringField)

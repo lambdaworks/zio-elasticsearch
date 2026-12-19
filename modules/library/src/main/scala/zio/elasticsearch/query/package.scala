@@ -20,6 +20,12 @@ package object query {
 
   type GeoHash = GeoHash.Type
 
+  /**
+   * Escapes the wildcard characters, so that the value is matched literally inside a wildcard pattern.
+   */
+  private[elasticsearch] def escapeWildcard(value: String): String =
+    value.replace("\\", "\\\\").replace("*", "\\*").replace("?", "\\?")
+
   private[query] def withPath(fieldPath: Option[String], field: String): String =
     fieldPath.foldRight(field)(_ + "." + _)
 }
