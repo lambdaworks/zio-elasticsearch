@@ -55,7 +55,6 @@ lazy val library =
         "dev.zio"                       %% "zio-prelude"     % "1.0.0-RC49",
         "dev.zio"                       %% "zio-schema"      % "1.9.2",
         "dev.zio"                       %% "zio-schema-json" % "1.9.2",
-        "org.apache.commons"             % "commons-lang3"   % "3.22.0",
         "dev.zio"                       %% "zio-test"        % "2.1.28" % Test,
         "dev.zio"                       %% "zio-test-sbt"    % "2.1.28" % Test
       ),
@@ -116,9 +115,6 @@ lazy val example =
       testFrameworks := List(new TestFramework("zio.test.sbt.ZTestFramework"))
     )
     .dependsOn(library)
-    .settings(
-      publish / skip := true
-    )
 
 lazy val docs =
   project
@@ -126,12 +122,10 @@ lazy val docs =
     .enablePlugins(MdocPlugin, DocusaurusPlugin, ScalaUnidocPlugin)
     .dependsOn(library)
     .settings(
-      publish / skip := true,
-      moduleName     := "docs",
-      mdocOut        := baseDirectory.value / "target" / "mdoc",
-      mdocVariables  := Map("VERSION" -> "[^+]*".r.findFirstIn(version.value).getOrElse("x.y.z")),
-      scalacOptions -= "-Yno-imports",
-      scalacOptions -= "-Xfatal-warnings",
+      publish / skip                             := true,
+      moduleName                                 := "docs",
+      mdocOut                                    := baseDirectory.value / "target" / "mdoc",
+      mdocVariables                              := Map("VERSION" -> "[^+]*".r.findFirstIn(version.value).getOrElse("x.y.z")),
       ScalaUnidoc / unidoc / unidocProjectFilter := inProjects(library),
       ScalaUnidoc / unidoc / target              := (LocalRootProject / baseDirectory).value / "website" / "static" / "api",
       cleanFiles += (ScalaUnidoc / unidoc / target).value,

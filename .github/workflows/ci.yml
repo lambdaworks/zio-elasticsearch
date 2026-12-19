@@ -76,7 +76,7 @@ jobs:
         if: ${{ matrix.elasticsearch == '8.x' }}
         run: ./sbt ++${{ matrix.scala }}! library/test
       - name: Run test container
-        run: docker compose -f docker/elasticsearch-${{ matrix.elasticsearch }}.yml up -d
+        run: docker compose -f docker/elasticsearch-${{ matrix.elasticsearch }}.yml up -d --wait
       - name: Run integration tests
         run: ./sbt ++${{ matrix.scala }}! integration/test
       - name: Run example tests
@@ -96,7 +96,7 @@ jobs:
         uses: actions/setup-java@v6.3.0
         with:
           distribution: temurin
-          java-version: '27'
+          java-version: 27.0.1+0
           check-latest: true
       - name: Cache Scala dependencies
         uses: coursier/cache-action@v9
