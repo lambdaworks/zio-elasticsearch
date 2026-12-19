@@ -83,12 +83,13 @@ object ElasticQuery {
    * @param fields
    *   additional type-safe text fields to search in
    * @tparam S
-   *   document for which field query is executed
+   *   document for which field query is executed. An implicit `Schema` instance must be in scope; it ensures that all
+   *   fields are defined for the same document type
    * @return
    *   an instance of [[zio.elasticsearch.query.CombinedFieldsQuery]] that represents the combined fields query to be
    *   performed.
    */
-  final def combinedFields[S](
+  final def combinedFields[S: Schema](
     value: String,
     field: Field[S, String],
     fields: Field[S, String]*
@@ -112,9 +113,9 @@ object ElasticQuery {
    * @param value
    *   the text value to be matched
    * @param field
-   *   the first text field to search in
+   *   the first text field to search in, optionally with a boost, which must not be lower than 1 (e.g. `title^2`)
    * @param fields
-   *   additional text fields to search in
+   *   additional text fields to search in, optionally with boosts, which must not be lower than 1 (e.g. `title^2`)
    * @return
    *   an instance of [[zio.elasticsearch.query.CombinedFieldsQuery]] that represents the combined fields query to be
    *   performed.

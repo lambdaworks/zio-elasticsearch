@@ -31,8 +31,8 @@ import zio.elasticsearch.query.ValidationMethod.IgnoreMalformed
 import zio.elasticsearch.query._
 import zio.elasticsearch.script.{Painless, Script}
 import zio.elasticsearch.utils._
-import zio.test.Assertion.equalTo
-import zio.test.{Spec, TestEnvironment, ZIOSpecDefault, assert}
+import zio.test.Assertion.{equalTo, isLeft, isRight}
+import zio.test.{Spec, TestEnvironment, ZIOSpecDefault, assert, typeCheck}
 import zio.{Chunk, NonEmptyChunk}
 
 import java.time.LocalDate
@@ -476,6 +476,30 @@ object ElasticQuerySpec extends ZIOSpecDefault {
               )
             )
           )
+        },
+        test("type-safe combinedFields accepts only fields of the same document type") {
+          for {
+            sameDocument <- typeCheck {
+                              """
+                                import zio.elasticsearch.ElasticQuery.combinedFields
+                                import zio.elasticsearch.domain.{TestNestedField, TestSubDocument}
+
+                                combinedFields(
+                                  "test",
+                                  TestSubDocument.stringField,
+                                  TestSubDocument.nestedField / TestNestedField.stringField
+                                )
+                              """
+                            }
+            differentDocuments <- typeCheck {
+                                    """
+                                      import zio.elasticsearch.ElasticQuery.combinedFields
+                                      import zio.elasticsearch.domain.{TestDocument, TestSubDocument}
+
+                                      combinedFields("test", TestDocument.stringField, TestSubDocument.stringField)
+                                    """
+                                  }
+          } yield assert(sameDocument)(isRight) && assert(differentDocuments)(isLeft)
         },
         test("constantScore") {
           val query          = constantScore(terms("stringField", "a", "b", "c"))

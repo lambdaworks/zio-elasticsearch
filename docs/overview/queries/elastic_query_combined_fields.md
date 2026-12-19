@@ -41,7 +41,7 @@ val queryWithMinimumShouldMatch: CombinedFieldsQuery[Document] = combinedFields(
 
 The `minimumShouldMatch` method also accepts a `MinimumShouldMatch` value, which supports percentages and conditional combinations as well (e.g. `MinimumShouldMatch.Percentage(75)`). You can find more information about the `minimum_should_match` parameter [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-minimum-should-match.html).
 
-If you want to change what is returned when the analyzer removes all terms of the query text (e.g. a text made only of stop words), you can use the `zeroTermsQuery` method:
+If you want to change what is returned when the analyzer removes all terms of the query text (e.g. a text made only of stop words), you can use the `zeroTermsQuery` method. In this example, `title` and `body` use the `stop` analyzer, whose stop filter removes the only search term, `the`:
 ```scala
 import zio.elasticsearch.query.ZeroTermsQuery
 
