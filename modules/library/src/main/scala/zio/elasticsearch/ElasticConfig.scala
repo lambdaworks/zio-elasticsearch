@@ -87,18 +87,15 @@ final case class ElasticConfig(
   @deprecated("Use `nodes` instead, since a configuration can have several nodes.", "0.7.0")
   def host: String = nodes.head.host
 
-  @deprecated("Use `nodes` instead, since a configuration can have several nodes.", "0.7.0")
-  def port: Int = nodes.head.port
-
-  @deprecated("Use `nodes` instead, since a configuration can have several nodes.", "0.7.0")
-  def useSSL: Boolean = nodes.head.useSSL
-
   /**
    * Sets the path under which Elasticsearch is available (e.g. `"es"` for `https://host/es`). The segments are given
    * unencoded, e.g. `"my es"` rather than `"my%20es"`.
    */
   def pathPrefix(value: String): ElasticConfig =
     self.copy(pathPrefix = Some(value))
+
+  @deprecated("Use `nodes` instead, since a configuration can have several nodes.", "0.7.0")
+  def port: Int = nodes.head.port
 
   /**
    * Sets the maximum time to wait for a response on each node attempt. It must be positive, otherwise an
@@ -107,6 +104,9 @@ final case class ElasticConfig(
    */
   def requestTimeout(value: Duration): ElasticConfig =
     self.copy(requestTimeout = Some(value))
+
+  @deprecated("Use `nodes` instead, since a configuration can have several nodes.", "0.7.0")
+  def useSSL: Boolean = nodes.head.useSSL
 }
 
 object ElasticConfig {

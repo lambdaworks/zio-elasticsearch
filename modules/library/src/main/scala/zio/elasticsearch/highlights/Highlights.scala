@@ -117,8 +117,8 @@ object Highlights {
 
 private[elasticsearch] final case class HighlightField(field: String, config: HighlightConfig = Map.empty) {
 
+  def toJsonObj(fieldPath: Option[String]): Json = Obj(toStringJsonPair(fieldPath))
+
   def toStringJsonPair(fieldPath: Option[String]): (String, Obj) =
     fieldPath.map(_ + "." + field).getOrElse(field) -> Obj(Chunk.fromIterable(config))
-
-  def toJsonObj(fieldPath: Option[String]): Json = Obj(toStringJsonPair(fieldPath))
 }

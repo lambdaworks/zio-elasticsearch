@@ -80,11 +80,11 @@ object GeoShape {
    * by repeating the first point.
    */
   final case class Polygon(exterior: Chunk[GeoPoint], holes: Chunk[Chunk[GeoPoint]] = Chunk.empty) extends GeoShape {
-    private[elasticsearch] def toJson: Json =
-      Obj("type" -> "polygon".toJson, "coordinates" -> rings)
-
     private[data] def rings: Arr =
       Arr((exterior +: holes).map(ring => Arr(close(ring).map(coordinates))))
+
+    private[elasticsearch] def toJson: Json =
+      Obj("type" -> "polygon".toJson, "coordinates" -> rings)
   }
 
   private def close(ring: Chunk[GeoPoint]): Chunk[GeoPoint] =

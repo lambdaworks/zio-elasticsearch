@@ -55,13 +55,14 @@ sealed trait BulkableRequest[A, X <: IsExecutable] extends ElasticRequest[A, X] 
 }
 
 sealed trait MultiSearchableRequest[A] extends ElasticRequest[A, Executable] {
-  private[elasticsearch] def selectors: String
 
   /**
    * The header line that precedes the body of this request in a
    * [[zio.elasticsearch.ElasticRequest.MultiSearchRequest]].
    */
   private[elasticsearch] def multiSearchHeader: Json
+
+  private[elasticsearch] def selectors: String
 
   private[elasticsearch] def toJson: Json
 }
@@ -1258,12 +1259,6 @@ object ElasticRequest {
     def routing(value: Routing): MultiGetRequest =
       self.copy(routing = Some(value))
 
-    private[elasticsearch] def withExcluded(fields: Chunk[String]): MultiGetRequest =
-      self.copy(excluded = excluded ++ fields)
-
-    private[elasticsearch] def withIncluded(fields: Chunk[String]): MultiGetRequest =
-      self.copy(included = included ++ fields)
-
     private[elasticsearch] lazy val index: Option[IndexName] =
       target match {
         case MultiGetTarget.Ids(index, _) => Some(index)
@@ -1279,6 +1274,12 @@ object ElasticRequest {
             Obj("_index" -> IndexName.unwrap(index).toJson, "_id" -> DocumentId.unwrap(id).toJson)
           }))
       }
+
+    private[elasticsearch] def withExcluded(fields: Chunk[String]): MultiGetRequest =
+      self.copy(excluded = excluded ++ fields)
+
+    private[elasticsearch] def withIncluded(fields: Chunk[String]): MultiGetRequest =
+      self.copy(included = included ++ fields)
   }
 
   sealed trait MultiSearchRequest extends ElasticRequest[MultiSearchResult, Executable] {
@@ -1705,15 +1706,15 @@ object ElasticRequest {
    */
   private[elasticsearch] sealed trait SearchBuilder[R] {
 
-    private[elasticsearch] def params: SearchParams
-
-    private[elasticsearch] def withParams(f: SearchParams => SearchParams): R
-
     private[elasticsearch] final def multiSearchHeader: Json = params.multiSearchHeader
+
+    private[elasticsearch] def params: SearchParams
 
     private[elasticsearch] final def routing: Option[Routing] = params.routing
 
     private[elasticsearch] final def selectors: String = params.selectors
+
+    private[elasticsearch] def withParams(f: SearchParams => SearchParams): R
 
     final def allowPartialSearchResults(value: Boolean): R =
       withParams(_.copy(allowPartialSearchResults = Some(value)))
@@ -1751,6 +1752,16 @@ object ElasticRequest {
     final def size(value: Int): R =
       withParams(_.copy(size = Some(value)))
 
+    final def sort(sort: Sort, sorts: Sort*): R =
+      withParams(p => p.copy(sortBy = p.sortBy ++ (sort +: sorts)))
+
+    final def suggest(suggester: ElasticSuggester, suggesters: ElasticSuggester*): R =
+      withParams(p =>
+        p.copy(suggesters = (suggester +: suggesters).foldLeft(p.suggesters) { (added, suggester) =>
+          added.filterNot(_.name == suggester.name) :+ suggester
+        })
+      )
+
     final def terminateAfter(value: Int): R =
       withParams(_.copy(terminateAfter = Some(value)))
 
@@ -1765,16 +1776,6 @@ object ElasticRequest {
 
     private[elasticsearch] final def withIncluded(fields: Chunk[String]): R =
       withParams(p => p.copy(included = p.included ++ fields))
-
-    final def sort(sort: Sort, sorts: Sort*): R =
-      withParams(p => p.copy(sortBy = p.sortBy ++ (sort +: sorts)))
-
-    final def suggest(suggester: ElasticSuggester, suggesters: ElasticSuggester*): R =
-      withParams(p =>
-        p.copy(suggesters = (suggester +: suggesters).foldLeft(p.suggesters) { (added, suggester) =>
-          added.filterNot(_.name == suggester.name) :+ suggester
-        })
-      )
   }
 
   sealed trait UpdateRequest[X <: IsExecutable]

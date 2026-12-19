@@ -110,11 +110,6 @@ object AggregationResult {
 sealed trait HasSubAggregations {
 
   /**
-   * The results of the sub-aggregations, by aggregation name.
-   */
-  def subAggregations: Map[String, AggregationResult]
-
-  /**
    * Returns the result of the sub-aggregation with the given name as an instance of `A`.
    *
    * @param aggName
@@ -127,6 +122,11 @@ sealed trait HasSubAggregations {
    */
   final def subAggregationAs[A <: AggregationResult: ClassTag](aggName: String): Either[DecodingException, Option[A]] =
     AggregationResult.as[A](aggName, subAggregations.get(aggName))
+
+  /**
+   * The results of the sub-aggregations, by aggregation name.
+   */
+  def subAggregations: Map[String, AggregationResult]
 }
 
 /**
@@ -1012,18 +1012,6 @@ private[result] final class ResultFields(fields: Chunk[(String, Json)]) {
   private def get(name: String): Option[Json] =
     fields.collectFirst { case (`name`, value) => value }
 
-  def required[A](name: String)(implicit decoder: JsonDecoder[A]): Either[String, A] =
-    get(name) match {
-      case Some(value) => value.as[A].left.map(error => s".$name$error")
-      case None        => Left(s".$name(missing)")
-    }
-
-  def optional[A](name: String)(implicit decoder: JsonDecoder[A]): Either[String, Option[A]] =
-    get(name) match {
-      case None | Some(Json.Null) => Right(None)
-      case Some(value)            => value.as[A].map(Some(_)).left.map(error => s".$name$error")
-    }
-
   /**
    * Decodes the `buckets` field, which is an array of buckets, or an object of buckets by key when the aggregation is
    * `keyed`.
@@ -1032,6 +1020,18 @@ private[result] final class ResultFields(fields: Chunk[(String, Json)]) {
     get("buckets") match {
       case Some(buckets) => ResultFields.entries("buckets", buckets).flatMap(ResultFields.decodeEach[A]("buckets", _))
       case None          => Right(Chunk.empty)
+    }
+
+  def optional[A](name: String)(implicit decoder: JsonDecoder[A]): Either[String, Option[A]] =
+    get(name) match {
+      case None | Some(Json.Null) => Right(None)
+      case Some(value)            => value.as[A].map(Some(_)).left.map(error => s".$name$error")
+    }
+
+  def required[A](name: String)(implicit decoder: JsonDecoder[A]): Either[String, A] =
+    get(name) match {
+      case Some(value) => value.as[A].left.map(error => s".$name$error")
+      case None        => Left(s".$name(missing)")
     }
 
   lazy val docCount: Either[String, Long] = required[Long]("doc_count")

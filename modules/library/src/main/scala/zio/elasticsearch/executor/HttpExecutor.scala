@@ -155,6 +155,46 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       )
     )
 
+  /**
+   * Succeeds if Elasticsearch acknowledged the request, and fails with [[zio.elasticsearch.result.ElasticException]] if
+   * it responded with `acknowledged: false`, which means the change was not confirmed by the cluster before the timeout
+   * and may not be in effect yet.
+   */
+  private def acknowledged(body: String): Task[Unit] =
+    decode[AcknowledgedResponse](body).flatMap { response =>
+      if (response.acknowledged) ZIO.unit
+      else ZIO.fail(new ElasticException("The request was not acknowledged by Elasticsearch before the timeout."))
+    }
+
+  private def aggregations(
+    response: SearchWithAggregationsResponse
+  ): IO[DecodingException, Map[String, AggregationResult]] =
+    ZIO.fromEither(response.aggs).mapError(error => DecodingException(s"Could not parse aggregations: $error"))
+
+  /**
+   * Decodes a response that holds an object for each index, such as the response of get mapping or get settings, and
+   * takes the given field of the object of each index.
+   */
+  private def byIndex(body: String, field: String): IO[DecodingException, Map[String, Json]] =
+    decode[Map[String, Json]](body).flatMap { indices =>
+      ZIO
+        .foreach(indices) { case (index, json) =>
+          json.get(JsonCursor.field(field)) match {
+            case Right(value) => ZIO.succeed(index -> value)
+            case Left(_)      =>
+              ZIO.fail(DecodingException(s"Could not parse the response: missing field $field of index $index."))
+          }
+        }
+    }
+
+  private def decode[A: JsonDecoder](body: String, subject: String = "the response"): IO[DecodingException, A] =
+    ZIO.fromEither(body.fromJson[A]).mapError(error => DecodingException(s"Could not parse $subject: $error"))
+
+  private def decodeAliases(body: String): IO[DecodingException, Chunk[IndexAlias]] =
+    ZIO
+      .fromEither(AliasesResponse.decode(body))
+      .mapError(error => DecodingException(s"Could not parse aliases: $error"))
+
   private def executeAggregate(r: Aggregate): Task[AggregateResult] =
     send(jsonRequest(post(searchUri(r.selectors), TypedKeysParam -> Some(true)), r.toJson)) { case (HttpOk, body) =>
       decode[SearchWithAggregationsResponse](body).flatMap(aggregations).map(new AggregateResult(_))
@@ -179,8 +219,20 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       }
     }
 
+  private def executeClearScroll(scrollId: String): UIO[Unit] =
+    executeReleaseSearchContext(
+      jsonRequest(baseRequest.delete(uri"${esConfig.uri}/$Search/$Scroll"), Obj(ScrollId -> scrollId.toJson)),
+      failureMessage = "Could not clear the scroll context."
+    )
+
   private def executeCloseIndex(r: CloseIndex): Task[Unit] =
     send(post(uri"${esConfig.uri}/${r.selectors}/$Close")) { case (HttpOk, body) => acknowledged(body) }
+
+  private def executeClosePointInTime(pitId: String): UIO[Unit] =
+    executeReleaseSearchContext(
+      jsonRequest(baseRequest.delete(uri"${esConfig.uri}/$PointInTime"), Obj("id" -> pitId.toJson)),
+      failureMessage = "Could not close the point in time."
+    )
 
   private def executeCount(r: Count): Task[Long] = {
     val req = baseRequest
@@ -199,16 +251,6 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         .body(r.document.raw)
     ) { case (HttpCreated, body) =>
       decode[CreateResponse](body).map(response => DocumentId(response.id))
-    }
-
-  private def executeCreateWithId(r: CreateWithId[Executable]): Task[CreationOutcome] =
-    send(
-      post(uri"${esConfig.uri}/${r.index}/$Create/${r.id}", RefreshParam -> r.refresh, RoutingParam -> r.routing)
-        .contentType(ApplicationJson)
-        .body(r.document.raw)
-    ) {
-      case (HttpCreated, _)  => ZIO.succeed(CreationOutcome.Created)
-      case (HttpConflict, _) => ZIO.succeed(CreationOutcome.AlreadyExists)
     }
 
   private def executeCreateIndex(r: CreateIndex): Task[CreationOutcome] =
@@ -233,28 +275,14 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       ZIO.unit
     }
 
-  private def executeClearScroll(scrollId: String): UIO[Unit] =
-    executeReleaseSearchContext(
-      jsonRequest(baseRequest.delete(uri"${esConfig.uri}/$Search/$Scroll"), Obj(ScrollId -> scrollId.toJson)),
-      failureMessage = "Could not clear the scroll context."
-    )
-
-  private def executeClosePointInTime(pitId: String): UIO[Unit] =
-    executeReleaseSearchContext(
-      jsonRequest(baseRequest.delete(uri"${esConfig.uri}/$PointInTime"), Obj("id" -> pitId.toJson)),
-      failureMessage = "Could not close the point in time."
-    )
-
-  private def executeOpenPointInTime(r: Search, config: StreamConfig): Task[String] =
+  private def executeCreateWithId(r: CreateWithId[Executable]): Task[CreationOutcome] =
     send(
-      post(
-        uri"${esConfig.uri}/${r.selectors}/$PointInTime",
-        KeepAlive       -> Some(config.keepAlive),
-        PreferenceParam -> r.params.preference,
-        RoutingParam    -> r.routing
-      ).contentType(ApplicationJson)
-    ) { case (HttpOk, body) =>
-      decode[PointInTimeResponse](body).map(_.id)
+      post(uri"${esConfig.uri}/${r.index}/$Create/${r.id}", RefreshParam -> r.refresh, RoutingParam -> r.routing)
+        .contentType(ApplicationJson)
+        .body(r.document.raw)
+    ) {
+      case (HttpCreated, _)  => ZIO.succeed(CreationOutcome.Created)
+      case (HttpConflict, _) => ZIO.succeed(CreationOutcome.AlreadyExists)
     }
 
   private def executeDeleteAlias(r: DeleteAlias): Task[DeletionOutcome] =
@@ -349,16 +377,6 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         ZIO.succeed(new GetResult(doc = None))
     }
 
-  private def executeGetMapping(r: GetMapping): Task[GetMappingResult] =
-    send(baseRequest.get(uri"${esConfig.uri}/${r.selectors}/$Mapping")) { case (HttpOk, body) =>
-      byIndex(body, field = "mappings").map(new GetMappingResult(_))
-    }
-
-  private def executeGetSettings(r: GetSettings): Task[GetSettingsResult] =
-    send(baseRequest.get(uri"${esConfig.uri}/${r.selectors}/$Settings")) { case (HttpOk, body) =>
-      byIndex(body, field = "settings").map(new GetSettingsResult(_))
-    }
-
   /**
    * Gets the next page of a scroll. Elasticsearch applies `allow_partial_search_results` only to the first request of a
    * scroll, so a page with failed shards fails here when the request does not allow partial results. The scroll ID
@@ -390,6 +408,16 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
           else itemsWithInnerHits(response).map((_, nextScrollId))
         }
       }
+    }
+
+  private def executeGetMapping(r: GetMapping): Task[GetMappingResult] =
+    send(baseRequest.get(uri"${esConfig.uri}/${r.selectors}/$Mapping")) { case (HttpOk, body) =>
+      byIndex(body, field = "mappings").map(new GetMappingResult(_))
+    }
+
+  private def executeGetSettings(r: GetSettings): Task[GetSettingsResult] =
+    send(baseRequest.get(uri"${esConfig.uri}/${r.selectors}/$Settings")) { case (HttpOk, body) =>
+      byIndex(body, field = "settings").map(new GetSettingsResult(_))
     }
 
   private def executeKnn(r: KNN): Task[KNNSearchResult] =
@@ -453,6 +481,18 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
 
   private def executeOpenIndex(r: OpenIndex): Task[Unit] =
     send(post(uri"${esConfig.uri}/${r.selectors}/$Open")) { case (HttpOk, body) => acknowledged(body) }
+
+  private def executeOpenPointInTime(r: Search, config: StreamConfig): Task[String] =
+    send(
+      post(
+        uri"${esConfig.uri}/${r.selectors}/$PointInTime",
+        KeepAlive       -> Some(config.keepAlive),
+        PreferenceParam -> r.params.preference,
+        RoutingParam    -> r.routing
+      ).contentType(ApplicationJson)
+    ) { case (HttpOk, body) =>
+      decode[PointInTimeResponse](body).map(_.id)
+    }
 
   private def executePutMapping(r: PutMapping): Task[Unit] =
     send(baseRequest.put(uri"${esConfig.uri}/${r.selectors}/$Mapping").contentType(ApplicationJson).body(r.body)) {
@@ -635,46 +675,6 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       case (HttpOk, body) => acknowledged(body)
     }
 
-  /**
-   * Succeeds if Elasticsearch acknowledged the request, and fails with [[zio.elasticsearch.result.ElasticException]] if
-   * it responded with `acknowledged: false`, which means the change was not confirmed by the cluster before the timeout
-   * and may not be in effect yet.
-   */
-  private def acknowledged(body: String): Task[Unit] =
-    decode[AcknowledgedResponse](body).flatMap { response =>
-      if (response.acknowledged) ZIO.unit
-      else ZIO.fail(new ElasticException("The request was not acknowledged by Elasticsearch before the timeout."))
-    }
-
-  private def aggregations(
-    response: SearchWithAggregationsResponse
-  ): IO[DecodingException, Map[String, AggregationResult]] =
-    ZIO.fromEither(response.aggs).mapError(error => DecodingException(s"Could not parse aggregations: $error"))
-
-  /**
-   * Decodes a response that holds an object for each index, such as the response of get mapping or get settings, and
-   * takes the given field of the object of each index.
-   */
-  private def byIndex(body: String, field: String): IO[DecodingException, Map[String, Json]] =
-    decode[Map[String, Json]](body).flatMap { indices =>
-      ZIO
-        .foreach(indices) { case (index, json) =>
-          json.get(JsonCursor.field(field)) match {
-            case Right(value) => ZIO.succeed(index -> value)
-            case Left(_)      =>
-              ZIO.fail(DecodingException(s"Could not parse the response: missing field $field of index $index."))
-          }
-        }
-    }
-
-  private def decode[A: JsonDecoder](body: String, subject: String = "the response"): IO[DecodingException, A] =
-    ZIO.fromEither(body.fromJson[A]).mapError(error => DecodingException(s"Could not parse $subject: $error"))
-
-  private def decodeAliases(body: String): IO[DecodingException, Chunk[IndexAlias]] =
-    ZIO
-      .fromEither(AliasesResponse.decode(body))
-      .mapError(error => DecodingException(s"Could not parse aliases: $error"))
-
   private def failure(status: StatusCode, body: String): ElasticException =
     status match {
       case HttpUnauthorized =>
@@ -692,6 +692,22 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
 
   private def isAlreadyExists(body: String): Boolean =
     ElasticHttpException.fromResponse(status = HttpBadRequest.code, body = body).`type`.contains(AlreadyExistsError)
+
+  /**
+   * Retry only connection failures known to occur before sending the request.
+   */
+  private def isConnectFailure(e: Throwable): Boolean =
+    e match {
+      case e: SttpClientException.ConnectException =>
+        e.getCause match {
+          case _: ConnectException | _: UnknownHostException | _: NoRouteToHostException |
+              _: PortUnreachableException =>
+            true
+          case _ => false
+        }
+      case e: SttpClientException.TimeoutException => e.getCause.isInstanceOf[HttpConnectTimeoutException]
+      case _                                       => false
+    }
 
   private def isMissingAlias(body: String): Boolean =
     body.fromJson[Obj].toOption.flatMap(_.get("error")).exists(_.isInstanceOf[Str])
@@ -713,6 +729,9 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
 
   private def jsonRequest(req: Request[String], body: Json): Request[String] =
     req.contentType(ApplicationJson).body(asJson(body))
+
+  private def markDown(node: Int): UIO[Unit] =
+    Clock.nanoTime.map(now => downUntil(node).set(now + NodeDownTimeout.toNanos))
 
   private def multiSearchItem(json: Json): MultiSearchItem = {
     val status = json.get(MultiSearchStatus).flatMap(_.as[Int]).getOrElse(HttpOk.code)
@@ -801,6 +820,18 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
                 )
     } yield result
 
+  private def sendTo(req: Request[String], node: ElasticNode): Task[Response[String]] = {
+    val sent =
+      if (node == nodes.head) req
+      else req.copy(uri = req.uri.scheme(if (node.useSSL) "https" else "http").host(node.host).port(node.port))
+
+    for {
+      _    <- logDebug(s"[es-req]: ${sent.show(includeBody = true, includeHeaders = true)}")
+      resp <- sent.send(client)
+      _    <- logDebug(s"[es-res]: ${resp.show(includeBody = true, includeHeaders = true)}")
+    } yield resp
+  }
+
   /**
    * Sends the request to a node. With several nodes, the first node is chosen in round-robin order among the nodes that
    * are not down. If a node cannot be connected to, it is marked down for [[NodeDownTimeout]] and the request is sent
@@ -840,37 +871,6 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
 
         attempt(order, Chunk.empty)
       }
-
-  /**
-   * Retry only connection failures known to occur before sending the request.
-   */
-  private def isConnectFailure(e: Throwable): Boolean =
-    e match {
-      case e: SttpClientException.ConnectException =>
-        e.getCause match {
-          case _: ConnectException | _: UnknownHostException | _: NoRouteToHostException |
-              _: PortUnreachableException =>
-            true
-          case _ => false
-        }
-      case e: SttpClientException.TimeoutException => e.getCause.isInstanceOf[HttpConnectTimeoutException]
-      case _                                       => false
-    }
-
-  private def markDown(node: Int): UIO[Unit] =
-    Clock.nanoTime.map(now => downUntil(node).set(now + NodeDownTimeout.toNanos))
-
-  private def sendTo(req: Request[String], node: ElasticNode): Task[Response[String]] = {
-    val sent =
-      if (node == nodes.head) req
-      else req.copy(uri = req.uri.scheme(if (node.useSSL) "https" else "http").host(node.host).port(node.port))
-
-    for {
-      _    <- logDebug(s"[es-req]: ${sent.show(includeBody = true, includeHeaders = true)}")
-      resp <- sent.send(client)
-      _    <- logDebug(s"[es-res]: ${resp.show(includeBody = true, includeHeaders = true)}")
-    } yield resp
-  }
 
   /**
    * The body of the requests of a stream. Suggesters are left out, since a stream produces only the found documents.

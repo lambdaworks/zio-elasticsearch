@@ -66,11 +66,11 @@ sealed trait ElasticAggregation { self =>
  * Each aggregation declares its name, type, parameters and optional sub-aggregations, from which the JSON is built.
  */
 sealed trait SingleElasticAggregation {
-  private[elasticsearch] def name: String
-
   private[elasticsearch] def aggregationType: String
 
   private[elasticsearch] def meta: Chunk[(String, Json)]
+
+  private[elasticsearch] def name: String
 
   private[elasticsearch] def params: Json
 
@@ -172,8 +172,6 @@ private[elasticsearch] sealed trait BucketMetricsPipeline[A] extends SiblingPipe
 
   private[elasticsearch] def gapPolicy: Option[GapPolicy]
 
-  protected def withOptions(format: Option[String], gapPolicy: Option[GapPolicy], meta: Chunk[(String, Json)]): A
-
   final def format(value: String): A =
     withOptions(format = Some(value), gapPolicy = gapPolicy, meta = meta)
 
@@ -182,6 +180,8 @@ private[elasticsearch] sealed trait BucketMetricsPipeline[A] extends SiblingPipe
 
   final def meta[B: ElasticPrimitive](key: String, value: B): A =
     withOptions(format = format, gapPolicy = gapPolicy, meta = Params.addMeta(meta, key, value.toJson))
+
+  protected def withOptions(format: Option[String], gapPolicy: Option[GapPolicy], meta: Chunk[(String, Json)]): A
 
   private[elasticsearch] final def params: Json =
     Params.pipeline(bucketsPath = bucketsPath.toJson, format = format, gapPolicy = gapPolicy)

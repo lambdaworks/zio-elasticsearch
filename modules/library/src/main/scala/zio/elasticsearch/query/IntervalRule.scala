@@ -135,17 +135,6 @@ sealed trait IntervalFuzzyRule[-S]
     with HasUseField[IntervalFuzzyRule, S] {
 
   /**
-   * Sets the `prefix_length` parameter for this `fuzzy` interval rule, the number of leading characters that are not
-   * considered for fuzzy matching.
-   *
-   * @param value
-   *   the number of leading characters to keep unchanged
-   * @return
-   *   a new instance of the interval rule with the `prefix_length` value set.
-   */
-  def prefixLength(value: Int): IntervalFuzzyRule[S]
-
-  /**
    * Sets the `fuzziness` parameter for this `fuzzy` interval rule, the maximum edit distance allowed for matching.
    *
    * @param value
@@ -155,6 +144,17 @@ sealed trait IntervalFuzzyRule[-S]
    *   a new instance of the interval rule with the `fuzziness` value set.
    */
   def fuzziness(value: Fuzziness): IntervalFuzzyRule[S]
+
+  /**
+   * Sets the `prefix_length` parameter for this `fuzzy` interval rule, the number of leading characters that are not
+   * considered for fuzzy matching.
+   *
+   * @param value
+   *   the number of leading characters to keep unchanged
+   * @return
+   *   a new instance of the interval rule with the `prefix_length` value set.
+   */
+  def prefixLength(value: Int): IntervalFuzzyRule[S]
 
   /**
    * Disables the `transpositions` parameter for this `fuzzy` interval rule, so that transposing two adjacent characters

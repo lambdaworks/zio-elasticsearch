@@ -20,8 +20,8 @@ import zio.elasticsearch.DocumentId
 import zio.elasticsearch.executor.response.Error
 
 sealed trait MultiGetItem {
-  def index: String
   def id: DocumentId
+  def index: String
 }
 
 object MultiGetItem {

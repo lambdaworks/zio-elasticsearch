@@ -59,16 +59,6 @@ final case class Field[-S, +A] private[elasticsearch] (parent: Option[Field[S, _
    */
   def raw[A1 >: A: ElasticPrimitive]: Field[S, A1] = suffix[A1]("raw")
 
-  override def toString: String = {
-    @tailrec
-    def loop(field: Field[_, _], acc: Chunk[String]): Chunk[String] = field match {
-      case Field(None, name)         => s"$name" +: acc
-      case Field(Some(parent), name) => loop(parent, s".$name" +: acc)
-    }
-
-    loop(self, Chunk.empty).mkString
-  }
-
   /**
    * Appends a suffix to the name of the [[Field]]. The type of the field's value is preserved.
    *
@@ -82,6 +72,16 @@ final case class Field[-S, +A] private[elasticsearch] (parent: Option[Field[S, _
    */
   def suffix[A1 >: A: ElasticPrimitive](suffix: String): Field[S, A1] =
     self.copy(name = name + s".$suffix")
+
+  override def toString: String = {
+    @tailrec
+    def loop(field: Field[_, _], acc: Chunk[String]): Chunk[String] = field match {
+      case Field(None, name)         => s"$name" +: acc
+      case Field(Some(parent), name) => loop(parent, s".$name" +: acc)
+    }
+
+    loop(self, Chunk.empty).mkString
+  }
 }
 
 object FieldAccessorBuilder extends AccessorBuilder {

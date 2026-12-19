@@ -42,12 +42,6 @@ sealed trait LeafProperty extends Property
 
 object Property {
 
-  /**
-   * Encodes the properties by name. When several properties have the same name, the last one wins.
-   */
-  private[elasticsearch] def toJson(properties: Chunk[Property]): Json =
-    Obj(properties.foldLeft(Chunk.empty[(String, Json)])((acc, property) => set(acc, property.name, property.toJson)))
-
   private[mappings] def json(`type`: String, params: Chunk[(String, Json)]): Json =
     Obj(("type" -> Str(`type`)) +: params)
 
@@ -65,6 +59,12 @@ object Property {
       case -1    => params :+ (name -> value)
       case index => params.updated(index, name -> value)
     }
+
+  /**
+   * Encodes the properties by name. When several properties have the same name, the last one wins.
+   */
+  private[elasticsearch] def toJson(properties: Chunk[Property]): Json =
+    Obj(properties.foldLeft(Chunk.empty[(String, Json)])((acc, property) => set(acc, property.name, property.toJson)))
 }
 
 sealed trait BooleanProperty
