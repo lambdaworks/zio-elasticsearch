@@ -17,6 +17,7 @@
 package zio.elasticsearch
 
 import zio.elasticsearch.ElasticAggregation._
+import zio.elasticsearch.ElasticCollapse.collapse
 import zio.elasticsearch.ElasticHighlight.highlight
 import zio.elasticsearch.ElasticIntervalRule.intervalMatch
 import zio.elasticsearch.ElasticMapping.{dateProperty, keywordProperty, longProperty, nestedProperty, textProperty}
@@ -66,7 +67,7 @@ import zio.elasticsearch.query.{
   ZeroTermsQuery
 }
 import zio.elasticsearch.request.UpdateConflicts.{Abort, Proceed}
-import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome, IndexSettings, OpType, SearchType}
+import zio.elasticsearch.request.{AliasAction, CreationOutcome, DeletionOutcome, IndexSettings, OpType, SearchType}
 import zio.elasticsearch.result.{
   BucketMetricValueAggregationResult,
   CompletionSuggestOption,
@@ -83,6 +84,7 @@ import zio.elasticsearch.result.{
   FiltersAggregationResult,
   HistogramAggregationBucketResult,
   HistogramAggregationResult,
+  IndexAlias,
   IpRangeAggregationBucketResult,
   IpRangeAggregationResult,
   Item,
@@ -128,6 +130,13 @@ object HttpExecutorSpec extends IntegrationSpec {
   private val deleteSelectorIndices: URIO[Elasticsearch, Unit] =
     Elasticsearch.execute(ElasticRequest.deleteIndex(firstSelectorIndex)).ignore *>
       Elasticsearch.execute(ElasticRequest.deleteIndex(secondSelectorIndex)).ignore
+
+  /**
+   * The second index is deleted first, as the first index is replaced by an alias of the second index in one test.
+   */
+  private val deleteAliasIndices: URIO[Elasticsearch, Unit] =
+    Elasticsearch.execute(ElasticRequest.deleteIndex(secondAliasIndex)).ignore *>
+      Elasticsearch.execute(ElasticRequest.deleteIndex(firstAliasIndex)).ignore
 
   private val deleteReindexIndices: URIO[Elasticsearch, Unit] =
     ZIO.foreachDiscard(Chunk(firstReindexSourceIndex, secondReindexSourceIndex, reindexDestIndex))(index =>
@@ -2354,6 +2363,200 @@ object HttpExecutorSpec extends IntegrationSpec {
           }
         }
       ),
+      suite("aliases")(
+        test("add aliases with options and retrieve, check and delete them") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstId, firstDocument, secondId, secondDocument) =>
+              for {
+                _ <- Elasticsearch.execute(
+                       ElasticRequest.upsert[TestDocument](firstAliasIndex, firstId, firstDocument.copy(intField = 1))
+                     )
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .upsert[TestDocument](firstAliasIndex, secondId, secondDocument.copy(intField = 2))
+                         .refreshTrue
+                     )
+                _ <- Elasticsearch.execute(
+                       ElasticRequest.updateAliases(
+                         AliasAction
+                           .add(index = firstAliasIndex, alias = testAlias)
+                           .filter(term(TestDocument.intField, 1)),
+                         AliasAction
+                           .add(index = secondAliasIndex, alias = testAlias)
+                           .routing(Routing("routing"))
+                           .isWriteIndex(true)
+                       )
+                     )
+                aliases       <- Elasticsearch.execute(ElasticRequest.getAlias(testAlias))
+                indexAliases  <- Elasticsearch.execute(ElasticRequest.getAliases(IndexPattern("alias-index-*")))
+                exists        <- Elasticsearch.execute(ElasticRequest.aliasExists(testAlias))
+                existsOnIndex <-
+                  Elasticsearch.execute(ElasticRequest.aliasExists(index = secondAliasIndex, alias = testAlias))
+                found   <- Elasticsearch.execute(ElasticRequest.search(testAlias, matchAll)).flatMap(_.items)
+                deleted <-
+                  Elasticsearch.execute(ElasticRequest.deleteAlias(index = secondAliasIndex, alias = testAlias))
+                existsOnIndexAfterDelete <-
+                  Elasticsearch.execute(ElasticRequest.aliasExists(index = secondAliasIndex, alias = testAlias))
+                aliasesAfterDelete <- Elasticsearch.execute(ElasticRequest.getAlias(testAlias))
+              } yield assert(aliases.map(alias => (alias.index, alias.alias)))(
+                equalTo(Chunk(("alias-index-1", "alias-test"), ("alias-index-2", "alias-test")))
+              ) &&
+                assert(aliases.headOption.flatMap(_.filter))(isSome) &&
+                assert(aliases.lift(1))(
+                  isSome(
+                    equalTo(
+                      IndexAlias(
+                        index = "alias-index-2",
+                        alias = "alias-test",
+                        indexRouting = Some(Routing("routing")),
+                        searchRouting = Some(Routing("routing")),
+                        isWriteIndex = Some(true)
+                      )
+                    )
+                  )
+                ) &&
+                assert(indexAliases)(equalTo(aliases)) &&
+                assert(exists)(isTrue) &&
+                assert(existsOnIndex)(isTrue) &&
+                assert(found.map(_.id))(equalTo(Chunk(firstId))) &&
+                assert(deleted)(equalTo(DeletionOutcome.Deleted)) &&
+                assert(existsOnIndexAfterDelete)(isFalse) &&
+                assert(aliasesAfterDelete.map(_.index))(equalTo(Chunk("alias-index-1")))
+          }
+        },
+        test("report missing aliases") {
+          for {
+            exists         <- Elasticsearch.execute(ElasticRequest.aliasExists(testAlias))
+            aliases        <- Elasticsearch.execute(ElasticRequest.getAlias(testAlias))
+            aliasesOnIndex <- Elasticsearch.execute(ElasticRequest.getAlias(index = firstAliasIndex, alias = testAlias))
+            indexAliases   <- Elasticsearch.execute(ElasticRequest.getAliases(firstAliasIndex))
+            deleted        <- Elasticsearch.execute(ElasticRequest.deleteAlias(index = firstAliasIndex, alias = testAlias))
+          } yield assert(exists)(isFalse) &&
+            assert(aliases)(isEmpty) &&
+            assert(aliasesOnIndex)(isEmpty) &&
+            assert(indexAliases)(isEmpty) &&
+            assert(deleted)(equalTo(DeletionOutcome.NotFound))
+        },
+        test("swap an index for an alias atomically") {
+          for {
+            _ <- Elasticsearch.execute(
+                   ElasticRequest.updateAliases(
+                     AliasAction.add(index = secondAliasIndex, alias = firstAliasIndex),
+                     AliasAction.removeIndex(firstAliasIndex)
+                   )
+                 )
+            aliases <- Elasticsearch.execute(ElasticRequest.getAlias(firstAliasIndex))
+          } yield assert(aliases)(equalTo(Chunk(IndexAlias(index = "alias-index-2", alias = "alias-index-1"))))
+        },
+        test("add an alias to several indices and remove it from them") {
+          val indices = MultiIndex.names(firstAliasIndex, secondAliasIndex)
+
+          for {
+            _ <-
+              Elasticsearch.execute(ElasticRequest.updateAliases(AliasAction.add(index = indices, alias = testAlias)))
+            added <- Elasticsearch.execute(ElasticRequest.getAlias(testAlias))
+            _     <- Elasticsearch.execute(
+                   ElasticRequest.updateAliases(AliasAction.remove(index = indices, alias = testAlias))
+                 )
+            removed <- Elasticsearch.execute(ElasticRequest.aliasExists(testAlias))
+          } yield assert(added.map(_.index))(equalTo(Chunk("alias-index-1", "alias-index-2"))) &&
+            assert(removed)(isFalse)
+        },
+        test("fail to update aliases when an action fails") {
+          for {
+            missingIndex <- Elasticsearch
+                              .execute(
+                                ElasticRequest.updateAliases(
+                                  AliasAction.add(index = IndexName("missing-alias-index"), alias = testAlias)
+                                )
+                              )
+                              .exit
+            missingAlias <- Elasticsearch
+                              .execute(
+                                ElasticRequest.updateAliases(
+                                  AliasAction.remove(index = firstAliasIndex, alias = IndexName("missing-alias"))
+                                )
+                              )
+                              .exit
+          } yield assert(missingIndex)(
+            fails(
+              isSubtype[ElasticHttpException](
+                hasField[ElasticHttpException, Option[String]](
+                  "type",
+                  _.`type`,
+                  isSome(equalTo("index_not_found_exception"))
+                )
+              )
+            )
+          ) && assert(missingAlias)(
+            fails(
+              isSubtype[ElasticHttpException](
+                hasField[ElasticHttpException, Int]("status", _.status, equalTo(404)) &&
+                  hasField[ElasticHttpException, Option[String]](
+                    "type",
+                    _.`type`,
+                    isSome(equalTo("aliases_not_found_exception"))
+                  )
+              )
+            )
+          )
+        },
+        test("fail to update aliases when one of several actions fails") {
+          // older versions ignore the removal of a missing alias if another action of the request succeeds
+          for {
+            result <- Elasticsearch
+                        .execute(
+                          ElasticRequest.updateAliases(
+                            AliasAction.add(index = firstAliasIndex, alias = testAlias),
+                            AliasAction.remove(index = firstAliasIndex, alias = IndexName("missing-alias"))
+                          )
+                        )
+                        .exit
+          } yield assert(result)(
+            fails(
+              isSubtype[ElasticHttpException](
+                hasField[ElasticHttpException, Int]("status", _.status, equalTo(404)) &&
+                  hasField[ElasticHttpException, Option[String]](
+                    "type",
+                    _.`type`,
+                    isSome(equalTo("aliases_not_found_exception"))
+                  )
+              )
+            )
+          )
+        } @@ requiresElasticsearch(major = 8, minor = 14),
+        test("fail to update aliases without applying any action when an alias that must exist is missing") {
+          // Elasticsearch 7.x reports the missing alias as a `resource_not_found_exception`
+          for {
+            result <-
+              Elasticsearch
+                .execute(
+                  ElasticRequest.updateAliases(
+                    AliasAction.add(index = firstAliasIndex, alias = testAlias),
+                    AliasAction.remove(index = secondAliasIndex, alias = IndexName("missing-alias")).mustExist(true)
+                  )
+                )
+                .exit
+            added <- Elasticsearch.execute(ElasticRequest.aliasExists(testAlias))
+          } yield assert(result)(
+            fails(
+              isSubtype[ElasticHttpException](
+                hasField[ElasticHttpException, Int]("status", _.status, equalTo(404)) &&
+                  hasField[ElasticHttpException, Option[String]](
+                    "type",
+                    _.`type`,
+                    isSome(isOneOf(Chunk("aliases_not_found_exception", "resource_not_found_exception")))
+                  )
+              )
+            )
+          ) && assert(added)(isFalse)
+        }
+      ) @@ around(
+        deleteAliasIndices *>
+          Elasticsearch.execute(ElasticRequest.createIndex(firstAliasIndex)) *>
+          Elasticsearch.execute(ElasticRequest.createIndex(secondAliasIndex)),
+        deleteAliasIndices
+      ),
       suite("finding document")(
         test("exists and not exists") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId) { (documentId, document, missingId) =>
@@ -4088,6 +4291,158 @@ object HttpExecutorSpec extends IntegrationSpec {
               """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
             )
           ),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        )
+      ) @@ shrinks(0),
+      suite("search with collapse")(
+        test("collapse search results on a keyword field and expand the groups with inner hits") {
+          checkOnce(genTestDocument) { document =>
+            for {
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              reqs = (1 to 5).map { i =>
+                       ElasticRequest.create[TestDocument](
+                         firstSearchIndex,
+                         document.copy(stringField = s"group-${i % 2}", intField = i)
+                       )
+                     }
+              _      <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              result <- Elasticsearch.execute(
+                          ElasticRequest
+                            .search(firstSearchIndex, matchAll)
+                            .collapse(
+                              collapse(TestDocument.stringField.keyword)
+                                .innerHits(InnerHits().name("group").size(5))
+                                .maxConcurrentGroupSearches(2)
+                            )
+                        )
+              items <- result.items
+            } yield assert(items.flatMap(_.documentAs[TestDocument].toOption).map(_.stringField))(
+              hasSameElements(Chunk("group-0", "group-1"))
+            ) && assert(items.map(_.innerHitAs[TestDocument]("group").map(_.map(_.intField).sorted)))(
+              hasSameElements(
+                Chunk[Either[DecodingException, Chunk[Int]]](Right(Chunk(2, 4)), Right(Chunk(1, 3, 5)))
+              )
+            )
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("collapse search results on a numeric field and expand the groups with multiple inner hits") {
+          checkOnce(genTestDocument) { document =>
+            for {
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              reqs = (1 to 5).map { i =>
+                       ElasticRequest.create[TestDocument](
+                         firstSearchIndex,
+                         document.copy(stringField = s"document-$i", intField = i % 2)
+                       )
+                     }
+              _      <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              result <- Elasticsearch.execute(
+                          ElasticRequest
+                            .search(firstSearchIndex, matchAll)
+                            .collapse(
+                              collapse("intField")
+                                .innerHits(InnerHits().name("first").size(1), InnerHits().name("all").size(5))
+                            )
+                        )
+              items <- result.items
+            } yield assert(items.flatMap(_.documentAs[TestDocument].toOption).map(_.intField))(
+              hasSameElements(Chunk(0, 1))
+            ) && assert(items.map(_.innerHit("first").map(_.size)))(equalTo(Chunk(Some(1), Some(1)))) &&
+              assert(items.map(_.innerHit("all").map(_.size)))(hasSameElements(Chunk(Some(2), Some(3))))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("collapse search results with search after") {
+          checkOnce(genTestDocument) { document =>
+            val request =
+              ElasticRequest
+                .search(firstSearchIndex, matchAll)
+                .collapse(collapse(TestDocument.stringField.keyword))
+                .sort(sortBy(TestDocument.stringField.keyword))
+                .size(2)
+
+            for {
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              reqs =
+                (0 until 10).map { i =>
+                  ElasticRequest.create[TestDocument](firstSearchIndex, document.copy(stringField = s"group-${i % 5}"))
+                }
+              _            <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              firstPage    <- Elasticsearch.execute(request)
+              firstGroups  <- firstPage.documentAs[TestDocument].map(_.map(_.stringField))
+              searchAfter  <- firstPage.lastSortValue
+              secondGroups <- Elasticsearch
+                                .execute(request.searchAfter(searchAfter.get))
+                                .documentAs[TestDocument]
+                                .map(_.map(_.stringField))
+            } yield assert(firstGroups)(equalTo(Chunk("group-0", "group-1"))) &&
+              assert(secondGroups)(equalTo(Chunk("group-2", "group-3")))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("PIT stream collapsed search results") {
+          checkOnce(genTestDocument) { document =>
+            val request =
+              ElasticRequest
+                .search(firstSearchIndex, matchAll)
+                .collapse(collapse(TestDocument.stringField.keyword).innerHits(InnerHits().name("group").size(5)))
+            val config = StreamConfig.SearchAfter.withPageSize(3)
+
+            for {
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              reqs =
+                (0 until 30).map { i =>
+                  ElasticRequest.create[TestDocument](firstSearchIndex, document.copy(stringField = s"group-${i % 10}"))
+                }
+              _          <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              ascending  <- Elasticsearch.stream(request, config).runCollect
+              descending <-
+                Elasticsearch
+                  .stream(request.sort(sortBy(TestDocument.stringField.keyword).order(Desc)), config)
+                  .runCollect
+              groups = (0 until 10).map(i => s"group-$i")
+            } yield assert(ascending.flatMap(_.documentAs[TestDocument].toOption).map(_.stringField))(
+              equalTo(Chunk.fromIterable(groups))
+            ) && assert(ascending.map(_.innerHit("group").map(_.size)))(forall(isSome(equalTo(3)))) &&
+              assert(descending.flatMap(_.documentAs[TestDocument].toOption).map(_.stringField))(
+                equalTo(Chunk.fromIterable(groups.reverse))
+              )
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("stream collapsed search results with search after when the scroll API is configured") {
+          checkOnce(genTestDocument) { document =>
+            for {
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              reqs =
+                (0 until 6).map { i =>
+                  ElasticRequest.create[TestDocument](firstSearchIndex, document.copy(stringField = s"group-${i % 3}"))
+                }
+              _      <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              before <- openSearchContexts
+              result <- Elasticsearch
+                          .streamAs[TestDocument](
+                            ElasticRequest
+                              .search(firstSearchIndex, matchAll)
+                              .collapse(collapse(TestDocument.stringField.keyword)),
+                            StreamConfig.Scroll.withPageSize(2)
+                          )
+                          .runCollect
+              after <- openSearchContexts
+            } yield assert(result.map(_.stringField))(equalTo(Chunk("group-0", "group-1", "group-2"))) &&
+              assert(after)(isLessThanEqualTo(before))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
       ) @@ shrinks(0),

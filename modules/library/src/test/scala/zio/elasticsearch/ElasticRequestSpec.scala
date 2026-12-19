@@ -1,6 +1,7 @@
 package zio.elasticsearch
 
 import zio.elasticsearch.ElasticAggregation.termsAggregation
+import zio.elasticsearch.ElasticCollapse.collapse
 import zio.elasticsearch.ElasticHighlight.highlight
 import zio.elasticsearch.ElasticRequest._
 import zio.elasticsearch.ElasticSort.sortBy
@@ -8,10 +9,11 @@ import zio.elasticsearch.IndexSelector.IndexNameSyntax
 import zio.elasticsearch.data.GeoPoint
 import zio.elasticsearch.domain.TestDocument
 import zio.elasticsearch.highlights.{HighlightField, Highlights}
+import zio.elasticsearch.query.InnerHits
 import zio.elasticsearch.query.sort.Missing.First
 import zio.elasticsearch.query.sort.SortByFieldOptions
 import zio.elasticsearch.request.UpdateConflicts.{Abort, Proceed}
-import zio.elasticsearch.request.{Document, Executable, IndexSettings, OpType, RefreshPolicy, SearchType}
+import zio.elasticsearch.request.{AliasAction, Document, Executable, IndexSettings, OpType, RefreshPolicy, SearchType}
 import zio.elasticsearch.script.Script
 import zio.elasticsearch.utils.RichString
 import zio.json.ast.Json.{Arr, Bool, Num, Obj, Str}
@@ -30,6 +32,12 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           val aggregateRequest = aggregate(selectors = Index, aggregation = MaxAggregation)
 
           assert(aggregateRequest)(equalTo(Aggregate(selectors = Index.toSelector, aggregation = MaxAggregation)))
+        },
+        test("aliasExists") {
+          assert(aliasExists(AliasName))(equalTo(AliasExists(selectors = None, alias = AliasName))) &&
+          assert(aliasExists(index = Indices, alias = AliasName))(
+            equalTo(AliasExists(selectors = Some("index,index2"), alias = AliasName))
+          )
         },
         test("bulk") {
           val bulkRequest            = bulk(create(index = Index, doc = Doc1), upsert(index = Index, id = DocId, doc = Doc2))
@@ -550,6 +558,14 @@ object ElasticRequestSpec extends ZIOSpecDefault {
             )
           )
         },
+        test("deleteAlias") {
+          assert(deleteAlias(index = Index, alias = AliasName))(
+            equalTo(DeleteAlias(selectors = "index", alias = AliasName))
+          ) &&
+          assert(deleteAlias(index = IndexPattern("index*"), alias = AliasName))(
+            equalTo(DeleteAlias(selectors = "index*", alias = AliasName))
+          )
+        },
         test("deleteById") {
           val deleteByIdRequest              = deleteById(index = Index, id = DocId)
           val deleteByIdRequestWithRefresh   = deleteById(index = Index, id = DocId).refreshTrue
@@ -653,6 +669,13 @@ object ElasticRequestSpec extends ZIOSpecDefault {
 
           assert(existsRequest)(equalTo(Exists(index = Index, id = DocId, routing = None))) &&
           assert(existsRequestWithRouting)(equalTo(Exists(index = Index, id = DocId, routing = Some(RoutingValue))))
+        },
+        test("getAlias and getAliases") {
+          assert(getAlias(AliasName))(equalTo(GetAliases(selectors = None, alias = Some(AliasName)))) &&
+          assert(getAlias(index = Index, alias = AliasName))(
+            equalTo(GetAliases(selectors = Some("index"), alias = Some(AliasName)))
+          ) &&
+          assert(getAliases(Indices))(equalTo(GetAliases(selectors = Some("index,index2"), alias = None)))
         },
         test("getMapping") {
           assert(getMapping(Index))(equalTo(GetMapping(Index.toSelector))) &&
@@ -1241,6 +1264,24 @@ object ElasticRequestSpec extends ZIOSpecDefault {
             equalTo(search(selectors = Index, query = Query, aggregation = MaxAggregation).from(5))
           )
         },
+        test("search and search + aggregate with collapse") {
+          val fieldCollapse = collapse(TestDocument.intField).innerHits(InnerHits().name("top"))
+
+          assert(search(selectors = Index, query = Query).collapse(fieldCollapse))(
+            equalTo(Search(params = SearchParams(Index.toSelector, Query, collapse = Some(fieldCollapse))))
+          ) &&
+          assert(search(selectors = Index, query = Query, aggregation = MaxAggregation).collapse(fieldCollapse))(
+            equalTo(
+              SearchAndAggregate(
+                aggregation = MaxAggregation,
+                params = SearchParams(Index.toSelector, Query, collapse = Some(fieldCollapse))
+              )
+            )
+          ) &&
+          assert(search(selectors = Index, query = Query).collapse(fieldCollapse).aggregate(MaxAggregation))(
+            equalTo(search(selectors = Index, query = Query, aggregation = MaxAggregation).collapse(fieldCollapse))
+          )
+        },
         test("update") {
           val updateRequest              = update(Index, DocId, Doc1)
           val updateRequestWithRefresh   = update(Index, DocId, Doc1).refreshTrue
@@ -1306,6 +1347,42 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                 routing = Some(RoutingValue),
                 script = None,
                 upsert = Some(Document.from(Doc2))
+              )
+            )
+          )
+        },
+        test("updateAliases") {
+          val updateAliasesRequest =
+            updateAliases(
+              AliasAction.add(index = Index, alias = AliasName),
+              AliasAction.add(index = Index2, alias = AliasName).filter(Query).routing(RoutingValue).isWriteIndex(true),
+              AliasAction.remove(index = Indices, alias = AliasName),
+              AliasAction.remove(index = Index, alias = AliasName).mustExist(true),
+              AliasAction.removeIndex(IndexPattern("old-*"))
+            )
+
+          assert(updateAliasesRequest)(
+            equalTo(
+              UpdateAliases(
+                actions = Chunk(
+                  AliasAction.Add(
+                    selectors = "index",
+                    alias = AliasName,
+                    filter = None,
+                    isWriteIndex = None,
+                    routing = None
+                  ),
+                  AliasAction.Add(
+                    selectors = "index2",
+                    alias = AliasName,
+                    filter = Some(Query),
+                    isWriteIndex = Some(true),
+                    routing = Some(RoutingValue)
+                  ),
+                  AliasAction.Remove(selectors = "index,index2", alias = AliasName, mustExist = None),
+                  AliasAction.Remove(selectors = "index", alias = AliasName, mustExist = Some(true)),
+                  AliasAction.RemoveIndex(selectors = "old-*")
+                )
               )
             )
           )
@@ -2217,6 +2294,40 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           assert(jsonRequestWithInclSchema)(equalTo(expectedWithInclSchema.toJson)) &&
           assert(jsonRequestWithAllParams)(equalTo(expectedWithAllParams.toJson))
         },
+        test("search and search + aggregate with collapse") {
+          val request =
+            search(Index, Query)
+              .collapse(collapse("stringField.keyword").innerHits(InnerHits().name("top").size(2)))
+              .sort(sortBy("stringField.keyword"))
+              .searchAfter(Arr(Str("12345")))
+
+          val expected =
+            """
+              |{
+              |  "query": {
+              |    "range": {
+              |      "intField": {
+              |        "gte": 10
+              |      }
+              |    }
+              |  },
+              |  "sort": ["stringField.keyword"],
+              |  "search_after": ["12345"],
+              |  "collapse": {
+              |    "field": "stringField.keyword",
+              |    "inner_hits": {
+              |      "size": 2,
+              |      "name": "top"
+              |    }
+              |  }
+              |}
+              |""".stripMargin.toJson
+
+          assert(request.toJson)(equalTo(expected)) &&
+          assert(request.aggregate(MaxAggregation).toJson)(
+            equalTo(expected.merge(Obj("aggs" -> MaxAggregation.toJson)))
+          )
+        },
         test("search and search + aggregate with execution parameters") {
           val request =
             search(Index, Query)
@@ -2510,6 +2621,67 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           assert(jsonRequest)(equalTo(expected.toJson)) &&
           assert(jsonRequestWithUpsert)(equalTo(expectedWithUpsert.toJson))
         },
+        test("updateAliases") {
+          val jsonRequest =
+            updateAliases(
+              AliasAction.add(index = Index, alias = AliasName).filter(Query).routing(RoutingValue).isWriteIndex(true),
+              AliasAction.add(index = Indices, alias = AliasName),
+              AliasAction.remove(index = IndexPattern("index*"), alias = AliasName),
+              AliasAction.remove(index = Index, alias = AliasName).mustExist(true),
+              AliasAction.removeIndex(Index2)
+            ) match {
+              case r: UpdateAliases => r.toJson
+            }
+
+          val expected =
+            """
+              |{
+              |  "actions": [
+              |    {
+              |      "add": {
+              |        "index": "index",
+              |        "alias": "alias",
+              |        "filter": {
+              |          "range": {
+              |            "intField": {
+              |              "gte": 10
+              |            }
+              |          }
+              |        },
+              |        "routing": "routing",
+              |        "is_write_index": true
+              |      }
+              |    },
+              |    {
+              |      "add": {
+              |        "indices": ["index", "index2"],
+              |        "alias": "alias"
+              |      }
+              |    },
+              |    {
+              |      "remove": {
+              |        "index": "index*",
+              |        "alias": "alias"
+              |      }
+              |    },
+              |    {
+              |      "remove": {
+              |        "index": "index",
+              |        "alias": "alias",
+              |        "must_exist": true
+              |      }
+              |    },
+              |    {
+              |      "remove_index": {
+              |        "index": "index2"
+              |      }
+              |    }
+              |  ]
+              |}
+              |""".stripMargin
+
+          assert(jsonRequest)(equalTo(expected.toJson))
+        },
         test("updateSettings") {
           val jsonRequest =
             updateSettings(
@@ -2666,6 +2838,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
     geoPointField = GeoPoint(10.0, 11.0),
     vectorField = List()
   )
+  private val AliasName        = IndexName("alias")
   private val DocId            = DocumentId("documentid")
   private val DocId2           = DocumentId("documentid2")
   private val Index            = IndexName("index")

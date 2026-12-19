@@ -49,6 +49,7 @@ val adults: RIO[Elasticsearch, Chunk[User]] =
 - **Aggregations:** [metric, bucket and pipeline aggregations](https://lambdaworks.github.io/zio-elasticsearch/overview/elastic_aggregation/) with typed results.
 - **kNN / vector search:** [approximate nearest-neighbor search](https://lambdaworks.github.io/zio-elasticsearch/overview/queries/elastic_query_knn/) on Elasticsearch 8.4+.
 - **Highlights:** [highlighted fragments](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_elastic_highlight/) for search hits.
+- **Field collapsing:** [one top hit per field value](https://lambdaworks.github.io/zio-elasticsearch/overview/requests/elastic_request_search/), with inner hits for the rest of each group.
 - **Multi-node executor:** [round-robin over several nodes with failover](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_elastic_executor/).
 - **Elasticsearch 7, 8 and 9** and **Scala 2.12, 2.13 and 3**: see [supported versions](https://lambdaworks.github.io/zio-elasticsearch/overview/).
 

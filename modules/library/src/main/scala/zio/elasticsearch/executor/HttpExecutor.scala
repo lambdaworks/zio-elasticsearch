@@ -35,6 +35,8 @@ import zio.elasticsearch.ElasticPrimitive.ElasticPrimitiveOps
 import zio.elasticsearch.ElasticRequest._
 import zio.elasticsearch._
 import zio.elasticsearch.executor.response.{
+  AliasActionResult,
+  AliasesResponse,
   BulkResponse,
   ByQueryResponse,
   CountResponse,
@@ -46,7 +48,8 @@ import zio.elasticsearch.executor.response.{
   MultiSearchResponseError,
   ReindexResponse,
   SearchWithAggregationsResponse,
-  TaskResponse
+  TaskResponse,
+  UpdateAliasesResponse
 }
 import zio.elasticsearch.request.{CreationOutcome, DeletionOutcome, Executable, UpdateOutcome}
 import zio.elasticsearch.result._
@@ -96,6 +99,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
   def execute[A](request: ElasticRequest[A, Executable]): Task[A] =
     request match {
       case r: Aggregate                  => executeAggregate(r)
+      case r: AliasExists                => executeAliasExists(r)
       case r: Bulk                       => executeBulk(r)
       case r: CloseIndex                 => executeCloseIndex(r)
       case r: Count                      => executeCount(r)
@@ -103,10 +107,12 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       case r: CreateWithId[Executable]   => executeCreateWithId(r)
       case r: CreateIndex                => executeCreateIndex(r)
       case r: CreateOrUpdate[Executable] => executeCreateOrUpdate(r)
+      case r: DeleteAlias                => executeDeleteAlias(r)
       case r: DeleteById[Executable]     => executeDeleteById(r)
       case r: DeleteByQuery              => executeDeleteByQuery(r)
       case r: DeleteIndex                => executeDeleteIndex(r)
       case r: Exists                     => executeExists(r)
+      case r: GetAliases                 => executeGetAliases(r)
       case r: GetById                    => executeGetById(r)
       case r: GetMapping                 => executeGetMapping(r)
       case r: GetSettings                => executeGetSettings(r)
@@ -121,6 +127,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       case r: Search                     => executeSearch(r)
       case r: SearchAndAggregate         => executeSearchAndAggregate(r)
       case r: Update[Executable]         => executeUpdate(r)
+      case r: UpdateAliases              => executeUpdateAliases(r)
       case r: UpdateByQuery              => executeUpdateByQuery(r)
       case r: UpdateSettings             => executeUpdateSettings(r)
     }
@@ -131,7 +138,9 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
   def stream(request: SearchRequest, config: StreamConfig): Stream[Throwable, Item] =
     request match {
       case r: Search =>
-        if (config.searchAfter) streamWithSearchAfter(r, config) else streamWithScroll(r, config)
+        // Elasticsearch doesn't support collapsing with the scroll API, so a collapsed request uses search_after.
+        if (config.searchAfter || r.params.collapse.isDefined) streamWithSearchAfter(r, config)
+        else streamWithScroll(r, config)
     }
 
   def streamAs[A: Schema](request: SearchRequest): Stream[Throwable, A] =
@@ -143,6 +152,12 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
   private def executeAggregate(r: Aggregate): Task[AggregateResult] =
     send(jsonRequest(post(searchUri(r.selectors), TypedKeysParam -> Some(true)), r.toJson)) { case (HttpOk, body) =>
       decode[SearchWithAggregationsResponse](body).flatMap(aggregations).map(new AggregateResult(_))
+    }
+
+  private def executeAliasExists(r: AliasExists): Task[Boolean] =
+    send(baseRequest.head(uri"${esConfig.uri}/${r.selectors}/$Alias/${r.alias}")) {
+      case (HttpOk, _)       => ZIO.succeed(true)
+      case (HttpNotFound, _) => ZIO.succeed(false)
     }
 
   private def executeBulk(r: Bulk): Task[BulkResponse] = {
@@ -231,6 +246,12 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       decode[PointInTimeResponse](body).map(_.id)
     }
 
+  private def executeDeleteAlias(r: DeleteAlias): Task[DeletionOutcome] =
+    send(baseRequest.delete(uri"${esConfig.uri}/${r.selectors}/$Alias/${r.alias}")) {
+      case (HttpOk, _)       => ZIO.succeed(DeletionOutcome.Deleted)
+      case (HttpNotFound, _) => ZIO.succeed(DeletionOutcome.NotFound)
+    }
+
   private def executeDeleteById(r: DeleteById[Executable]): Task[DeletionOutcome] =
     send(
       baseRequest.delete(
@@ -275,6 +296,16 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     send(baseRequest.head(withQueryParams(uri"${esConfig.uri}/${r.index}/$Doc/${r.id}", RoutingParam -> r.routing))) {
       case (HttpOk, _)       => ZIO.succeed(true)
       case (HttpNotFound, _) => ZIO.succeed(false)
+    }
+
+  /**
+   * A missing alias is reported with `404 Not Found` and a plain string `error` (unlike a missing index, which is
+   * reported with an error object), so that response is decoded as the aliases that were found.
+   */
+  private def executeGetAliases(r: GetAliases): Task[Chunk[IndexAlias]] =
+    send(baseRequest.get(uri"${esConfig.uri}/${r.selectors}/$Alias/${r.alias}")) {
+      case (HttpOk, body)                               => decodeAliases(body)
+      case (HttpNotFound, body) if isMissingAlias(body) => decodeAliases(body)
     }
 
   private def executeGetById(r: GetById): Task[GetResult] =
@@ -345,7 +376,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
                   s"${response.shards.total} shards and partial search results are not allowed."
               )
             )
-          else ZIO.succeed((itemsFromHits(response.hits.hits), nextScrollId))
+          else itemsWithInnerHits(response).map((_, nextScrollId))
         }
       }
     }
@@ -462,13 +493,9 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     ) { case (HttpOk, body) =>
       for {
         response    <- decode[SearchWithAggregationsResponse](body)
-        innerHits   <- innerHits(response)
+        items       <- itemsWithInnerHits(response)
         suggestions <- suggestions(response)
-      } yield new SearchResult(
-        itemsFromHitsWithInnerHits(response.hits.hits, innerHits),
-        suggestions,
-        response
-      )
+      } yield new SearchResult(items, suggestions, response)
     }
 
   private def executeSearchAfterRequest(
@@ -486,7 +513,9 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       )
 
     val defaultSortJson =
-      if (r.params.sortBy.isEmpty) Obj("sort" -> Arr(ShardDoc.toJson), "track_total_hits" -> false.toJson) else Obj()
+      if (r.params.sortBy.isEmpty)
+        Obj("sort" -> Arr(r.params.collapse.fold(ShardDoc)(_.field).toJson), "track_total_hits" -> false.toJson)
+      else Obj()
 
     send(
       jsonRequest(
@@ -501,21 +530,22 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
           searchAfter.fold(Obj())(sa => Obj("search_after" -> sa))
       )
     ) { case (HttpOk, body) =>
-      decode[SearchWithAggregationsResponse](body).flatMap { response =>
-        val items = itemsFromHits(response.hits.hits)
-        val page  = SearchAfterPage(items = items, pitId = response.pitId.getOrElse(pitId), searchAfter = None)
-
-        if (items.isEmpty) {
-          ZIO.succeed(page)
-        } else {
-          response.lastSortField match {
-            case Some(newSearchAfter) =>
-              ZIO.succeed(page.copy(searchAfter = Some(newSearchAfter)))
-            case None =>
-              ZIO.fail(new ElasticException("Unexpected response from Elasticsearch, search_after field is missing."))
+      for {
+        response <- decode[SearchWithAggregationsResponse](body)
+        items    <- itemsWithInnerHits(response)
+        page      = SearchAfterPage(items = items, pitId = response.pitId.getOrElse(pitId), searchAfter = None)
+        result   <-
+          if (items.isEmpty) {
+            ZIO.succeed(page)
+          } else {
+            response.lastSortField match {
+              case Some(lastSort) =>
+                ZIO.succeed(page.copy(searchAfter = Some(nextSearchAfter(r, lastSort))))
+              case None =>
+                ZIO.fail(new ElasticException("Unexpected response from Elasticsearch, search_after field is missing."))
+            }
           }
-        }
-      }
+      } yield result
     }
   }
 
@@ -526,14 +556,9 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       for {
         response    <- decode[SearchWithAggregationsResponse](body)
         aggs        <- aggregations(response)
-        innerHits   <- innerHits(response)
+        items       <- itemsWithInnerHits(response)
         suggestions <- suggestions(response)
-      } yield new SearchAndAggregateResult(
-        itemsFromHitsWithInnerHits(response.hits.hits, innerHits),
-        aggs,
-        suggestions,
-        response
-      )
+      } yield new SearchAndAggregateResult(items, aggs, suggestions, response)
     }
 
   private def executeSearchWithScroll(r: Search, config: StreamConfig): Task[(Chunk[Item], Option[String])] =
@@ -544,8 +569,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       )
     ) { case (HttpOk, body) =>
       decode[SearchWithAggregationsResponse](body)
+        .flatMap(response => itemsWithInnerHits(response).map((_, response.scrollId)))
         .tapError(_ => ZIO.foreachDiscard(scrollIdOf(body))(executeClearScroll))
-        .map(response => (itemsFromHits(response.hits.hits), response.scrollId))
     }
 
   private def executeUpdate(r: Update[Executable]): Task[UpdateOutcome] =
@@ -556,6 +581,22 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     ) {
       case (HttpOk, _)      => ZIO.succeed(UpdateOutcome.Updated)
       case (HttpCreated, _) => ZIO.succeed(UpdateOutcome.Created)
+    }
+
+  /**
+   * Elasticsearch 8.14 and later respond with `200 OK` even if some of the actions failed, and apply the others, so the
+   * result of each action is checked and the request fails with the error of the first failed action.
+   */
+  private def executeUpdateAliases(r: UpdateAliases): Task[Unit] =
+    send(jsonRequest(post(uri"${esConfig.uri}/$Aliases"), r.toJson)) { case (HttpOk, body) =>
+      decode[UpdateAliasesResponse](body).flatMap { response =>
+        response.actionResults.getOrElse(Chunk.empty).collectFirst { case AliasActionResult(status, Some(error)) =>
+          ElasticHttpException.fromResponse(status = status, body = Obj("error" -> error).toString).copy(body = body)
+        } match {
+          case Some(error) => ZIO.fail(error)
+          case None        => ZIO.unit
+        }
+      }
     }
 
   private def executeUpdateByQuery(r: UpdateByQuery): Task[UpdateByQueryResult] =
@@ -618,6 +659,11 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
   private def decode[A: JsonDecoder](body: String, subject: String = "the response"): IO[DecodingException, A] =
     ZIO.fromEither(body.fromJson[A]).mapError(error => DecodingException(s"Could not parse $subject: $error"))
 
+  private def decodeAliases(body: String): IO[DecodingException, Chunk[IndexAlias]] =
+    ZIO
+      .fromEither(AliasesResponse.decode(body))
+      .mapError(error => DecodingException(s"Could not parse aliases: $error"))
+
   private def failure(status: StatusCode, body: String): ElasticException =
     status match {
       case HttpUnauthorized =>
@@ -636,11 +682,17 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
   private def isAlreadyExists(body: String): Boolean =
     ElasticHttpException.fromResponse(status = HttpBadRequest.code, body = body).`type`.contains(AlreadyExistsError)
 
+  private def isMissingAlias(body: String): Boolean =
+    body.fromJson[Obj].toOption.flatMap(_.get("error")).exists(_.isInstanceOf[Str])
+
   private def itemsFromHits(hits: Chunk[Hit]): Chunk[Item] =
     hits.map(hit => Item.fromHit(hit, innerHits = Map.empty))
 
   private def itemsFromHitsWithInnerHits(hits: Chunk[Hit], innerHits: Chunk[Map[String, Chunk[Hit]]]): Chunk[Item] =
     hits.zip(innerHits).map { case (hit, innerHits) => Item.fromHit(hit, innerHits = innerHits) }
+
+  private def itemsWithInnerHits(response: SearchWithAggregationsResponse): IO[DecodingException, Chunk[Item]] =
+    innerHits(response).map(itemsFromHitsWithInnerHits(response.hits.hits, _))
 
   private def jsonRequest(req: Request[String], body: Json): Request[String] =
     req.contentType(ApplicationJson).body(asJson(body))
@@ -670,6 +722,17 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
 
     item.fold(error => MultiSearchItem.Undecodable(status = status, response = json, message = error), identity)
   }
+
+  /**
+   * The `search_after` value of the page after the one whose last hit has the given sort values. Elasticsearch adds an
+   * implicit `_shard_doc` tiebreaker to the sort values of a search with a point in time, but accepts only the value of
+   * the collapse field as `search_after` of a collapsed search, so the tiebreaker is left out for a collapsed search.
+   */
+  private def nextSearchAfter(r: Search, lastSort: Json): Json =
+    (r.params.collapse, lastSort) match {
+      case (Some(_), Arr(values)) => Arr(values.take(1))
+      case _                      => lastSort
+    }
 
   private def post(uri: Uri, params: (String, Option[Any])*): Request[String] =
     baseRequest.post(withQueryParams(uri, params: _*))
@@ -832,7 +895,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       }
 
   private def streamWithSearchAfter(r: Search, config: StreamConfig): Stream[Throwable, Item] =
-    if (r.params.searchAfter.isDefined && r.params.sortBy.isEmpty) {
+    if (r.params.searchAfter.isDefined && r.params.sortBy.isEmpty && r.params.collapse.isEmpty) {
       ZStream.fail(
         new ElasticException(
           "Streaming with search_after requires the request to be sorted when its searchAfter value is set."
@@ -882,6 +945,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
 
 private[elasticsearch] object HttpExecutor {
 
+  private final val Alias         = "_alias"
+  private final val Aliases       = "_aliases"
   private final val Bulk          = "_bulk"
   private final val Close         = "_close"
   private final val Count         = "_count"
