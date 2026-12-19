@@ -9,7 +9,7 @@ Elasticsearch selects significant terms from positive examples and searches for 
 ```scala
 import zio.elasticsearch.{DocumentId, IndexName}
 import zio.elasticsearch.ElasticQuery._
-import zio.elasticsearch.query.{LikeInput, MinimumShouldMatch, MoreLikeThisQuery, NestedQuery}
+import zio.elasticsearch.query.{LikeInput, MoreLikeThisQuery, NestedQuery}
 ```
 
 ## Free text
@@ -39,7 +39,7 @@ val nestedQuery: NestedQuery[Document] =
 
 ## Indexed documents and negative examples
 
-`LikeInput.Document` sends an object such as `{"_index":"articles","_id":"42"}` in `like` or `unlike`. The example document itself is excluded by default.
+`LikeInput.Document` sends an object such as `{"_index":"articles","_id":"42"}` in `like` or `unlike`. Use `LikeInput.Document(DocumentId("42"))` to send only `{"_id":"42"}` and use the index being searched. The example document itself is excluded by default.
 Use `unlike` to ignore terms, not to exclude matching documents.
 
 ```scala
@@ -52,7 +52,7 @@ val mixed: MoreLikeThisQuery[Any] =
 
 ## Term selection
 
-Select up to 25 terms by default. Limit common terms or filter by word length when a corpus contains noisy tokens.
+By default, Elasticsearch selects up to 25 terms (`max_query_terms`). Limit common terms or filter by word length when a corpus contains noisy tokens.
 
 ```scala
 val selected: MoreLikeThisQuery[Any] =
@@ -63,7 +63,7 @@ val selected: MoreLikeThisQuery[Any] =
 
 ```scala
 val ranked: MoreLikeThisQuery[Any] =
-  selected.analyzer("standard").minimumShouldMatch(MinimumShouldMatch.Count(1))
+  selected.analyzer("standard").minimumShouldMatch(1)
     .boost(2.0).name("related")
 ```
 

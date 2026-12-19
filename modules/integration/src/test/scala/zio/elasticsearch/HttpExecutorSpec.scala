@@ -3486,7 +3486,7 @@ object HttpExecutorSpec extends IntegrationSpec {
             val first  = sample.copy(stringField = "solar battery")
             val second = sample.copy(stringField = "solar panel")
             val third  = sample.copy(stringField = "battery storage")
-            val seed   = LikeInput.Document(firstSearchIndex, DocumentId("seed"))
+            val seed   = LikeInput.Document(DocumentId("seed"))
             for {
               _ <-
                 Elasticsearch.execute(ElasticRequest.upsert[TestDocument](firstSearchIndex, DocumentId("seed"), first))

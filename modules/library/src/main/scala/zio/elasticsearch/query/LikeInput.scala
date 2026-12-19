@@ -23,16 +23,43 @@ import zio.json.ast.Json.Obj
 
 /** A similarity example for a more_like_this query. */
 sealed trait LikeInput {
-  private[query] def json: Json
+  private[elasticsearch] def toJson: Json
 }
 object LikeInput {
 
-  /** Sends a plain string in the query's `like` or `unlike` array. */
-  final case class Text(value: String) extends LikeInput { private[query] def json: Json = value.toJson }
+  /**
+   * Sends plain text in the query's `like` or `unlike` array.
+   *
+   * @param value
+   *   the text to analyze
+   * @see
+   *   [[https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-mlt-query More like this query]]
+   */
+  final case class Text(value: String) extends LikeInput {
+    private[elasticsearch] def toJson: Json = value.toJson
+  }
 
-  /** Sends an object with `_index` and `_id` in the query's `like` or `unlike` array. */
-  final case class Document(index: IndexName, id: DocumentId) extends LikeInput {
-    private[query] def json: Json =
-      Obj("_index" -> IndexName.unwrap(index).toJson, "_id" -> DocumentId.unwrap(id).toJson)
+  /**
+   * References an indexed document in the query's `like` or `unlike` array.
+   *
+   * @param id
+   *   the document identifier
+   * @param index
+   *   the index containing the document. If omitted, Elasticsearch uses the index being searched.
+   * @see
+   *   [[https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-mlt-query More like this query]]
+   */
+  final case class Document(id: DocumentId, index: Option[IndexName] = None) extends LikeInput {
+    private[elasticsearch] def toJson: Json = {
+      val identifier = "_id" -> DocumentId.unwrap(id).toJson
+      index match {
+        case Some(value) => Obj("_index" -> IndexName.unwrap(value).toJson, identifier)
+        case None        => Obj(identifier)
+      }
+    }
+  }
+
+  object Document {
+    def apply(index: IndexName, id: DocumentId): Document = Document(id, Some(index))
   }
 }
