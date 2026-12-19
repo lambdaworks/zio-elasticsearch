@@ -5,7 +5,7 @@ sidebar_label: "Overview"
 description: "How Elasticsearch requests are modeled as ElasticRequest values in ZIO Elasticsearch, and the DSL for creating them."
 ---
 
-We can represent an Elasticsearch request as a generic data type `ElasticRequest[A]`, where `A` represents the result of the executed request. 
+We can represent an Elasticsearch request as a generic data type `ElasticRequest[A, X]`, where `A` represents the result of the executed request, and `X` whether it can be executed on its own (a request without an index can only be part of a bulk request).
 The library offers a DSL for creating these requests, by specifying their required parameters.
 
 For example, we can create a request for deleting a document with a specified index as follows:

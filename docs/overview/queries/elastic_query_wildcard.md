@@ -18,28 +18,28 @@ The `startsWith` method is adjusted `wildcard` method that returns documents tha
 
 To create a `Wildcard` query use one of the following methods:
 ```scala
-val query: WildcardQuery = contains(field = "name", value = "a")
-val query: WildcardQuery = startsWith(field = "name", value = "a")
-val query: WildcardQuery = wildcard(field = "name", value = "a*a*")
+val query: WildcardQuery[Any] = contains(field = "name", value = "a")
+val query: WildcardQuery[Any] = startsWith(field = "name", value = "a")
+val query: WildcardQuery[Any] = wildcard(field = "name", value = "a*a*")
 ```
 
 To create a [type-safe](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_zio_prelude_schema) `Wildcard` query use one of the following methods:
 ```scala
-val query: WildcardQuery = contains(field = Document.name, value = "a")
-val query: WildcardQuery = startsWith(field = Document.name, value = "a")
-val query: WildcardQuery = wildcard(field = Document.name, value = "a*a*")
+val query: WildcardQuery[Document] = contains(field = Document.name, value = "a")
+val query: WildcardQuery[Document] = startsWith(field = Document.name, value = "a")
+val query: WildcardQuery[Document] = wildcard(field = Document.name, value = "a*a*")
 ```
 
 If you want to change the `boost`, you can use `boost` method:
 ```scala
-val queryWithBoost: WildcardQuery = contains(field = Document.name, value = "test").boost(2.0)
+val queryWithBoost: WildcardQuery[Document] = contains(field = Document.name, value = "test").boost(2.0)
 ```
 
 If you want to change the `case_insensitive`, you can use `caseInsensitive`, `caseInsensitiveFalse` or `caseInsensitiveTrue`  method:
 ```scala
-val queryWithCaseInsensitive: WildcardQuery = contains(field = Document.name, value = "a").caseInsensitive(true)
-val queryWithCaseInsensitiveFalse: WildcardQuery = contains(field = Document.name, value = "a").caseInsensitiveFalse
-val queryWithCaseInsensitiveTrue: WildcardQuery = contains(field = Document.name, value = "a").caseInsensitiveTrue
+val queryWithCaseInsensitive: WildcardQuery[Document] = contains(field = Document.name, value = "a").caseInsensitive(true)
+val queryWithCaseInsensitiveFalse: WildcardQuery[Document] = contains(field = Document.name, value = "a").caseInsensitiveFalse
+val queryWithCaseInsensitiveTrue: WildcardQuery[Document] = contains(field = Document.name, value = "a").caseInsensitiveTrue
 ```
 
 You can find more information about `Wildcard` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-wildcard-query.html#query-dsl-wildcard-query).

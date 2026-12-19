@@ -140,7 +140,7 @@ import zio.elasticsearch.query.sort.SortByField.byScore
 import zio.elasticsearch.query.sort.SortOrder.{Asc, Desc}
 
 val request: SearchRequest =
-  search(selectors = IndexName("index"), query = matchAll)
+  search(index = IndexName("index"), query = matchAll)
     .sort(sortBy(Document.intField).order(Desc), sortBy("stringField").order(Asc), byScore)
 ```
 

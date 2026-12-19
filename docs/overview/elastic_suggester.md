@@ -93,7 +93,7 @@ import zio.elasticsearch.ElasticQuery.matchAll
 import zio.elasticsearch.ElasticRequest.{search, SearchRequest}
 
 val request: SearchRequest =
-  search(selectors = IndexName("index"), query = matchAll)
+  search(index = IndexName("index"), query = matchAll)
     .size(0)
     .suggest(
       termSuggester(name = "spelling", field = Document.stringField, text = "quikc brwn fox"),

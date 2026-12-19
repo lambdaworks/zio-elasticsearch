@@ -17,16 +17,16 @@ import zio.elasticsearch._
 
 val request: MultiSearchRequest =
   multiSearch(
-    search(selectors = IndexName("index1"), query = matchAll).sort(sortBy(User.age)).size(5),
-    search(selectors = IndexName("index2"), query = matchAll, aggregation = maxAggregation(name = "maxAge", field = User.age)),
-    aggregate(selectors = IndexName("index3"), aggregation = maxAggregation(name = "maxAge", field = User.age))
+    search(index = IndexName("index1"), query = matchAll).sort(sortBy(User.age)).size(5),
+    search(index = IndexName("index2"), query = matchAll, aggregation = maxAggregation(name = "maxAge", field = User.age)),
+    aggregate(index = IndexName("index3"), aggregation = maxAggregation(name = "maxAge", field = User.age))
   )
 ```
 
 If you want to limit the number of searches executed concurrently, you can use the `maxConcurrentSearches` method:
 ```scala
 val requestWithMaxConcurrentSearches: MultiSearchRequest =
-  multiSearch(search(selectors = IndexName("index"), query = matchAll)).maxConcurrentSearches(2)
+  multiSearch(search(index = IndexName("index"), query = matchAll)).maxConcurrentSearches(2)
 ```
 
 Executing the `MultiSearch` request returns a `MultiSearchResult`:

@@ -101,7 +101,7 @@ val function: ScriptScoreFunction[Any] = scriptScoreFunction(scriptSource = "par
 You can create `WeightFunction` using the `weightFunction` method(you must provide `Any` type parameter when using):
 
 ```scala
-val function: WeightFunction[Any] = scriptScoreFunction(weight = 10)
+val function: WeightFunction[Any] = weightFunction(weight = 10)
 ``` 
 
 <br/><br/>
@@ -110,7 +110,7 @@ You can use these functions to create `FunctionScore` query using the `functionS
 
 ```scala
 val randomScoreFunction: RandomScoreFunction[Any] = randomScoreFunction()
-val weightFunction: WeightFunction[Any] = scriptScoreFunction(weight = 10)
+val weightFunction: WeightFunction[Any] = weightFunction(weight = 10)
 val query: FunctionScoreQuery[Any] = functionScore(randomScoreFunction, weightFunction)
 ```
 
@@ -120,7 +120,7 @@ using the `functionScore`, if all functions are created type-safe, in the follow
 ```scala
 val decayFunction: DecayFunction[Document] = expDecayFunction(field = Document.field, origin = "11, 12", scale = "2km")
 val randomScoreFunction: RandomScoreFunction[Document] = randomScoreFunction(seed = 10, field = Document.field)
-val weightFunction: WeightFunction[Any] = scriptScoreFunction(weight = 10)
+val weightFunction: WeightFunction[Any] = weightFunction(weight = 10)
 val query: FunctionScoreQuery[Document] = functionScore(decayFunction, randomScoreFunction, weightFunction)
 ```
 
@@ -184,7 +184,7 @@ If you want to add a one or multiple new `FunctionScoreFunction` you can use `wi
 ```scala
 import zio.elasticsearch.query.DistanceUnit
 
-val queryWithDistance: FunctionScoreQuery[Document] = functionScore(randomScoreFunction(seed = 10, field = Document.field)).withFunctions(scriptScoreFunction(weight = 10))
+val queryWithDistance: FunctionScoreQuery[Document] = functionScore(randomScoreFunction(seed = 10, field = Document.field)).withFunctions(weightFunction(weight = 10))
 ```
 
 You can find more information about `FunctionScore` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-function-score-query.html).

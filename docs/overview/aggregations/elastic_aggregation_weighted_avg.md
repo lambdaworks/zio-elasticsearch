@@ -29,17 +29,17 @@ val multipleAggregations: MultipleAggregations = weightedAvgAggregation(name = "
 
 If you want to change the `valueMissing`, you can use `valueMissing` method:
 ```scala
-val aggregationWithValueMissing: WeightedAvgAggregation = weightedAvgAggregation(name = "weightedAvgAggregation", field = Document.intField).valueMissing(10.0)
+val aggregationWithValueMissing: WeightedAvgAggregation = weightedAvgAggregation(name = "weightedAvgAggregation", valueField = Document.intField, weightField = Document.doubleField).valueMissing(10.0)
 ```
 
 If you want to change the `weightMissing`, you can use `weightMissing` method:
 ```scala
-val aggregationWithWeightMissing: WeightedAvgAggregation = weightedAvgAggregation(name = "weightedAvgAggregation", field = Document.intField).weightMissing(5.0)
+val aggregationWithWeightMissing: WeightedAvgAggregation = weightedAvgAggregation(name = "weightedAvgAggregation", valueField = Document.intField, weightField = Document.doubleField).weightMissing(5.0)
 ```
 
 If you want to change the `weightMissing` and `valueMissing`, you can use `weightMissing` and `valueMissing` methods:
 ```scala
-val aggregationWithValueAndWeightMissing: WeightedAvgAggregation = weightedAvgAggregation(name = "weightedAvgAggregation", field = Document.intField).valueMissing(5.0).weightMissing(10.0)
+val aggregationWithValueAndWeightMissing: WeightedAvgAggregation = weightedAvgAggregation(name = "weightedAvgAggregation", valueField = Document.intField, weightField = Document.doubleField).valueMissing(5.0).weightMissing(10.0)
 ```
 
 If you want to add custom metadata, which Elasticsearch returns together with the aggregation result, you can use `meta` method:

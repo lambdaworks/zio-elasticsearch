@@ -106,7 +106,7 @@ val aggregationWithMeta: DateRangeAggregation =
 Each bucket of the result contains its `key`, `docCount`, the `from` and `to` bounds as `Long` milliseconds since the epoch, and the formatted `fromAsString` and `toAsString` bounds:
 ```scala
 val buckets = Elasticsearch
-  .execute(ElasticRequest.aggregate(selectors = IndexName("index"), aggregation = aggregation))
+  .execute(ElasticRequest.aggregate(index = IndexName("index"), aggregation = aggregation))
   .asDateRangeAggregation("dateRangeAggregation")
   .map(_.toList.flatMap(_.buckets).map(bucket => (bucket.key, bucket.fromAsString, bucket.toAsString, bucket.docCount)))
 ```

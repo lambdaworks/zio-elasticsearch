@@ -74,7 +74,7 @@ import zio.elasticsearch.ElasticQuery.matches
 import zio.elasticsearch.ElasticRequest.{search, SearchRequest}
 
 val request: SearchRequest =
-  search(selectors = IndexName("index"), query = matches(field = Document.stringField, value = "test"))
+  search(index = IndexName("index"), query = matches(field = Document.stringField, value = "test"))
     .highlights(highlight(field = Document.stringField))
 ```
 
@@ -88,7 +88,7 @@ val nestedQuery: NestedQuery[Any] =
   nested(path = "subDocumentList", query = matches(field = "stringField", value = "test"))
     .innerHits(InnerHits().highlights(highlight(field = "stringField")))
 
-val nestedRequest: SearchRequest = search(selectors = IndexName("index"), query = nestedQuery)
+val nestedRequest: SearchRequest = search(index = IndexName("index"), query = nestedQuery)
 ```
 
 ## Reading highlights

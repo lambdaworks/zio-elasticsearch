@@ -23,9 +23,9 @@ final case class User(id: String, username: String)
 
 val user: User = User(id = "1", username = "johndoe")
 
-implicit val schema: Schema.CaseClass2[String, String, User] = DeriveSchema.gen[GitHubRepo]
+implicit val schema: Schema.CaseClass2[String, String, User] = DeriveSchema.gen[User]
 
-val request: UpdateRequest = update(index = IndexName("index"), id = DocumentId("documentId"), doc = user)
+val request = update(index = IndexName("index"), id = DocumentId("documentId"), doc = user)
 ```
 
 You can create a `Update` request using the `updateByScript` method with specified script this way:
@@ -33,22 +33,22 @@ You can create a `Update` request using the `updateByScript` method with specifi
 import zio.elasticsearch._
 import zio.elasticsearch.script.Script
 
-val request: UpdateRequest = updateByScript(index = IndexName("index"), id = DocumentId("documentId"), script = Script("ctx._source.intField += params['factor']").params("factor" -> 2))
+val request = updateByScript(index = IndexName("index"), id = DocumentId("documentId"), script = Script("ctx._source.intField += params['factor']").params("factor" -> 2))
 ```
 
 If you want to change the `upsert`, you can use the `orCreate` method:
 ```scala
 val newUser: User = User(id = "2", username = "janedoe")
 
-val requestWithUpsert: UpdateRequest = update(index = IndexName("index"), id = DocumentId("documentId"), doc = user).orCreate(newUser)
+val requestWithUpsert = update(index = IndexName("index"), id = DocumentId("documentId"), doc = user).orCreate(newUser)
 ```
 
 If you want to change the `refresh`, you can use `refresh`, `refreshFalse`, `refreshTrue` or `refreshWaitFor` method:
 ```scala
-val requestWithRefresh: UpdateRequest = update(index = IndexName("index"), id = DocumentId("documentId"), doc = user).refresh(true)
-val requestWithRefreshFalse: UpdateRequest = update(index = IndexName("index"), id = DocumentId("documentId"), doc = user).refreshFalse
-val requestWithRefreshTrue: UpdateRequest = update(index = IndexName("index"), id = DocumentId("documentId"), doc = user).refreshTrue
-val requestWithRefreshWaitFor: UpdateRequest = update(index = IndexName("index"), id = DocumentId("documentId"), doc = user).refreshWaitFor
+val requestWithRefresh = update(index = IndexName("index"), id = DocumentId("documentId"), doc = user).refresh(true)
+val requestWithRefreshFalse = update(index = IndexName("index"), id = DocumentId("documentId"), doc = user).refreshFalse
+val requestWithRefreshTrue = update(index = IndexName("index"), id = DocumentId("documentId"), doc = user).refreshTrue
+val requestWithRefreshWaitFor = update(index = IndexName("index"), id = DocumentId("documentId"), doc = user).refreshWaitFor
 ```
 
 `refreshWaitFor` makes the request wait until its changes are visible to search, without forcing a refresh (`refresh=wait_for`). You can also pass a `RefreshPolicy` (`True`, `False` or `WaitFor`, from `zio.elasticsearch.request`) to `refresh`.
@@ -58,7 +58,7 @@ If you want to change the `routing`, you can use the `routing` method:
 // this import is required for using `Routing` also
 import zio.elasticsearch._
 
-val requestWithRouting: UpdateRequest = update(index = IndexName("index"), id = DocumentId("documentId"), doc = user).routing(Routing("routing"))
+val requestWithRouting = update(index = IndexName("index"), id = DocumentId("documentId"), doc = user).routing(Routing("routing"))
 ```
 
 You can find more information about `Update` request [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/docs-update.html).

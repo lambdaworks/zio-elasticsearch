@@ -33,6 +33,7 @@ The scroll context or point in time is released as soon as the stream completes,
 If releasing it fails or takes longer than 10 seconds, a warning is logged and the context expires after `keep_alive`.
 
 When using the `streamAs[A]` method, results are parsed into the desired type `A`, relying on an implicit schema for `A`.
+If a document cannot be decoded as `A`, the stream fails with a `DecodingException`. To handle such documents yourself, use `stream` and decode each `Item` with `documentAs`.
 
 ```scala
 final case class User(id: Int, name: String)

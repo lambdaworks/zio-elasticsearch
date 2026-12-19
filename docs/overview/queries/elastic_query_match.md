@@ -16,12 +16,12 @@ import zio.elasticsearch.ElasticQuery._
 
 You can create a `Match` query using the `matches` method in the following manner:
 ```scala
-val query: MatchQuery = matches(field = "message", value = "this is a test")
+val query: MatchQuery[Any] = matches(field = "message", value = "this is a test")
 ```
 
 You can create a [type-safe](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_zio_prelude_schema) `Match` query using the `matches` method in the following manner:
 ```scala
-val query: MatchQuery = matches(field = Document.message, value = "this is a test")
+val query: MatchQuery[Document] = matches(field = Document.message, value = "this is a test")
 ```
 
 You can find more information about `Match` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-match-query.html#query-dsl-match-query).
