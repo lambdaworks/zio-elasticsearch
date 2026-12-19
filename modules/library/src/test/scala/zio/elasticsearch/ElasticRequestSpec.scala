@@ -13,7 +13,7 @@ import zio.elasticsearch.query.InnerHits
 import zio.elasticsearch.query.sort.Missing.First
 import zio.elasticsearch.query.sort.SortByFieldOptions
 import zio.elasticsearch.request.UpdateConflicts.{Abort, Proceed}
-import zio.elasticsearch.request.{AliasAction, Document, Executable, OpType, RefreshPolicy, SearchType}
+import zio.elasticsearch.request.{AliasAction, Document, Executable, IndexSettings, OpType, RefreshPolicy, SearchType}
 import zio.elasticsearch.script.Script
 import zio.elasticsearch.utils.RichString
 import zio.json.ast.Json.{Arr, Bool, Num, Obj, Str}
@@ -536,6 +536,28 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           assert(createIndexRequest)(equalTo(CreateIndex(index = Index, definition = None))) &&
           assert(createIndexRequestWithDefinition)(equalTo(CreateIndex(index = Index, definition = Some("definition"))))
         },
+        test("createIndex with mapping and settings") {
+          val withMapping            = createIndex(index = Index, mapping = Mapping1)
+          val withSettings           = createIndex(index = Index, settings = Settings1)
+          val withSettingsAndMapping = createIndex(index = Index, settings = Settings1, mapping = Mapping1)
+          val expectedSettings       = """{"index.number_of_shards":1,"index.number_of_replicas":0}"""
+          val expectedMapping        = """{"properties":{"stringField":{"type":"keyword"}}}"""
+
+          assert(withMapping)(
+            equalTo(CreateIndex(index = Index, definition = Some(s"""{"mappings":$expectedMapping}""")))
+          ) &&
+          assert(withSettings)(
+            equalTo(CreateIndex(index = Index, definition = Some(s"""{"settings":$expectedSettings}""")))
+          ) &&
+          assert(withSettingsAndMapping)(
+            equalTo(
+              CreateIndex(
+                index = Index,
+                definition = Some(s"""{"settings":$expectedSettings,"mappings":$expectedMapping}""")
+              )
+            )
+          )
+        },
         test("deleteAlias") {
           assert(deleteAlias(index = Index, alias = AliasName))(
             equalTo(DeleteAlias(selectors = "index", alias = AliasName))
@@ -787,14 +809,14 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           assert(openIndex(Pattern))(equalTo(OpenIndex(Pattern.toSelector)))
         },
         test("putMapping") {
-          assert(putMapping(index = Index, mapping = "definition"))(
-            equalTo(PutMapping(selectors = Index.toSelector, body = "definition"))
+          assert(putMapping(index = Index, mapping = Mapping1))(
+            equalTo(PutMapping(selectors = Index.toSelector, body = Mapping1.toJson.toString))
           ) &&
           assert(putMapping(index = Indices, mapping = "definition"))(
             equalTo(PutMapping(selectors = Indices.toSelector, body = "definition"))
           ) &&
-          assert(putMapping(index = Pattern, mapping = "definition"))(
-            equalTo(PutMapping(selectors = Pattern.toSelector, body = "definition"))
+          assert(putMapping(index = Pattern, mapping = Mapping1))(
+            equalTo(PutMapping(selectors = Pattern.toSelector, body = Mapping1.toJson.toString))
           )
         },
         test("refresh") {
@@ -1502,14 +1524,14 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           )
         },
         test("updateSettings") {
-          assert(updateSettings(index = Index, settings = "definition"))(
-            equalTo(UpdateSettings(selectors = Index.toSelector, body = "definition"))
+          assert(updateSettings(index = Index, settings = Settings1))(
+            equalTo(UpdateSettings(selectors = Index.toSelector, body = Settings1.toJson.toString))
           ) &&
           assert(updateSettings(index = Indices, settings = "definition"))(
             equalTo(UpdateSettings(selectors = Indices.toSelector, body = "definition"))
           ) &&
-          assert(updateSettings(index = Pattern, settings = "definition"))(
-            equalTo(UpdateSettings(selectors = Pattern.toSelector, body = "definition"))
+          assert(updateSettings(index = Pattern, settings = Settings1))(
+            equalTo(UpdateSettings(selectors = Pattern.toSelector, body = Settings1.toJson.toString))
           )
         },
         test("updateByScript") {
@@ -1901,6 +1923,22 @@ object ElasticRequestSpec extends ZIOSpecDefault {
               |""".stripMargin
 
           assert(jsonRequest)(equalTo(expected.toJson))
+        },
+        test("putMapping") {
+          val jsonRequest = putMapping(index = Index, mapping = Mapping1) match {
+            case r: PutMapping => r.body
+          }
+
+          val expected =
+            """
+              |{
+              |  "properties": {
+              |    "stringField": { "type": "keyword" }
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(jsonRequest.toJson)(equalTo(expected.toJson))
         },
         test("knnSearch") {
           val jsonRequest = knnSearch(selectors = Index, query = KnnQuery) match {
@@ -2644,6 +2682,25 @@ object ElasticRequestSpec extends ZIOSpecDefault {
 
           assert(jsonRequest)(equalTo(expected.toJson))
         },
+        test("updateSettings") {
+          val jsonRequest =
+            updateSettings(
+              index = Index,
+              settings = IndexSettings.empty.numberOfReplicas(2).refreshInterval(30.seconds)
+            ) match {
+              case r: UpdateSettings => r.body
+            }
+
+          val expected =
+            """
+              |{
+              |  "index.number_of_replicas": 2,
+              |  "index.refresh_interval": "30s"
+              |}
+              |""".stripMargin
+
+          assert(jsonRequest.toJson)(equalTo(expected.toJson))
+        },
         test("updateByQuery") {
           val jsonRequest = updateAllByQuery(index = Index, script = Script1) match {
             case r: UpdateByQuery => r.toJson
@@ -2786,7 +2843,9 @@ object ElasticRequestSpec extends ZIOSpecDefault {
   private val DocId2           = DocumentId("documentid2")
   private val Index            = IndexName("index")
   private val Index2           = IndexName("index2")
+  private val Mapping1         = ElasticMapping.mapping(ElasticMapping.keywordProperty(TestDocument.stringField))
   private val Pattern          = IndexPattern("index*")
+  private val Settings1        = IndexSettings.empty.numberOfShards(1).numberOfReplicas(0)
   private val MaxAggregation   = ElasticAggregation.maxAggregation(name = "aggregation", field = TestDocument.intField)
   private val Indices          = MultiIndex.names(Index, IndexName("index2"))
   private val Query            = ElasticQuery.range(TestDocument.intField).gte(10)

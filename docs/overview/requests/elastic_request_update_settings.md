@@ -11,20 +11,29 @@ In order to use the `UpdateSettings` request import the following:
 ```scala
 import zio.elasticsearch.ElasticRequest.UpdateSettingsRequest
 import zio.elasticsearch.ElasticRequest.updateSettings
+import zio.elasticsearch.request.IndexSettings
 // this import is required for using `IndexName`, `IndexPattern` and `MultiIndex`
 import zio.elasticsearch._
 ```
 
-You can create an `UpdateSettings` request with settings given as JSON using the `updateSettings` method in the following manner:
+You can create an `UpdateSettings` request with [typed settings](../elastic_mapping.md#settings) using the `updateSettings` method in the following manner:
 ```scala
+import zio._
+
 val request: UpdateSettingsRequest =
-  updateSettings(index = IndexName("index"), settings = """{ "index": { "number_of_replicas": 2, "refresh_interval": "30s" } }""")
+  updateSettings(index = IndexName("index"), settings = IndexSettings.empty.numberOfReplicas(2).refreshInterval(30.seconds))
+```
+
+You can also create an `UpdateSettings` request with settings given as JSON:
+```scala
+val requestWithJson: UpdateSettingsRequest =
+  updateSettings(index = IndexName("index"), settings = """{ "index": { "number_of_replicas": 2 } }""")
 ```
 
 If you want to update the settings of more indices, you can use `MultiIndex` or `IndexPattern`:
 ```scala
 val requestWithIndexPattern: UpdateSettingsRequest =
-  updateSettings(index = IndexPattern("logs-*"), settings = """{ "index": { "number_of_replicas": 0 } }""")
+  updateSettings(index = IndexPattern("logs-*"), settings = IndexSettings.empty.numberOfReplicas(0))
 ```
 
 Executing the request returns `Unit`. If an index does not exist, the request fails with an `ElasticHttpException` of type `index_not_found_exception`.

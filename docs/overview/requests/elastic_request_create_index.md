@@ -25,4 +25,19 @@ You can also create a `CreateIndex` request using the `createIndex` method with 
 val request: CreateIndexRequest = createIndex(index = IndexName("index"), definition = """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }""")
 ```
 
+You can also create a `CreateIndex` request with a typed [mapping and settings](../elastic_mapping.md):
+```scala
+import zio._
+import zio.elasticsearch.ElasticMapping._
+import zio.elasticsearch.request.IndexSettings
+
+val indexSettings = IndexSettings.empty.numberOfShards(1).refreshInterval(30.seconds)
+val indexMapping  = mapping(keywordProperty("id"), nestedProperty("subDocumentList", textProperty("name")))
+
+val requestWithMapping: CreateIndexRequest = createIndex(index = IndexName("index"), mapping = indexMapping)
+val requestWithSettings: CreateIndexRequest = createIndex(index = IndexName("index"), settings = indexSettings)
+val requestWithSettingsAndMapping: CreateIndexRequest =
+  createIndex(index = IndexName("index"), settings = indexSettings, mapping = indexMapping)
+```
+
 You can find more information about `CreateIndex` request [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/indices-create-index.html).

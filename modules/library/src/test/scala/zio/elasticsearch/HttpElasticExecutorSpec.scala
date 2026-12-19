@@ -32,7 +32,7 @@ import zio.elasticsearch.executor.response.{
 import zio.elasticsearch.request.CreationOutcome.{AlreadyExists, Created}
 import zio.elasticsearch.request.DeletionOutcome.{Deleted, NotFound}
 import zio.elasticsearch.request.UpdateConflicts.{Abort, Proceed}
-import zio.elasticsearch.request.{AliasAction, OpType, SearchType, UpdateOutcome}
+import zio.elasticsearch.request.{AliasAction, IndexSettings, OpType, SearchType, UpdateOutcome}
 import zio.elasticsearch.result.{
   DecodingException,
   DeleteByQueryResult,
@@ -644,7 +644,11 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
         assertZIO(Elasticsearch.execute(ElasticRequest.openIndex(index)))(isUnit)
       },
       test("putMapping") {
-        val request = ElasticRequest.putMapping(index, """{"properties":{"stringField":{"type":"keyword"}}}""")
+        val request =
+          ElasticRequest.putMapping(
+            index,
+            ElasticMapping.mapping(ElasticMapping.keywordProperty(TestDocument.stringField))
+          )
 
         assertZIO(Elasticsearch.execute(request))(isUnit)
       },
@@ -928,7 +932,7 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
         assertZIO(executorUpdateByScript)(equalTo(UpdateOutcome.Updated))
       },
       test("updateSettings") {
-        assertZIO(Elasticsearch.execute(ElasticRequest.updateSettings(index, """{"index.number_of_replicas":2}""")))(
+        assertZIO(Elasticsearch.execute(ElasticRequest.updateSettings(index, IndexSettings.empty.numberOfReplicas(2))))(
           isUnit
         )
       },
