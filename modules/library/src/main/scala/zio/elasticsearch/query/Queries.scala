@@ -972,6 +972,167 @@ private[elasticsearch] final case class MatchPhrasePrefix[S](field: String, valu
     Obj("match_phrase_prefix" -> Obj(withPath(fieldPath, field) -> Obj("query" -> value.toJson)))
 }
 
+sealed trait MoreLikeThisQuery[S]
+    extends ElasticQuery[S]
+    with HasFields[MoreLikeThisQuery, S]
+    with HasBoost[MoreLikeThisQuery[S]]
+    with HasMinimumShouldMatch[MoreLikeThisQuery[S]]
+    with HasAnalyzer[MoreLikeThisQuery[S]]
+    with HasQueryName[MoreLikeThisQuery[S]] {
+
+  /**
+   * Sets the `unlike` parameter for this [[zio.elasticsearch.query.ElasticQuery]]. A second call replaces the previous
+   * negative examples.
+   *
+   * @param first
+   *   the first negative example
+   * @param rest
+   *   additional negative examples
+   * @return
+   *   a [[zio.elasticsearch.query.MoreLikeThisQuery]] with the updated `unlike` parameter
+   */
+  def unlike(first: LikeInput, rest: LikeInput*): MoreLikeThisQuery[S]
+
+  /**
+   * Sets the `unlike` parameter for this [[zio.elasticsearch.query.ElasticQuery]]. A second call replaces the previous
+   * negative examples.
+   *
+   * @param text
+   *   the negative text example
+   * @return
+   *   a [[zio.elasticsearch.query.MoreLikeThisQuery]] with the updated `unlike` parameter
+   */
+  def unlike(text: String): MoreLikeThisQuery[S]
+
+  /**
+   * Sets the `min_term_freq` parameter for this [[zio.elasticsearch.query.ElasticQuery]].
+   *
+   * @param value
+   *   the minimum term frequency in the example (default 2)
+   * @return
+   *   a [[zio.elasticsearch.query.MoreLikeThisQuery]] with the updated `min_term_freq` parameter
+   */
+  def minTermFreq(value: Int): MoreLikeThisQuery[S]
+
+  /**
+   * Sets the `max_query_terms` parameter for this [[zio.elasticsearch.query.ElasticQuery]].
+   *
+   * @param value
+   *   the maximum number of selected terms (default 25)
+   * @return
+   *   a [[zio.elasticsearch.query.MoreLikeThisQuery]] with the updated `max_query_terms` parameter
+   */
+  def maxQueryTerms(value: Int): MoreLikeThisQuery[S]
+
+  /**
+   * Sets the `min_doc_freq` parameter for this [[zio.elasticsearch.query.ElasticQuery]].
+   *
+   * @param value
+   *   the minimum document frequency (default 5)
+   * @return
+   *   a [[zio.elasticsearch.query.MoreLikeThisQuery]] with the updated `min_doc_freq` parameter
+   */
+  def minDocFreq(value: Int): MoreLikeThisQuery[S]
+
+  /**
+   * Sets the `max_doc_freq` parameter for this [[zio.elasticsearch.query.ElasticQuery]].
+   *
+   * @param value
+   *   the maximum document frequency (unbounded by default)
+   * @return
+   *   a [[zio.elasticsearch.query.MoreLikeThisQuery]] with the updated `max_doc_freq` parameter
+   */
+  def maxDocFreq(value: Int): MoreLikeThisQuery[S]
+
+  /**
+   * Sets the `min_word_length` parameter for this [[zio.elasticsearch.query.ElasticQuery]].
+   *
+   * @param value
+   *   the minimum term length (default 0)
+   * @return
+   *   a [[zio.elasticsearch.query.MoreLikeThisQuery]] with the updated `min_word_length` parameter
+   */
+  def minWordLength(value: Int): MoreLikeThisQuery[S]
+
+  /**
+   * Sets the `max_word_length` parameter for this [[zio.elasticsearch.query.ElasticQuery]].
+   *
+   * @param value
+   *   the maximum term length (unbounded by default)
+   * @return
+   *   a [[zio.elasticsearch.query.MoreLikeThisQuery]] with the updated `max_word_length` parameter
+   */
+  def maxWordLength(value: Int): MoreLikeThisQuery[S]
+
+  /**
+   * Sets the `include` parameter for this [[zio.elasticsearch.query.ElasticQuery]].
+   *
+   * @param value
+   *   whether to include the example documents in the results (default false)
+   * @return
+   *   a [[zio.elasticsearch.query.MoreLikeThisQuery]] with the updated `include` parameter
+   */
+  def include(value: Boolean): MoreLikeThisQuery[S]
+}
+private[elasticsearch] final case class MoreLikeThis[S](
+  like: Chunk[LikeInput],
+  unlike: Chunk[LikeInput] = Chunk.empty,
+  fields: Chunk[String] = Chunk.empty,
+  minTermFreq: Option[Int] = None,
+  maxQueryTerms: Option[Int] = None,
+  minDocFreq: Option[Int] = None,
+  maxDocFreq: Option[Int] = None,
+  minWordLength: Option[Int] = None,
+  maxWordLength: Option[Int] = None,
+  include: Option[Boolean] = None,
+  boost: Option[Double] = None,
+  minimumShouldMatch: Option[MinimumShouldMatch] = None,
+  analyzer: Option[String] = None,
+  name: Option[String] = None
+) extends MoreLikeThisQuery[S] { self =>
+  def unlike(first: LikeInput, rest: LikeInput*): MoreLikeThisQuery[S] =
+    copy(unlike = Chunk.fromIterable(first +: rest))
+  def unlike(text: String): MoreLikeThisQuery[S]                   = unlike(LikeInput.Text(text))
+  def fields(field: String, fields: String*): MoreLikeThisQuery[S] =
+    copy(fields = Chunk.fromIterable(field +: fields))
+
+  def fields[S1 <: S: Schema](fields: Chunk[Field[S1, _]]): MoreLikeThisQuery[S1] =
+    copy(fields = fields.map(_.toString))
+
+  def fields[S1 <: S: Schema](field: Field[S1, _], fields: Field[S1, _]*): MoreLikeThisQuery[S1] =
+    self.copy(fields = Chunk.fromIterable((field +: fields).map(_.toString)))
+
+  def minTermFreq(value: Int): MoreLikeThisQuery[S]                       = copy(minTermFreq = Some(value))
+  def maxQueryTerms(value: Int): MoreLikeThisQuery[S]                     = copy(maxQueryTerms = Some(value))
+  def minDocFreq(value: Int): MoreLikeThisQuery[S]                        = copy(minDocFreq = Some(value))
+  def maxDocFreq(value: Int): MoreLikeThisQuery[S]                        = copy(maxDocFreq = Some(value))
+  def minWordLength(value: Int): MoreLikeThisQuery[S]                     = copy(minWordLength = Some(value))
+  def maxWordLength(value: Int): MoreLikeThisQuery[S]                     = copy(maxWordLength = Some(value))
+  def include(value: Boolean): MoreLikeThisQuery[S]                       = copy(include = Some(value))
+  def boost(value: Double): MoreLikeThisQuery[S]                          = copy(boost = Some(value))
+  def minimumShouldMatch(value: MinimumShouldMatch): MoreLikeThisQuery[S] = copy(minimumShouldMatch = Some(value))
+  def analyzer(value: String): MoreLikeThisQuery[S]                       = copy(analyzer = Some(value))
+  def name(value: String): MoreLikeThisQuery[S]                           = copy(name = Some(value))
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json      = {
+    val params = List(
+      if (fields.nonEmpty) Some("fields" -> Arr(fields.map(f => withPath(fieldPath, f).toJson))) else None,
+      if (unlike.nonEmpty) Some("unlike" -> Arr(unlike.map(_.toJson))) else None,
+      minTermFreq.map("min_term_freq" -> _.toJson),
+      maxQueryTerms.map("max_query_terms" -> _.toJson),
+      minDocFreq.map("min_doc_freq" -> _.toJson),
+      maxDocFreq.map("max_doc_freq" -> _.toJson),
+      minWordLength.map("min_word_length" -> _.toJson),
+      maxWordLength.map("max_word_length" -> _.toJson),
+      include.map("include" -> _.toJson),
+      boost.map("boost" -> _.toJson),
+      minimumShouldMatch.map("minimum_should_match" -> _.toJson),
+      analyzer.map("analyzer" -> _.toJson),
+      name.map("_name" -> _.toJson)
+    ).flatten
+    Obj("more_like_this" -> Obj(Chunk.fromIterable(("like" -> Arr(like.map(_.toJson))) :: params)))
+  }
+}
+
 sealed trait MultiMatchQuery[S]
     extends ElasticQuery[S]
     with HasBoost[MultiMatchQuery[S]]

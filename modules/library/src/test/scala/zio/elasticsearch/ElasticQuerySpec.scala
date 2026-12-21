@@ -1570,6 +1570,48 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(query)(equalTo(MatchPhrasePrefix[Any](field = "stringField", value = "test"))) &&
           assert(queryTs)(equalTo(MatchPhrasePrefix[TestDocument](field = "stringField", value = "test")))
         },
+        test("moreLikeThis") {
+          val doc   = LikeInput.Document(IndexName("articles"), DocumentId("42"))
+          val text  = LikeInput.Text("alpha")
+          val query = moreLikeThis(doc, text)
+            .unlike("old")
+            .unlike("beta")
+            .fields("title")
+            .minTermFreq(1)
+            .minDocFreq(3)
+            .maxQueryTerms(12)
+            .maxDocFreq(10)
+            .minWordLength(2)
+            .maxWordLength(20)
+            .include(true)
+            .boost(2.0)
+            .minimumShouldMatch(1)
+            .analyzer("standard")
+            .name("related")
+          val typed = moreLikeThis("alpha").fields(TestDocument.stringField)
+          assert(moreLikeThis("alpha"))(equalTo(MoreLikeThis[Any](Chunk(text)))) &&
+          assert(query)(
+            equalTo(
+              MoreLikeThis[Any](
+                Chunk(doc, text),
+                unlike = Chunk(LikeInput.Text("beta")),
+                fields = Chunk("title"),
+                minTermFreq = Some(1),
+                minDocFreq = Some(3),
+                maxQueryTerms = Some(12),
+                maxDocFreq = Some(10),
+                minWordLength = Some(2),
+                maxWordLength = Some(20),
+                include = Some(true),
+                boost = Some(2.0),
+                minimumShouldMatch = Some(MinimumShouldMatch.Count(1)),
+                analyzer = Some("standard"),
+                name = Some("related")
+              )
+            )
+          ) &&
+          assert(typed)(equalTo(MoreLikeThis[TestDocument](Chunk(text), fields = Chunk("stringField"))))
+        },
         test("multiMatch") {
           val query                       = multiMatch("this is a test")
           val queryWithFields             = multiMatch("this is a test").fields("stringField1", "stringField2")
@@ -4634,6 +4676,58 @@ object ElasticQuerySpec extends ZIOSpecDefault {
 
           assert(query.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
           assert(queryTs.toJson(fieldPath = None))(equalTo(expected.toJson))
+        },
+        test("moreLikeThis") {
+          val query = moreLikeThis(LikeInput.Text("alpha"), LikeInput.Document(IndexName("articles"), DocumentId("42")))
+            .fields(Chunk(TestDocument.stringField))
+            .unlike(LikeInput.Text("beta"), LikeInput.Text("gamma"))
+            .minDocFreq(3)
+            .minTermFreq(1)
+            .include(true)
+            .maxQueryTerms(12)
+            .maxDocFreq(10)
+            .minWordLength(2)
+            .maxWordLength(20)
+            .boost(2.0)
+            .minimumShouldMatch(MinimumShouldMatch.Count(1))
+            .analyzer("standard")
+            .name("related")
+          val expected =
+            """{
+              |  "more_like_this": {
+              |    "like": [
+              |      "alpha",
+              |      {
+              |        "_index": "articles",
+              |        "_id": "42"
+              |      }
+              |    ],
+              |    "fields": [
+              |      "child.stringField"
+              |    ],
+              |    "unlike": [
+              |      "beta",
+              |      "gamma"
+              |    ],
+              |    "min_term_freq": 1,
+              |    "max_query_terms": 12,
+              |    "min_doc_freq": 3,
+              |    "max_doc_freq": 10,
+              |    "min_word_length": 2,
+              |    "max_word_length": 20,
+              |    "include": true,
+              |    "boost": 2.0,
+              |    "minimum_should_match": 1,
+              |    "analyzer": "standard",
+              |    "_name": "related"
+              |  }
+              |}""".stripMargin
+          val simple    = """{"more_like_this":{"like":["alpha"],"fields":["title"]}}"""
+          val local     = LikeInput.Document(DocumentId("42"))
+          val localJson = """{"more_like_this":{"like":[{"_id":"42"}],"unlike":[{"_id":"42"}]}}"""
+          assert(query.toJson(Some("child")))(equalTo(expected.toJson)) &&
+          assert(moreLikeThis("alpha").fields("title").toJson(None))(equalTo(simple.toJson)) &&
+          assert(moreLikeThis(local).unlike(local).toJson(None))(equalTo(localJson.toJson))
         },
         test("multiMatch") {
           val query                                 = multiMatch("this is a test")

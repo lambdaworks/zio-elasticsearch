@@ -36,6 +36,7 @@ module.exports = {
                     'overview/queries/elastic_query_match_none',
                     'overview/queries/elastic_query_match_phrase',
                     'overview/queries/elastic_query_match_phrase_prefix',
+                    'overview/queries/elastic_query_more_like_this',
                     'overview/queries/elastic_query_multi_match',
                     'overview/queries/elastic_query_nested',
                     'overview/queries/elastic_query_parent_id',
