@@ -29,6 +29,8 @@ jobs:
           check-latest: true
       - name: Cache scala dependencies
         uses: coursier/cache-action@v9
+        with:
+          cacheMode: ${{ github.ref == 'refs/heads/main' && 'write' || 'read' }}
       - name: Generate README
         run: ./sbt docs/generateReadme
       - name: Open pull request

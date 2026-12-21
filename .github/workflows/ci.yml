@@ -2,7 +2,7 @@ name: CI
 
 env:
   JDK_JAVA_OPTIONS: -XX:+PrintCommandLineFlags # JDK_JAVA_OPTIONS is _the_ env. variable to use for modern Java
-  # Caches saved by pull requests are visible only to them, but evict the ones from main.
+  # Only main saves caches: those saved by pull requests or tags are visible only to them, but count towards the quota and can evict the ones from main.
   CACHE_MODE: ${{ github.ref == 'refs/heads/main' && 'write' || 'read' }}
 
 on:
