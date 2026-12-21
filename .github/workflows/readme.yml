@@ -1,7 +1,7 @@
 name: README
 
 env:
-  # Only main saves caches: those saved by pull requests or tags are visible only to them, but count towards the quota and can evict the ones from main.
+  # Only main saves caches: those saved by release runs (on the tag) or dispatches from other branches are visible only to them, but count towards the quota and can evict the ones from main.
   CACHE_MODE: ${{ github.ref == 'refs/heads/main' && 'write' || 'read' }}
 
 on:
