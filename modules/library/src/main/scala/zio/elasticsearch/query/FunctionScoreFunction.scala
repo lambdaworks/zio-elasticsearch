@@ -595,10 +595,10 @@ final case class RandomScoreFunction[S] private[elasticsearch] (
 ) extends FunctionScoreFunction[S] { self =>
 
   def filter[S1 <: S: Schema](filter: ElasticQuery[S1]): RandomScoreFunction[S1] =
-    self.copy(filter = Some(filter))
+    RandomScoreFunction(filter = Some(filter), seedAndField = seedAndField, weight = weight)
 
   def filter(filter: ElasticQuery[Any]): RandomScoreFunction[Any] =
-    self.copy(filter = Some(filter))
+    RandomScoreFunction(filter = Some(filter), seedAndField = seedAndField, weight = weight)
 
   /**
    * Sets the `weight` parameter for the [[zio.elasticsearch.query.ScriptScoreFunction]]. The weight score allows you to
@@ -610,7 +610,7 @@ final case class RandomScoreFunction[S] private[elasticsearch] (
    *   an instance of [[zio.elasticsearch.query.ScriptScoreFunction]] enriched with the `weight` parameter.
    */
   def weight(value: Double): RandomScoreFunction[S] =
-    self.copy(weight = Some(value))
+    RandomScoreFunction(filter = filter, seedAndField = seedAndField, weight = Some(value))
 
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
     Obj(
@@ -618,7 +618,9 @@ final case class RandomScoreFunction[S] private[elasticsearch] (
         Some(
           "random_score" -> seedAndField.fold(Obj()) { sf =>
             // Metadata fields, such as the default `_seq_no`, don't belong to the nested object.
-            val field = if (sf.fieldName.startsWith("_")) sf.fieldName else withPath(fieldPath, sf.fieldName)
+            val field =
+              if (SeedAndField.MetadataFields.contains(sf.fieldName)) sf.fieldName
+              else withPath(fieldPath, sf.fieldName)
             Obj("seed" -> Num(sf.seed), "field" -> Str(field))
           }
         ),
@@ -626,6 +628,24 @@ final case class RandomScoreFunction[S] private[elasticsearch] (
         filter.map("filter" -> _.toJson(fieldPath))
       ).flatten
     )
+
+  // On Scala 2, a private constructor does not make the synthetic `apply` and `copy` private, so they are defined
+  // here to keep them out of the public API, as Scala 3 does.
+  private[elasticsearch] def copy[S1](
+    filter: Option[ElasticQuery[S1]],
+    seedAndField: Option[SeedAndField],
+    weight: Option[Double]
+  ): RandomScoreFunction[S1] =
+    new RandomScoreFunction(filter, seedAndField, weight)
+}
+
+object RandomScoreFunction {
+  private[elasticsearch] def apply[S](
+    filter: Option[ElasticQuery[S]],
+    seedAndField: Option[SeedAndField],
+    weight: Option[Double]
+  ): RandomScoreFunction[S] =
+    new RandomScoreFunction(filter, seedAndField, weight)
 }
 
 final case class ScriptScoreFunction[S] private[elasticsearch] (
@@ -635,10 +655,10 @@ final case class ScriptScoreFunction[S] private[elasticsearch] (
 ) extends FunctionScoreFunction[S] { self =>
 
   def filter[S1 <: S: Schema](filter: ElasticQuery[S1]): FunctionScoreFunction[S1] =
-    self.copy(filter = Some(filter))
+    ScriptScoreFunction(script = script, filter = Some(filter), weight = weight)
 
   def filter(filter: ElasticQuery[Any]): ScriptScoreFunction[Any] =
-    self.copy(filter = Some(filter))
+    ScriptScoreFunction(script = script, filter = Some(filter), weight = weight)
 
   /**
    * Sets the `weight` parameter for the [[zio.elasticsearch.query.RandomScoreFunction]]. The weight score allows you to
@@ -650,7 +670,7 @@ final case class ScriptScoreFunction[S] private[elasticsearch] (
    *   an instance of [[zio.elasticsearch.query.RandomScoreFunction]] enriched with the `weight` parameter.
    */
   def weight(value: Double): ScriptScoreFunction[S] =
-    self.copy(weight = Some(value))
+    ScriptScoreFunction(script = script, filter = filter, weight = Some(value))
 
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
     Obj(
@@ -661,6 +681,23 @@ final case class ScriptScoreFunction[S] private[elasticsearch] (
       ).flatten
     )
 
+  // On Scala 2, a private constructor does not make the synthetic `apply` and `copy` private, so they are defined
+  // here to keep them out of the public API, as Scala 3 does.
+  private[elasticsearch] def copy[S1](
+    script: ScriptDefinition,
+    filter: Option[ElasticQuery[S1]],
+    weight: Option[Double]
+  ): ScriptScoreFunction[S1] =
+    new ScriptScoreFunction(script, filter, weight)
+}
+
+object ScriptScoreFunction {
+  private[elasticsearch] def apply[S](
+    script: ScriptDefinition,
+    filter: Option[ElasticQuery[S]],
+    weight: Option[Double]
+  ): ScriptScoreFunction[S] =
+    new ScriptScoreFunction(script, filter, weight)
 }
 
 final case class WeightFunction[S] private[elasticsearch] (
@@ -669,10 +706,10 @@ final case class WeightFunction[S] private[elasticsearch] (
 ) extends FunctionScoreFunction[S] { self =>
 
   def filter[S1 <: S: Schema](filter: ElasticQuery[S1]): FunctionScoreFunction[S1] =
-    self.copy(filter = Some(filter))
+    WeightFunction(weight = weight, filter = Some(filter))
 
   def filter(filter: ElasticQuery[Any]): FunctionScoreFunction[Any] =
-    self.copy(filter = Some(filter))
+    WeightFunction(weight = weight, filter = Some(filter))
 
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
     Obj(
@@ -681,6 +718,22 @@ final case class WeightFunction[S] private[elasticsearch] (
         filter.map("filter" -> _.toJson(fieldPath))
       ).flatten
     )
+
+  // On Scala 2, a private constructor does not make the synthetic `apply` and `copy` private, so they are defined
+  // here to keep them out of the public API, as Scala 3 does.
+  private[elasticsearch] def copy[S1](
+    weight: Double,
+    filter: Option[ElasticQuery[S1]]
+  ): WeightFunction[S1] =
+    new WeightFunction(weight, filter)
+}
+
+object WeightFunction {
+  private[elasticsearch] def apply[S](
+    weight: Double,
+    filter: Option[ElasticQuery[S]]
+  ): WeightFunction[S] =
+    new WeightFunction(weight, filter)
 }
 
 sealed trait DecayFunctionType
@@ -835,4 +888,11 @@ private[elasticsearch] final case class SeedAndField(seed: Long, fieldName: Stri
 
 object SeedAndField {
   private final val DefaultFieldName = "_seq_no"
+
+  /**
+   * The metadata fields that `random_score` can use. They belong to the top-level document, so they are never prefixed
+   * with the path of a nested query.
+   */
+  private[elasticsearch] final val MetadataFields: Set[String] =
+    Set("_id", "_index", "_primary_term", "_routing", "_seq_no", "_version")
 }

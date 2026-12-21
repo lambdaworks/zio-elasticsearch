@@ -17,6 +17,7 @@
 package zio.elasticsearch.request
 
 import zio.elasticsearch.ElasticPrimitive.{ElasticPrimitive, ElasticPrimitiveOps}
+import zio.elasticsearch.TimeValue
 import zio.json.ast.Json
 import zio.json.ast.Json.Obj
 import zio.{Chunk, Duration}
@@ -121,7 +122,7 @@ object IndexSettings {
 
     def refreshInterval(value: Duration): IndexSettings =
       if (value.isNegative || value == Duration.Infinity) disableRefresh
-      else set(RefreshInterval, Json.Str(timeValue(value)))
+      else set(RefreshInterval, Json.Str(TimeValue(value)))
 
     def setting[A: ElasticPrimitive](name: String, value: A): IndexSettings =
       set(if (name.startsWith(IndexPrefix)) name else IndexPrefix + name, value.toJson)
@@ -139,26 +140,4 @@ object IndexSettings {
   private final val IndexPrefix = "index."
 
   private final val RefreshInterval = "index.refresh_interval"
-
-  private final val TimeUnits: Chunk[(Long, String)] =
-    Chunk(
-      86400000000000L -> "d",
-      3600000000000L  -> "h",
-      60000000000L    -> "m",
-      1000000000L     -> "s",
-      1000000L        -> "ms",
-      1000L           -> "micros"
-    )
-
-  /**
-   * Encodes the duration as an Elasticsearch time value, in the largest unit that represents it exactly.
-   */
-  private[elasticsearch] def timeValue(value: Duration): String = {
-    val nanos = value.toNanos
-
-    if (nanos == 0) "0s"
-    else
-      TimeUnits.collectFirst { case (unit, suffix) if nanos % unit == 0 => s"${nanos / unit}$suffix" }
-        .getOrElse(s"${nanos}nanos")
-  }
 }

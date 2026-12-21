@@ -68,7 +68,7 @@ final case class Item(
 
   def documentAs[A](implicit schema: Schema[A]): Either[DecodingException, A] =
     raw match {
-      case Json.Null => Left(DecodingException("the _source of the document is not available"))
+      case Json.Null => Left(DecodingException(s"Document [$index/$id] was found, but its _source is not available"))
       case _         =>
         JsonDecoder.decode(schema, raw.toString, JsonCodecConfig.default).left.map(e => DecodingException(e.message))
     }

@@ -6,6 +6,8 @@ import zio.json.ast.Json
 import zio.test.Assertion.equalTo
 import zio.test._
 
+import scala.annotation.nowarn
+
 object ScriptSpec extends ZIOSpecDefault {
   def spec: Spec[TestEnvironment, Any] =
     suite("Script")(
@@ -125,6 +127,7 @@ object ScriptSpec extends ZIOSpecDefault {
         test("params of other types") {
           val script =
             Script("params['a']").params(
+              "array"      -> Array(1, 2),
               "boolean"    -> true,
               "collection" -> List(1, 2),
               "json"       -> Json.Obj("key" -> Json.Num(1)),
@@ -138,6 +141,7 @@ object ScriptSpec extends ZIOSpecDefault {
               |{
               |  "source": "params['a']",
               |  "params": {
+              |    "array": [1, 2],
               |    "boolean": true,
               |    "collection": [1, 2],
               |    "json": { "key": 1 },
@@ -153,6 +157,7 @@ object ScriptSpec extends ZIOSpecDefault {
         test("lang values") {
           val langs = List[(ScriptLang, String)](
             Expression -> "expression",
+            JavaLang   -> "java",
             Mustache   -> "mustache",
             Painless   -> "painless"
           )
@@ -165,4 +170,8 @@ object ScriptSpec extends ZIOSpecDefault {
         }
       )
     )
+
+  // `Java` is deprecated, but it is still encoded until it is removed.
+  @nowarn("cat=deprecation")
+  private val JavaLang: ScriptLang = Java
 }

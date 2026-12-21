@@ -17,7 +17,6 @@
 package zio.elasticsearch
 
 import zio.Duration
-import zio.elasticsearch.request.IndexSettings
 
 /**
  * The configuration of a stream of search results.
@@ -41,8 +40,16 @@ final case class StreamConfig(
 
   /**
    * Sets how long Elasticsearch keeps the scroll context or the point in time between two pages.
+   *
+   * The duration must be positive and finite, otherwise an `IllegalArgumentException` is thrown.
    */
-  def keepAliveFor(value: Duration): StreamConfig = keepAliveFor(IndexSettings.timeValue(value))
+  def keepAliveFor(value: Duration): StreamConfig = {
+    require(
+      !value.isNegative && !value.isZero && value != Duration.Infinity,
+      s"The keep alive must be positive and finite, but was $value."
+    )
+    keepAliveFor(TimeValue(value))
+  }
 
   /**
    * Sets how long Elasticsearch keeps the scroll context or the point in time between two pages, as an Elasticsearch

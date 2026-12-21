@@ -71,7 +71,7 @@ final case class Field[-S, +A] private[elasticsearch] (parent: Option[Field[S, _
    *   a new instance of the [[Field]] with the updated name.
    */
   def suffix[A1 >: A: ElasticPrimitive](suffix: String): Field[S, A1] =
-    self.copy(name = name + s".$suffix")
+    Field[S, A1](parent, name + s".$suffix")
 
   override def toString: String = {
     @tailrec
@@ -82,6 +82,16 @@ final case class Field[-S, +A] private[elasticsearch] (parent: Option[Field[S, _
 
     loop(self, Chunk.empty).mkString
   }
+
+  // On Scala 2, a private constructor does not make the synthetic `apply` and `copy` private, so they are defined
+  // here to keep them out of the public API, as Scala 3 does.
+  private[elasticsearch] def copy[S1, A1](parent: Option[Field[S1, _]], name: String): Field[S1, A1] =
+    new Field(parent, name)
+}
+
+object Field {
+  private[elasticsearch] def apply[S, A](parent: Option[Field[S, _]], name: String): Field[S, A] =
+    new Field(parent, name)
 }
 
 object FieldAccessorBuilder extends AccessorBuilder {

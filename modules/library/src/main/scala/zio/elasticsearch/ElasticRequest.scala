@@ -1684,17 +1684,12 @@ object ElasticRequest {
     /**
      * Formats the duration as an Elasticsearch time value, in the largest unit that represents it exactly. A duration
      * of at least [[zio.Duration.Infinity]] is formatted as `-1`, which Elasticsearch reads as no timeout, and a
-     * negative duration as `0ms`.
+     * negative duration as `0s`.
      */
     private[elasticsearch] def timeValue(duration: Duration): String =
       if (duration.compareTo(Duration.Infinity) >= 0) "-1"
-      else if (duration.isNegative) "0ms"
-      else {
-        val nanos = duration.toNanos
-        if (nanos % 1000000 == 0) s"${nanos / 1000000}ms"
-        else if (nanos % 1000 == 0) s"${nanos / 1000}micros"
-        else s"${nanos}nanos"
-      }
+      else if (duration.isNegative) TimeValue(Duration.Zero)
+      else TimeValue(duration)
   }
 
   /**

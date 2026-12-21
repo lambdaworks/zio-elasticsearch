@@ -109,10 +109,26 @@ final case class Highlights private[elasticsearch] (
     } else {
       Obj("fields" -> Obj(fields.reverse.map(_.toStringJsonPair(fieldPath))))
     }
+
+  // On Scala 2, a private constructor does not make the synthetic `apply` and `copy` private, so they are defined
+  // here to keep them out of the public API, as Scala 3 does.
+  private[elasticsearch] def copy(
+    fields: Chunk[HighlightField] = fields,
+    config: HighlightConfig = config,
+    explicitFieldOrder: Boolean = explicitFieldOrder
+  ): Highlights =
+    new Highlights(fields, config, explicitFieldOrder)
 }
 
 object Highlights {
   type HighlightConfig = Map[String, Json]
+
+  private[elasticsearch] def apply(
+    fields: Chunk[HighlightField],
+    config: HighlightConfig = Map.empty,
+    explicitFieldOrder: Boolean = false
+  ): Highlights =
+    new Highlights(fields, config, explicitFieldOrder)
 }
 
 private[elasticsearch] final case class HighlightField(field: String, config: HighlightConfig = Map.empty) {

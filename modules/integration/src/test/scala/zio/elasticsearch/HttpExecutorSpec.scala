@@ -2622,7 +2622,7 @@ object HttpExecutorSpec extends IntegrationSpec {
             )
           }
         },
-        test("fail with index_not_found_exception for a missing index ") {
+        test("fail with index_not_found_exception for a missing index") {
           val isMissingIndex =
             fails(
               isSubtype[ElasticHttpException](hasField("type", _.`type`, isSome(equalTo("index_not_found_exception"))))
@@ -2650,7 +2650,13 @@ object HttpExecutorSpec extends IntegrationSpec {
             } yield assert(item.map(_.id))(isSome(equalTo(documentId))) &&
               assert(found.map(_.id))(equalTo(Chunk(documentId))) &&
               assert(document)(
-                fails(isSubtype[DecodingException](assertException("the _source of the document is not available")))
+                fails(
+                  isSubtype[DecodingException](
+                    assertException(
+                      s"Document [$firstSearchIndex/$documentId] was found, but its _source is not available"
+                    )
+                  )
+                )
               )
 
             result

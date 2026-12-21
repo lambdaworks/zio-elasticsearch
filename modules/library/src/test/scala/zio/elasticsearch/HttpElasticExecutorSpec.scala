@@ -149,6 +149,11 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
 
         assertZIO(executorBulk)(equalTo(expectedBulkResponse))
       },
+      test("bulk without requests does not send a request") {
+        assertZIO(Elasticsearch.execute(ElasticRequest.bulk().refreshTrue))(
+          equalTo(BulkResponse(took = 0, errors = false, items = Chunk.empty))
+        )
+      },
       test("closeIndex") {
         assertZIO(Elasticsearch.execute(ElasticRequest.closeIndex(index)))(isUnit)
       },
@@ -265,6 +270,25 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
           )
 
         assertZIO(executorDeleteById)(equalTo(Deleted))
+      },
+      test("deleteById fails when the index does not exist") {
+        val executorDeleteById =
+          Elasticsearch.execute(
+            ElasticRequest.deleteById(index = IndexName("missing-index"), id = DocumentId("V4x8q4UB3agN0z75fv5r"))
+          )
+
+        assertZIO(executorDeleteById.exit)(
+          fails(
+            isSubtype[ElasticHttpException](
+              hasField[ElasticHttpException, Int]("status", _.status, equalTo(404)) &&
+                hasField[ElasticHttpException, Option[String]](
+                  "type",
+                  _.`type`,
+                  isSome(equalTo("index_not_found_exception"))
+                )
+            )
+          )
+        )
       },
       test("deleteByQuery") {
         val executorDeleteByQuery =
@@ -405,6 +429,42 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
 
         assertZIO(executorGetById.exit)(
           fails(isSubtype[DecodingException](hasMessage(startsWithString("Could not parse the document"))))
+        )
+      },
+      test("getById fails when the index does not exist") {
+        val executorGetById =
+          Elasticsearch.execute(
+            ElasticRequest.getById(index = IndexName("missing-index"), id = DocumentId("V4x8q4UB3agN0z75fv5r"))
+          )
+
+        assertZIO(executorGetById.exit)(
+          fails(
+            isSubtype[ElasticHttpException](
+              hasField[ElasticHttpException, Int]("status", _.status, equalTo(404)) &&
+                hasField[ElasticHttpException, Option[String]](
+                  "type",
+                  _.`type`,
+                  isSome(equalTo("index_not_found_exception"))
+                )
+            )
+          )
+        )
+      },
+      test("getById succeeds without _source and fails only when decoding the document") {
+        val executorGetById =
+          Elasticsearch.execute(ElasticRequest.getById(index = index, id = DocumentId("no-source-id")))
+
+        assertZIO(executorGetById.flatMap(_.item).map(_.map(_.id)))(isSome(equalTo(DocumentId("no-source-id")))) &&
+        assertZIO(executorGetById.flatMap(_.documentAs[TestDocument]).exit)(
+          fails(
+            isSubtype[DecodingException](
+              hasMessage(
+                equalTo(
+                  "Could not parse the document: Document [repositories/no-source-id] was found, but its _source is not available"
+                )
+              )
+            )
+          )
         )
       },
       test("getMapping") {
@@ -812,6 +872,14 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
           )
 
         assertZIO(executorUpdate)(equalTo(UpdateOutcome.Updated))
+      },
+      test("update returns Noop when the document is unchanged") {
+        val executorUpdate =
+          Elasticsearch.execute(
+            ElasticRequest.update[TestDocument](index = index, id = DocumentId("noop-id"), doc = doc)
+          )
+
+        assertZIO(executorUpdate)(equalTo(UpdateOutcome.Noop))
       },
       test("updateAliases") {
         val executorUpdateAliases =

@@ -2354,13 +2354,13 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           )
         },
         test("search timeout as an Elasticsearch time value") {
-          assert(SearchParams.timeValue(2.seconds))(equalTo("2000ms")) &&
-          assert(SearchParams.timeValue(Duration.Zero))(equalTo("0ms")) &&
+          assert(SearchParams.timeValue(2.seconds))(equalTo("2s")) &&
+          assert(SearchParams.timeValue(Duration.Zero))(equalTo("0s")) &&
           assert(SearchParams.timeValue(Duration.fromNanos(1500000)))(equalTo("1500micros")) &&
           assert(SearchParams.timeValue(Duration.fromNanos(1500)))(equalTo("1500nanos")) &&
           assert(SearchParams.timeValue(Duration.Infinity))(equalTo("-1")) &&
           assert(SearchParams.timeValue(java.time.Duration.ofDays(1000000)))(equalTo("-1")) &&
-          assert(SearchParams.timeValue(java.time.Duration.ofMillis(-5)))(equalTo("0ms"))
+          assert(SearchParams.timeValue(java.time.Duration.ofMillis(-5)))(equalTo("0s"))
         },
         test("search and search + aggregate with version and seq_no_primary_term") {
           val expectedVersioning = Obj("seq_no_primary_term" -> Bool(true), "version" -> Bool(false))

@@ -72,6 +72,7 @@ object Script {
       case value: Map[_, _]  =>
         Obj(Chunk.fromIterable(value).map { case (key, value) => key.toString -> paramToJson(value) })
       case value: Iterable[_] => Arr(Chunk.fromIterable(value).map(paramToJson))
+      case value: Array[_]    => Arr(Chunk.fromIterable(value.toSeq).map(paramToJson))
       case _                  => value.toString.toJson
     }
 }
