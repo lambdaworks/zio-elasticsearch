@@ -3688,12 +3688,12 @@ object HttpExecutorSpec extends IntegrationSpec {
         test("combined fields query") {
           checkOnce(genDocumentId, genTestSubDocument, genDocumentId, genTestSubDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
-              val document =
+              val allTermsDocument =
                 firstDocument.copy(
                   stringField = "quick brown",
                   nestedField = firstDocument.nestedField.copy(stringField = "fox")
                 )
-              val partialDocument =
+              val oneTermDocument =
                 secondDocument.copy(
                   stringField = "quick red",
                   nestedField = secondDocument.nestedField.copy(stringField = "dog")
@@ -3710,8 +3710,8 @@ object HttpExecutorSpec extends IntegrationSpec {
                 _ <- Elasticsearch.execute(
                        ElasticRequest
                          .bulk(
-                           ElasticRequest.upsert[TestSubDocument](firstSearchIndex, firstDocumentId, document),
-                           ElasticRequest.upsert[TestSubDocument](firstSearchIndex, secondDocumentId, partialDocument)
+                           ElasticRequest.upsert[TestSubDocument](firstSearchIndex, firstDocumentId, allTermsDocument),
+                           ElasticRequest.upsert[TestSubDocument](firstSearchIndex, secondDocumentId, oneTermDocument)
                          )
                          .refreshTrue
                      )
@@ -3721,8 +3721,8 @@ object HttpExecutorSpec extends IntegrationSpec {
                 allTermsRes <- Elasticsearch
                                  .execute(ElasticRequest.search(firstSearchIndex, allTermsQuery))
                                  .documentAs[TestSubDocument]
-              } yield assert(anyTermRes)(hasSameElements(List(document, partialDocument))) &&
-                assert(allTermsRes)(equalTo(Chunk(document)))
+              } yield assert(anyTermRes)(hasSameElements(List(allTermsDocument, oneTermDocument))) &&
+                assert(allTermsRes)(equalTo(Chunk(allTermsDocument)))
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
