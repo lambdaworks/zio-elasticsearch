@@ -125,7 +125,7 @@ object Highlights {
 
   private[elasticsearch] def apply(
     fields: Chunk[HighlightField],
-    config: HighlightConfig = Map.empty,
+    config: HighlightConfig = Map.empty[String, Json],
     explicitFieldOrder: Boolean = false
   ): Highlights =
     new Highlights(fields, config, explicitFieldOrder)
