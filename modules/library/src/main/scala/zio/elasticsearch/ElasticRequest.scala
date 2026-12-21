@@ -108,7 +108,9 @@ object ElasticRequest {
     AliasExists(selectors = Some(index.toSelector), alias = alias)
 
   /**
-   * Constructs an instance of [[BulkRequest]] using the specified requests.
+   * Constructs an instance of [[BulkRequest]] using the specified requests. The `refresh` parameter of the individual
+   * requests is ignored, since Elasticsearch supports it only for the whole bulk operation. An empty bulk succeeds
+   * without being sent.
    *
    * @param requests
    *   a list of requests that will be executed as a bulk

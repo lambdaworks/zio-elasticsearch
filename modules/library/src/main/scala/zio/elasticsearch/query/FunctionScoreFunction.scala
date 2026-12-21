@@ -590,8 +590,8 @@ final case class FieldValueFactor[S](
 
 final case class RandomScoreFunction[S] private[elasticsearch] (
   filter: Option[ElasticQuery[S]],
-  seedAndField: Option[SeedAndField],
-  weight: Option[Double]
+  private[elasticsearch] val seedAndField: Option[SeedAndField],
+  private[elasticsearch] val weight: Option[Double]
 ) extends FunctionScoreFunction[S] { self =>
 
   def filter[S1 <: S: Schema](filter: ElasticQuery[S1]): RandomScoreFunction[S1] =
@@ -649,9 +649,9 @@ object RandomScoreFunction {
 }
 
 final case class ScriptScoreFunction[S] private[elasticsearch] (
-  script: ScriptDefinition,
+  private[elasticsearch] val script: ScriptDefinition,
   filter: Option[ElasticQuery[S]],
-  weight: Option[Double]
+  private[elasticsearch] val weight: Option[Double]
 ) extends FunctionScoreFunction[S] { self =>
 
   def filter[S1 <: S: Schema](filter: ElasticQuery[S1]): FunctionScoreFunction[S1] =
@@ -701,7 +701,7 @@ object ScriptScoreFunction {
 }
 
 final case class WeightFunction[S] private[elasticsearch] (
-  weight: Double,
+  private[elasticsearch] val weight: Double,
   filter: Option[ElasticQuery[S]]
 ) extends FunctionScoreFunction[S] { self =>
 

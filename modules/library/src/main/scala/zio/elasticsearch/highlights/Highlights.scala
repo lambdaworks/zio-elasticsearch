@@ -23,9 +23,9 @@ import zio.json.ast.Json
 import zio.json.ast.Json.{Arr, Obj}
 
 final case class Highlights private[elasticsearch] (
-  fields: Chunk[HighlightField],
-  config: HighlightConfig = Map.empty,
-  explicitFieldOrder: Boolean = false
+  private[elasticsearch] val fields: Chunk[HighlightField],
+  private[elasticsearch] val config: HighlightConfig = Map.empty,
+  private[elasticsearch] val explicitFieldOrder: Boolean = false
 ) { self =>
 
   /**
