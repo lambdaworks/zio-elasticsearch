@@ -14,7 +14,7 @@ import zio.elasticsearch.ElasticQuery._
 
 You can create a `Prefix` query using the `prefix` method this way:
 ```scala
-val query: PrefixQuery[Document] = prefix(field = Document.name, value = "test")
+val query: PrefixQuery[Any] = prefix(field = "name", value = "test")
 ```
 
 You can create a [type-safe](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_zio_prelude_schema) `Prefix` query using the `prefix` method this way:

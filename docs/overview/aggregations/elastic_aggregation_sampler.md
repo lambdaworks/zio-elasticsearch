@@ -25,7 +25,7 @@ val aggregation: SamplerAggregation = samplerAggregation(
 If you want to add another sub-aggregation, you can use `withSubAgg` method:
 ```scala
 val aggregationWithMultipleSubAggs: SamplerAggregation = samplerAggregation(
-  name = "termsAggregation", 
+  name = "samplerAggregation", 
   agg = avgAggregation(name = "avgRating", field = Document.intField)
 ).withSubAgg(maxAggregation(name = "maxAggregation", field = Document.intField))
 ```
