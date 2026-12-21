@@ -74,13 +74,13 @@ object ElasticQuery {
   /**
    * Constructs a type-safe instance of [[zio.elasticsearch.query.CombinedFieldsQuery]] using the specified parameters.
    * [[zio.elasticsearch.query.CombinedFieldsQuery]] analyzes the query text and searches it across multiple text fields
-   * as if their contents had been indexed into one combined field.
+   * as if their contents had been indexed into one combined field. Fields can be optional or multi-valued in the
+   * document (e.g. `Option[String]` or `List[String]`), as long as they are mapped as `text`.
    *
    * @param value
    *   the text value to be matched
    * @param field
-   *   the first type-safe text field to search in (it can be optional or multi-valued in the document, e.g.
-   *   `Option[String]` or `List[String]`, as long as it is mapped as `text`)
+   *   the first type-safe text field to search in
    * @param fields
    *   additional type-safe text fields to search in
    * @tparam S
