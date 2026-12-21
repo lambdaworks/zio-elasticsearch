@@ -61,6 +61,8 @@ import zio.elasticsearch._
 val requestWithRouting = update(index = IndexName("index"), id = DocumentId("documentId"), doc = user).routing(Routing("routing"))
 ```
 
-When executed, the request returns `UpdateOutcome.Updated`, `UpdateOutcome.Created` if the document did not exist and was created from the document given to `orCreate`, or `UpdateOutcome.Noop` if the update leaves the document unchanged (Elasticsearch responds with `"result": "noop"`).
+When executed, the request returns `UpdateOutcome.Updated`, `UpdateOutcome.Created` if the document did not exist and was created from the document given to `orCreate`, or `UpdateOutcome.Noop` if Elasticsearch responds with `"result": "noop"`.
+For an update with a document, that happens when the update leaves the document unchanged.
+For `updateByScript`, it happens only when the script sets `ctx.op = 'none'`: a script that writes back the same values still returns `UpdateOutcome.Updated`.
 
 You can find more information about `Update` request [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/docs-update.html).

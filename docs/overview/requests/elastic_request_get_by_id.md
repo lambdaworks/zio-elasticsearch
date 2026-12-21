@@ -41,6 +41,7 @@ val item: RIO[Elasticsearch, Option[Item]] = Elasticsearch.execute(getById(index
 
 If the document does not exist, the result is empty (`documentAs` and `item` return `None`).
 If the index does not exist, the request fails with an `ElasticHttpException` of type `index_not_found_exception`.
+If the document is stored without `_source`, the request succeeds and `item` returns its metadata, while `documentAs` fails with a `DecodingException`.
 
 You can find more information about `GetById` request [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/docs-get.html).
 
