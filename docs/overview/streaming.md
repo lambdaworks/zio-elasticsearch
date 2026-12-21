@@ -13,7 +13,8 @@ it as a parameter for the method next to `SearchRequest`. If you choose not to p
 uses Elasticsearch default page size.
 
 `StreamConfig` also makes use of our fluent API, so you can use methods `withPageSize` (used to determine how many documents to return per page),
-`withSlices` (used to read the results in several slices concurrently, see [Slicing](#slicing)) and `keepAliveFor` (used to tell Elasticsearch how long should search be kept alive after every pagination using [Time units](https://www.elastic.co/guide/en/elasticsearch/reference/8.6/api-conventions.html#time-units)).
+`withSlices` (used to read the results in several slices concurrently, see [Slicing](#slicing)) and `keepAliveFor` (used to tell Elasticsearch how long should search be kept alive after every pagination).
+`keepAliveFor` accepts either a `Duration` (e.g. `keepAliveFor(5.minutes)`), which must be positive and finite, or a string in [Time units](https://www.elastic.co/guide/en/elasticsearch/reference/8.6/api-conventions.html#time-units) (e.g. `keepAliveFor("5m")`).
 `StreamConfig` has two predefined values for `StreamConfig.Scroll` that uses ElasticSearch Scroll API and `StreamConfig.SearchAfter` that uses Search After API with Point In Time.
 
 ```scala

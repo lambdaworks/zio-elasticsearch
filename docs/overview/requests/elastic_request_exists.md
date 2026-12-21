@@ -24,4 +24,7 @@ import zio.elasticsearch._
 val requestWithRouting: ExistsRequest = exists(index = IndexName("index"), id = DocumentId("111")).routing(Routing("routing"))
 ```
 
+If the index does not exist, the request returns `false`, as it does for a missing document, unlike `getById` and `deleteById`, which fail with an `index_not_found_exception`.
+The response to the `HEAD` request that `exists` sends has no body, so the two cases can't be told apart.
+
 You can find more information about `Exists` request [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/indices-exists.html#indices-exists).

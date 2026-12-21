@@ -31,3 +31,13 @@ val request: BulkRequest = ElasticRequest.bulk(
 
 Elasticsearch.execute(request)
 ```
+
+When the bulk request has a global index, the bulkable requests can leave it out, including updates by script:
+
+```scala
+val requestWithIndex: BulkRequest = ElasticRequest.bulk(
+  indexName,
+  ElasticRequest.create[User](User(4, "John Smith")),
+  ElasticRequest.updateByScript(DocumentId("documentId3"), Script("ctx._source.name = params['name']").params("name" -> "Richard Doe"))
+)
+```

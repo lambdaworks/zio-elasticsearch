@@ -15,6 +15,8 @@ import zio.elasticsearch.ElasticQuery._
 The `Wildcard` query can be created with `contains`, `startsWith` or `wildcard` method. 
 The `contains` method is adjusted `wildcard` method, that returns documents that contain terms containing provided text.
 The `startsWith` method is adjusted `wildcard` method that returns documents that contain terms starting with provided text.
+Both `contains` and `startsWith` escape the wildcard characters `*` and `?` in the provided text, so they match them literally (e.g. `contains("name", "50%*")` matches `50%*`, not `50%` followed by anything).
+To match a pattern, use the `wildcard` method.
 
 To create a `Wildcard` query use one of the following methods:
 ```scala

@@ -34,4 +34,7 @@ import zio.elasticsearch._
 val requestWithRouting = deleteById(index = IndexName("index"), id = DocumentId("111")).routing(Routing("routing"))
 ```
 
+When executed, the request returns `DeletionOutcome.Deleted`, or `DeletionOutcome.NotFound` if the document does not exist.
+If the index does not exist, the request fails with an `ElasticHttpException` of type `index_not_found_exception`.
+
 You can find more information about `DeleteById` request [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/docs-delete.html).
