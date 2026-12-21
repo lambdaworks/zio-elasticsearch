@@ -32,7 +32,7 @@ import zio.elasticsearch.query._
 import zio.elasticsearch.script.{Painless, Script}
 import zio.elasticsearch.utils._
 import zio.test.Assertion.{equalTo, isLeft, isRight}
-import zio.test.{Spec, TestEnvironment, ZIOSpecDefault, assert, typeCheck}
+import zio.test.{Spec, TestEnvironment, TestResultZIOOps, ZIOSpecDefault, assert, assertZIO, typeCheck}
 import zio.{Chunk, NonEmptyChunk}
 
 import java.time.LocalDate
@@ -476,30 +476,6 @@ object ElasticQuerySpec extends ZIOSpecDefault {
               )
             )
           )
-        },
-        test("type-safe combinedFields accepts only fields of the same document type") {
-          for {
-            sameDocument <- typeCheck {
-                              """
-                                import zio.elasticsearch.ElasticQuery.combinedFields
-                                import zio.elasticsearch.domain.{TestNestedField, TestSubDocument}
-
-                                combinedFields(
-                                  "test",
-                                  TestSubDocument.stringField,
-                                  TestSubDocument.nestedField / TestNestedField.stringField
-                                )
-                              """
-                            }
-            differentDocuments <- typeCheck {
-                                    """
-                                      import zio.elasticsearch.ElasticQuery.combinedFields
-                                      import zio.elasticsearch.domain.{TestDocument, TestSubDocument}
-
-                                      combinedFields("test", TestDocument.stringField, TestSubDocument.stringField)
-                                    """
-                                  }
-          } yield assert(sameDocument)(isRight) && assert(differentDocuments)(isLeft)
         },
         test("constantScore") {
           val query          = constantScore(terms("stringField", "a", "b", "c"))
@@ -6211,6 +6187,18 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryWithBoost.toJson(fieldPath = None))(equalTo(expectedWithBoost.toJson)) &&
           assert(queryWithCaseInsensitive.toJson(fieldPath = None))(equalTo(expectedWithCaseInsensitive.toJson)) &&
           assert(queryWithAllParams.toJson(fieldPath = None))(equalTo(expectedWithAllParams.toJson))
+        }
+      ),
+      suite("type checking")(
+        test("type-safe combinedFields accepts only fields of the same document type") {
+          assertZIO(
+            typeCheck(
+              """combinedFields("test", TestSubDocument.stringField, TestSubDocument.nestedField / TestNestedField.stringField)"""
+            )
+          )(isRight) &&
+          assertZIO(
+            typeCheck("""combinedFields("test", TestDocument.stringField, TestSubDocument.stringField)""")
+          )(isLeft)
         }
       )
     )
