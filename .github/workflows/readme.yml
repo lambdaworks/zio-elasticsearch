@@ -1,5 +1,9 @@
 name: README
 
+env:
+  # Only main saves caches: those saved by pull requests or tags are visible only to them, but count towards the quota and can evict the ones from main.
+  CACHE_MODE: ${{ github.ref == 'refs/heads/main' && 'write' || 'read' }}
+
 on:
   release:
     types:
@@ -30,7 +34,7 @@ jobs:
       - name: Cache scala dependencies
         uses: coursier/cache-action@v9
         with:
-          cacheMode: ${{ github.ref == 'refs/heads/main' && 'write' || 'read' }}
+          cacheMode: ${{ env.CACHE_MODE }}
       - name: Generate README
         run: ./sbt docs/generateReadme
       - name: Open pull request
