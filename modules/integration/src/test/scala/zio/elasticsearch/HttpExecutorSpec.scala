@@ -4473,6 +4473,29 @@ object HttpExecutorSpec extends IntegrationSpec {
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("stream every collapsed group once when slicing is configured") {
+          checkOnce(genTestDocument) { document =>
+            for {
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              reqs =
+                (0 until 60).map { i =>
+                  ElasticRequest.create[TestDocument](firstSearchIndex, document.copy(stringField = s"group-${i % 3}"))
+                }
+              _      <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              result <- Elasticsearch
+                          .streamAs[TestDocument](
+                            ElasticRequest
+                              .search(firstSearchIndex, matchAll)
+                              .collapse(collapse(TestDocument.stringField.keyword)),
+                            StreamConfig.SearchAfter.withPageSize(2).withSlices(3)
+                          )
+                          .runCollect
+            } yield assert(result.map(_.stringField))(equalTo(Chunk("group-0", "group-1", "group-2")))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
       ) @@ shrinks(0),
       suite("search with versioning")(
@@ -5268,6 +5291,31 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
         ),
+        test("sliced stream returns every document once and releases every scroll context") {
+          checkOnce(genTestDocument) { document =>
+            val request = ElasticRequest.search(secondSearchIndex, matchAll)
+            val config  = StreamConfig.Scroll.withPageSize(20).withSlices(3)
+
+            for {
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
+              reqs = (0 until 204).map { i =>
+                       ElasticRequest.create[TestDocument](secondSearchIndex, document.copy(intField = i))
+                     }
+              _                <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              before           <- openSearchContexts
+              res              <- Elasticsearch.streamAs[TestDocument](request, config).runCollect
+              afterCompletion  <- openSearchContexts
+              firstTen         <- Elasticsearch.streamAs[TestDocument](request, config).take(10).runCollect
+              afterTermination <- openSearchContexts
+            } yield assert(res.map(_.intField).sorted)(equalTo(Chunk.fromIterable(0 until 204))) &&
+              assert(firstTen)(hasSize(equalTo(10))) &&
+              assert(afterCompletion)(isLessThanEqualTo(before)) &&
+              assert(afterTermination)(isLessThanEqualTo(before))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+        ),
         test("empty stream") {
           val sink: Sink[Throwable, Item, Nothing, Chunk[Item]] = ZSink.collectAll[Item]
 
@@ -5418,6 +5466,31 @@ object HttpExecutorSpec extends IntegrationSpec {
               afterTermination <- openSearchContexts
             } yield assert(all)(hasSize(equalTo(25))) &&
               assert(first)(hasSize(equalTo(1))) &&
+              assert(afterCompletion)(isLessThanEqualTo(before)) &&
+              assert(afterTermination)(isLessThanEqualTo(before))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
+        ),
+        test("sliced PIT stream returns every document once and releases the point in time") {
+          checkOnce(genTestDocument) { document =>
+            val request = ElasticRequest.search(secondSearchIndex, matchAll)
+            val config  = StreamConfig.SearchAfter.withPageSize(20).withSlices(3)
+
+            for {
+              _   <- Elasticsearch.execute(ElasticRequest.deleteByQuery(secondSearchIndex, matchAll))
+              reqs = (0 until 204).map { i =>
+                       ElasticRequest.create[TestDocument](secondSearchIndex, document.copy(intField = i))
+                     }
+              _                <- Elasticsearch.execute(ElasticRequest.bulk(reqs: _*).refreshTrue)
+              before           <- openSearchContexts
+              res              <- Elasticsearch.streamAs[TestDocument](request, config).runCollect
+              afterCompletion  <- openSearchContexts
+              firstTen         <- Elasticsearch.streamAs[TestDocument](request, config).take(10).runCollect
+              afterTermination <- openSearchContexts
+            } yield assert(res.map(_.intField).sorted)(equalTo(Chunk.fromIterable(0 until 204))) &&
+              assert(firstTen)(hasSize(equalTo(10))) &&
               assert(afterCompletion)(isLessThanEqualTo(before)) &&
               assert(afterTermination)(isLessThanEqualTo(before))
           }

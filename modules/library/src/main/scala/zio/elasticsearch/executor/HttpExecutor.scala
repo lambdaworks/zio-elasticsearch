@@ -524,13 +524,19 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     }
 
   /**
-   * Runs in the finalizer of a stream, which is uninterruptible, so the request is made interruptible and bounded by
-   * `ReleaseTimeout` to keep an unresponsive cluster from blocking the interruption of the stream.
+   * Releases a scroll context or a point in time. Runs in the finalizer of a stream, which is uninterruptible, so the
+   * request is made interruptible for `timeoutFail` to cut it off after `ReleaseTimeout`, which keeps an unresponsive
+   * cluster from blocking the interruption of the stream.
+   *
+   * `timeoutFail` runs the request on a child fiber, and an interruption that reaches the fiber of the stream during
+   * the release (e.g. when a slice is stopped by its siblings) is forwarded to its children, which would cancel the
+   * request and leak the context. `disconnect` runs the release on a daemon fiber, which is not interrupted that way.
    */
   private def executeReleaseSearchContext(req: Request[String], failureMessage: String): UIO[Unit] =
     send(req) { case (HttpOk | HttpNotFound, _) => ZIO.unit }.interruptible
       .timeoutFail(new ElasticException(s"Request timed out after $ReleaseTimeout."))(ReleaseTimeout)
       .catchAllCause(cause => ZIO.logWarningCause(failureMessage, cause))
+      .disconnect
 
   private def executeSearch(r: Search): Task[SearchResult] =
     send(
@@ -553,7 +559,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     r: Search,
     pitId: String,
     config: StreamConfig,
-    searchAfter: Option[Json]
+    searchAfter: Option[Json],
+    slice: Option[Slice]
   ): Task[SearchAfterPage] = {
     val pointInTimeJson =
       Obj(
@@ -575,7 +582,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
           AllowPartialSearchResultsParam -> r.params.allowPartialSearchResults,
           SearchTypeParam                -> r.params.searchType
         ),
-        streamRequestBody(r, config) merge
+        streamRequestBody(r, config, slice) merge
           pointInTimeJson merge
           defaultSortJson merge
           searchAfter.fold(Obj())(sa => Obj("search_after" -> sa))
@@ -612,17 +619,24 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
       } yield new SearchAndAggregateResult(items, aggs, suggestions, response)
     }
 
-  private def executeSearchWithScroll(r: Search, config: StreamConfig): Task[(Chunk[Item], Option[String])] =
+  private def executeSearchWithScroll(
+    r: Search,
+    config: StreamConfig,
+    slice: Option[Slice]
+  ): Task[(Chunk[Item], Option[String])] = {
+    val defaultSortJson = if (r.params.sortBy.isEmpty) Obj("sort" -> Arr(Doc.toJson)) else Obj()
+
     send(
       jsonRequest(
         post(searchUri(r.selectors), (Scroll -> Some(config.keepAlive)) +: searchParams(r.params): _*),
-        streamRequestBody(r, config) merge (if (r.params.sortBy.isEmpty) Obj("sort" -> Arr(Doc.toJson)) else Obj())
+        streamRequestBody(r, config, slice) merge defaultSortJson
       )
     ) { case (HttpOk, body) =>
       decode[SearchWithAggregationsResponse](body)
         .flatMap(response => itemsWithInnerHits(response).map((_, response.scrollId)))
         .tapError(_ => ZIO.foreachDiscard(scrollIdOf(body))(executeClearScroll))
     }
+  }
 
   private def executeUpdate(r: Update[Executable]): Task[UpdateOutcome] =
     send(
@@ -877,7 +891,7 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
    * `terminate_after` and `timeout` apply to each page separately, so they could silently end the stream early or skip
    * documents, and are left out like `from` and `size`.
    */
-  private def streamRequestBody(r: Search, config: StreamConfig): Json =
+  private def streamRequestBody(r: Search, config: StreamConfig, slice: Option[Slice]): Json =
     r.params
       .copy(
         from = None,
@@ -887,12 +901,31 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         terminateAfter = None,
         timeout = None
       )
-      .toJson
+      .toJson merge
+      slice.fold(Obj())(s => Obj("slice" -> Obj("id" -> s.id.toJson, "max" -> s.max.toJson)))
+
+  /**
+   * The slices to read concurrently, or a single `None` when the stream is not sliced. Elasticsearch collapses each
+   * slice separately, which would return a group once per slice, so a collapsed search is never sliced.
+   */
+  private def slicesOf(r: Search, config: StreamConfig): Chunk[Option[Slice]] =
+    config.slices.filter(_ > 1 && r.params.collapse.isEmpty) match {
+      case Some(max) => Chunk.fromIterable(0 until max).map(id => Some(Slice(id, max)))
+      case None      => Chunk.single(None)
+    }
+
+  private def mergeSlices(slices: Chunk[Option[Slice]])(
+    f: Option[Slice] => Stream[Throwable, Item]
+  ): Stream[Throwable, Item] =
+    if (slices.size == 1) f(slices.head) else ZStream.mergeAll(slices.size)(slices.map(f): _*)
 
   private def streamWithScroll(r: Search, config: StreamConfig): Stream[Throwable, Item] =
+    mergeSlices(slicesOf(r, config))(slice => streamSliceWithScroll(r, config, slice))
+
+  private def streamSliceWithScroll(r: Search, config: StreamConfig, slice: Option[Slice]): Stream[Throwable, Item] =
     ZStream
       .acquireReleaseWith(
-        executeSearchWithScroll(r, config).flatMap { case (items, scrollId) =>
+        executeSearchWithScroll(r, config, slice).flatMap { case (items, scrollId) =>
           Ref.make(scrollId).map(scrollIdRef => (items, scrollId, scrollIdRef))
         }
       ) { case (_, _, scrollIdRef) => scrollIdRef.get.flatMap(ZIO.foreachDiscard(_)(executeClearScroll)) }
@@ -924,18 +957,24 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
           _.get.flatMap(executeClosePointInTime)
         )
         .flatMap { pitIdRef =>
-          ZStream.paginateChunkZIO(r.params.searchAfter) { searchAfter =>
-            pitIdRef.get
-              .flatMap(pitId =>
-                executeSearchAfterRequest(r = r, pitId = pitId, config = config, searchAfter = searchAfter)
-              )
-              .flatMap { page =>
-                pitIdRef
-                  .set(page.pitId)
-                  .as((page.items, if (page.items.isEmpty) None else page.searchAfter.map(Some(_))))
-              }
-          }
+          mergeSlices(slicesOf(r, config))(slice => streamSliceWithSearchAfter(r, config, pitIdRef, slice))
         }
+    }
+
+  private def streamSliceWithSearchAfter(
+    r: Search,
+    config: StreamConfig,
+    pitIdRef: Ref[String],
+    slice: Option[Slice]
+  ): Stream[Throwable, Item] =
+    ZStream.paginateChunkZIO(r.params.searchAfter) { searchAfter =>
+      for {
+        pitId <- pitIdRef.get
+        page  <-
+          executeSearchAfterRequest(r = r, pitId = pitId, config = config, searchAfter = searchAfter, slice = slice)
+        // A response to a request sent with an outdated ID must not overwrite an ID received from another slice.
+        _ <- pitIdRef.update(current => if (current == pitId) page.pitId else current)
+      } yield (page.items, if (page.items.isEmpty) None else page.searchAfter.map(Some(_)))
     }
 
   private def suggestions(
@@ -1007,6 +1046,8 @@ private[elasticsearch] object HttpExecutor {
   private[elasticsearch] final val NodeDownTimeout: Duration = 30.seconds
 
   private final case class SearchAfterPage(items: Chunk[Item], pitId: String, searchAfter: Option[Json])
+
+  private final case class Slice(id: Int, max: Int)
 
   private[elasticsearch] final case class AcknowledgedResponse(acknowledged: Boolean)
   object AcknowledgedResponse {

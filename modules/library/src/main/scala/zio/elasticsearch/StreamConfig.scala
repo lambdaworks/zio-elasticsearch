@@ -29,8 +29,15 @@ import zio.elasticsearch.request.IndexSettings
  *   value (e.g. `1m`)
  * @param pageSize
  *   the number of documents fetched with each page, or `None` for the default of Elasticsearch
+ * @param slices
+ *   the number of slices that are read concurrently, or `None` to stream without slicing
  */
-final case class StreamConfig(searchAfter: Boolean, keepAlive: String, pageSize: Option[Int] = None) { self =>
+final case class StreamConfig(
+  searchAfter: Boolean,
+  keepAlive: String,
+  pageSize: Option[Int] = None,
+  slices: Option[Int] = None
+) { self =>
 
   /**
    * Sets how long Elasticsearch keeps the scroll context or the point in time between two pages.
@@ -47,6 +54,13 @@ final case class StreamConfig(searchAfter: Boolean, keepAlive: String, pageSize:
    * Sets the number of documents fetched with each page.
    */
   def withPageSize(value: Int): StreamConfig = self.copy(pageSize = Some(value))
+
+  /**
+   * Splits the stream into `value` slices that are read concurrently, each with its own scroll context or, when
+   * streaming with `search_after`, its own pagination over a shared point in time. Items of different slices are
+   * interleaved. A value of `1` or less streams without slicing, and so does a collapsed request.
+   */
+  def withSlices(value: Int): StreamConfig = self.copy(slices = Some(value))
 }
 
 object StreamConfig {
