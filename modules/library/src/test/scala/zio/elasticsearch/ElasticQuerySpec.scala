@@ -426,6 +426,12 @@ object ElasticQuerySpec extends ZIOSpecDefault {
             TestSubDocument.stringField,
             TestSubDocument.nestedField / TestNestedField.stringField
           )
+          val queryTsWithOptionalAndMultiValuedFields = combinedFields(
+            "this is a test",
+            TestSubDocument.stringField,
+            Field[TestSubDocument, Option[String]](None, "summary"),
+            Field[TestSubDocument, List[String]](None, "tags")
+          )
           val queryWithAllParams = combinedFields("this is a test", TestDocument.stringField)
             .operator(Operator.And)
             .minimumShouldMatch(2)
@@ -452,6 +458,20 @@ object ElasticQuerySpec extends ZIOSpecDefault {
             equalTo(
               CombinedFields[TestSubDocument](
                 fields = Chunk("stringField", "nestedField.stringField"),
+                value = "this is a test",
+                autoGenerateSynonymsPhraseQuery = None,
+                boost = None,
+                minimumShouldMatch = None,
+                operator = None,
+                queryName = None,
+                zeroTermsQuery = None
+              )
+            )
+          ) &&
+          assert(queryTsWithOptionalAndMultiValuedFields)(
+            equalTo(
+              CombinedFields[TestSubDocument](
+                fields = Chunk("stringField", "summary", "tags"),
                 value = "this is a test",
                 autoGenerateSynonymsPhraseQuery = None,
                 boost = None,
@@ -6199,13 +6219,6 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assertZIO(
             typeCheck("""combinedFields("test", TestDocument.stringField, TestSubDocument.stringField)""")
           )(isLeft)
-        },
-        test("type-safe combinedFields accepts optional and multi-valued text fields") {
-          assertZIO(
-            typeCheck(
-              """combinedFields("test", TestSubDocument.stringField, Field[TestSubDocument, Option[String]](None, "summary"), Field[TestSubDocument, List[String]](None, "tags"))"""
-            )
-          )(isRight)
         }
       )
     )
