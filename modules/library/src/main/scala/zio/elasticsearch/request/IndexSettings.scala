@@ -121,7 +121,7 @@ object IndexSettings {
       set("index.number_of_shards", value.toJson)
 
     def refreshInterval(value: Duration): IndexSettings =
-      if (value.isNegative || value == Duration.Infinity) disableRefresh
+      if (value.isNegative || value.compareTo(Duration.Infinity) >= 0) disableRefresh
       else set(RefreshInterval, Json.Str(TimeValue(value)))
 
     def setting[A: ElasticPrimitive](name: String, value: A): IndexSettings =

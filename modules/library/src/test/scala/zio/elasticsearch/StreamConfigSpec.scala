@@ -19,6 +19,9 @@ object StreamConfigSpec extends ZIOSpecDefault {
         assert(StreamConfig.Scroll.keepAliveFor(Duration.Infinity))(
           throws(isSubtype[IllegalArgumentException](anything))
         ) &&
+        assert(StreamConfig.Scroll.keepAliveFor(200000.days))(
+          throws(isSubtype[IllegalArgumentException](anything))
+        ) &&
         assert(StreamConfig.Scroll.keepAliveFor(Duration.Zero))(
           throws(isSubtype[IllegalArgumentException](anything))
         ) &&

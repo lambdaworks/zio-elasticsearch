@@ -38,7 +38,9 @@ object IndexSettingsSpec extends ZIOSpecDefault {
           assert(refreshInterval(2.days))(equalTo("""{"index.refresh_interval":"2d"}""")) &&
           assert(refreshInterval(90.seconds))(equalTo("""{"index.refresh_interval":"90s"}""")) &&
           assert(refreshInterval(Duration.Zero))(equalTo("""{"index.refresh_interval":"0s"}""")) &&
-          assert(refreshInterval(Duration.fromSeconds(-5)))(equalTo("""{"index.refresh_interval":"-1"}"""))
+          assert(refreshInterval(Duration.fromSeconds(-5)))(equalTo("""{"index.refresh_interval":"-1"}""")) &&
+          assert(refreshInterval(Duration.Infinity))(equalTo("""{"index.refresh_interval":"-1"}""")) &&
+          assert(refreshInterval(200000.days))(equalTo("""{"index.refresh_interval":"-1"}"""))
         },
         test("disableRefresh") {
           assert(IndexSettings.empty.disableRefresh.toJson)(equalTo("""{"index.refresh_interval":"-1"}""".toJson))

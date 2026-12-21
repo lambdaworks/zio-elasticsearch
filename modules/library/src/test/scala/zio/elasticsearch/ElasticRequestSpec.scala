@@ -1771,7 +1771,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
             bulk(
               Index,
               update(id = DocId, doc = Doc1),
-              updateByScript(Index, DocId, Script1),
+              updateByScript(id = DocId, script = Script1),
               deleteById(DocId)
             ) match {
               case r: Bulk => r.body

@@ -45,7 +45,7 @@ final case class StreamConfig(
    */
   def keepAliveFor(value: Duration): StreamConfig = {
     require(
-      !value.isNegative && !value.isZero && value != Duration.Infinity,
+      !value.isNegative && !value.isZero && value.compareTo(Duration.Infinity) < 0,
       s"The keep alive must be positive and finite, but was $value."
     )
     keepAliveFor(TimeValue(value))
