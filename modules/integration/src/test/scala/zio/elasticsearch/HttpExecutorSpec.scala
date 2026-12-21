@@ -49,7 +49,7 @@ import zio.elasticsearch.domain.{
 }
 import zio.elasticsearch.mappings.DynamicMapping
 import zio.elasticsearch.query.DistanceUnit.Kilometers
-import zio.elasticsearch.query.FunctionScoreFunction.randomScoreFunction
+import zio.elasticsearch.query.FunctionScoreFunction.{fieldValueFactor, randomScoreFunction, weightFunction}
 import zio.elasticsearch.query.GeoShapeRelation.{Contains, Disjoint, Within}
 import zio.elasticsearch.query.MultiMatchType._
 import zio.elasticsearch.query.sort.SortMode.Max
@@ -3473,6 +3473,35 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
+        test("wildcard contains query matches wildcard characters literally") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
+              val literalDocument = firstDocument.copy(stringField = "50%*off")
+              val otherDocument   = secondDocument.copy(stringField = "50%off")
+              for {
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .bulk(
+                           ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, literalDocument),
+                           ElasticRequest.upsert[TestDocument](firstSearchIndex, secondDocumentId, otherDocument)
+                         )
+                         .refreshTrue
+                     )
+                res <- Elasticsearch
+                         .execute(
+                           ElasticRequest.search(
+                             firstSearchIndex,
+                             ElasticQuery.contains(field = TestDocument.stringField.keyword, value = "50%*")
+                           )
+                         )
+                         .documentAs[TestDocument]
+              } yield assert(res)(equalTo(Chunk(literalDocument)))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
         test("wildcard pattern query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
@@ -5833,6 +5862,18 @@ object HttpExecutorSpec extends IntegrationSpec {
             } yield assert(doc)(isSome(equalTo(document.copy(intField = intField + factor))))
           }
         },
+        test("update with script params that are not strings or numbers") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            val script =
+              Script("ctx._source.booleanField = params['flag']; ctx._source.intField = params['ids'].size()")
+                .params("flag" -> !document.booleanField, "ids" -> List(1, 2, 3))
+            for {
+              _   <- Elasticsearch.execute(ElasticRequest.upsert[TestDocument](index, documentId, document))
+              _   <- Elasticsearch.execute(ElasticRequest.updateByScript(index, documentId, script))
+              doc <- Elasticsearch.execute(ElasticRequest.getById(index, documentId)).documentAs[TestDocument]
+            } yield assert(doc)(isSome(equalTo(document.copy(booleanField = !document.booleanField, intField = 3))))
+          }
+        },
         test("create if not exists") {
           checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
             for {
@@ -6521,7 +6562,10 @@ object HttpExecutorSpec extends IntegrationSpec {
             val nestedDocument = document.copy(subDocumentList = List(subDocument.copy(intField = 7)))
             val query          = nested(
               TestDocument.subDocumentList,
-              functionScore(randomScoreFunction()).query(term(TestSubDocument.intField, 7))
+              functionScore(
+                fieldValueFactor(TestSubDocument.intField),
+                weightFunction(2).filter(term(TestSubDocument.intField, 7))
+              ).query(term(TestSubDocument.intField, 7))
             )
 
             for {
