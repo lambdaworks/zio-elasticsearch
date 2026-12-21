@@ -6199,6 +6199,13 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assertZIO(
             typeCheck("""combinedFields("test", TestDocument.stringField, TestSubDocument.stringField)""")
           )(isLeft)
+        },
+        test("type-safe combinedFields accepts optional and multi-valued text fields") {
+          assertZIO(
+            typeCheck(
+              """combinedFields("test", TestSubDocument.stringField, Field[TestSubDocument, Option[String]](None, "summary"), Field[TestSubDocument, List[String]](None, "tags"))"""
+            )
+          )(isRight)
         }
       )
     )

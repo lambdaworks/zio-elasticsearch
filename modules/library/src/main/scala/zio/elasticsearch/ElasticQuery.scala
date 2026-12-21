@@ -79,7 +79,8 @@ object ElasticQuery {
    * @param value
    *   the text value to be matched
    * @param field
-   *   the first type-safe text field to search in
+   *   the first type-safe text field to search in (it can be optional or multi-valued in the document, e.g.
+   *   `Option[String]` or `List[String]`, as long as it is mapped as `text`)
    * @param fields
    *   additional type-safe text fields to search in
    * @tparam S
@@ -91,8 +92,8 @@ object ElasticQuery {
    */
   final def combinedFields[S: Schema](
     value: String,
-    field: Field[S, String],
-    fields: Field[S, String]*
+    field: Field[S, _],
+    fields: Field[S, _]*
   ): CombinedFieldsQuery[S] =
     CombinedFields(
       fields = Chunk.fromIterable((field +: fields).map(_.toString)),
