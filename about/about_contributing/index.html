@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="generator" content="Docusaurus v3.10.2">
 <title data-rh="true">Contributing | ZIO Elasticsearch</title><meta data-rh="true" name="viewport" content="width=device-width,initial-scale=1"><meta data-rh="true" property="og:image" content="https://lambdaworks.github.io/zio-elasticsearch/img/favicon.png"><meta data-rh="true" name="twitter:image" content="https://lambdaworks.github.io/zio-elasticsearch/img/favicon.png"><meta data-rh="true" property="og:url" content="https://lambdaworks.github.io/zio-elasticsearch/about/about_contributing"><meta data-rh="true" property="og:locale" content="en"><meta data-rh="true" name="docusaurus_locale" content="en"><meta data-rh="true" name="docsearch:language" content="en"><meta data-rh="true" name="keywords" content="scala, zio, elasticsearch, elasticsearch client, scala elasticsearch client, type-safe, functional programming, streaming"><meta data-rh="true" name="twitter:card" content="summary"><meta data-rh="true" name="docusaurus_version" content="current"><meta data-rh="true" name="docusaurus_tag" content="docs-default-current"><meta data-rh="true" name="docsearch:version" content="current"><meta data-rh="true" name="docsearch:docusaurus_tag" content="docs-default-current"><meta data-rh="true" property="og:title" content="Contributing | ZIO Elasticsearch"><meta data-rh="true" name="description" content="How to contribute to ZIO Elasticsearch: the workflow, the checks to run, the binary compatibility policy and the code guidelines."><meta data-rh="true" property="og:description" content="How to contribute to ZIO Elasticsearch: the workflow, the checks to run, the binary compatibility policy and the code guidelines."><link data-rh="true" rel="icon" href="/zio-elasticsearch/img/favicon.png"><link data-rh="true" rel="canonical" href="https://lambdaworks.github.io/zio-elasticsearch/about/about_contributing"><link data-rh="true" rel="alternate" href="https://lambdaworks.github.io/zio-elasticsearch/about/about_contributing" hreflang="en"><link data-rh="true" rel="alternate" href="https://lambdaworks.github.io/zio-elasticsearch/about/about_contributing" hreflang="x-default"><script data-rh="true" type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Contributing","item":"https://lambdaworks.github.io/zio-elasticsearch/about/about_contributing"}]}</script><link rel="stylesheet" href="/zio-elasticsearch/assets/css/styles.547c7fb5.css">
-<script src="/zio-elasticsearch/assets/js/runtime~main.51591994.js" defer="defer"></script>
-<script src="/zio-elasticsearch/assets/js/main.03d107a5.js" defer="defer"></script>
+<script src="/zio-elasticsearch/assets/js/runtime~main.42925b3c.js" defer="defer"></script>
+<script src="/zio-elasticsearch/assets/js/main.f8a9d244.js" defer="defer"></script>
 </head>
 <body>
 <svg style="display: none;"><defs>
@@ -18,7 +18,7 @@
 <p>Make sure you can license your work under Apache 2.0.</p>
 </li>
 <li class="">
-<p>Before starting work, make sure there is a ticket on the issue, and if not, make sure to create one. It can help accelerate the acceptance process if the change is agreed upon.</p>
+<p>Before starting work, make sure there is an issue for it, and if not, make sure to create one. It can help accelerate the acceptance process if the change is agreed upon.</p>
 </li>
 <li class="">
 <p>If you don&#x27;t have write access to the repository, you should do your work on a local branch of your own fork. If you do have write access to the repository, you should avoid working directly on the main branch.</p>
@@ -26,6 +26,8 @@
 <li class="">
 <p>When your work is completed, verify it with following commands:</p>
 <div class="language-shell codeBlockContainer_Ckt0 theme-code-block" style="--prism-color:#393A34;--prism-background-color:#f6f8fa"><div class="codeBlockContent_QJqH"><pre tabindex="0" class="prism-code language-shell codeBlock_bY9V thin-scrollbar" style="color:#393A34;background-color:#f6f8fa"><code class="codeBlockLines_e6Vv"><div class="token-line" style="color:#393A34"><span class="token plain">sbt check</span><br></div><div class="token-line" style="color:#393A34"><span class="token plain">sbt +test</span><br></div></code></pre></div></div>
+<p>The integration and example tests need Elasticsearch on port 9200, which you can start with
+<code>docker compose -f docker/elasticsearch-8.x.yml up -d --wait</code>. To run only the unit tests, use <code>sbt library/test</code>.</p>
 </li>
 <li class="">
 <p>Submit a Pull Request.</p>
@@ -56,6 +58,9 @@
 <li class="">
 <p>Follow the structure of the code in this repository, and the formatting rules used. You can format your code properly with the following command:</p>
 <div class="language-shell codeBlockContainer_Ckt0 theme-code-block" style="--prism-color:#393A34;--prism-background-color:#f6f8fa"><div class="codeBlockContent_QJqH"><pre tabindex="0" class="prism-code language-shell codeBlock_bY9V thin-scrollbar" style="color:#393A34;background-color:#f6f8fa"><code class="codeBlockLines_e6Vv"><div class="token-line" style="color:#393A34"><span class="token plain">sbt prepare</span><br></div></code></pre></div></div>
+</li>
+<li class="">
+<p>Keep the members of a class, trait or object in alphabetical order (ignoring case), with public members before private ones. Keep a natural order where there is one, such as units ordered by size, and <code>apply</code> first in companion objects.</p>
 </li>
 <li class="">
 <p><code>README.md</code> is generated from <code>modules/docs/readme/README.md</code>. Edit the template, never <code>README.md</code> directly, and regenerate the README with the following commands:</p>
