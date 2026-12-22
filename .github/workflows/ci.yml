@@ -2,6 +2,8 @@ name: CI
 
 env:
   JDK_JAVA_OPTIONS: -XX:+PrintCommandLineFlags # JDK_JAVA_OPTIONS is _the_ env. variable to use for modern Java
+  # Only main saves caches: those saved by pull requests or tags are visible only to them, but count towards the quota and can evict the ones from main.
+  CACHE_MODE: ${{ github.ref == 'refs/heads/main' && 'write' || 'read' }}
 
 on:
   pull_request:
@@ -26,6 +28,8 @@ jobs:
           check-latest: true
       - name: Cache Scala dependencies
         uses: coursier/cache-action@v9
+        with:
+          cacheMode: ${{ env.CACHE_MODE }}
       - name: Check code formatting
         run: ./sbt check
       - name: Check README is up to date
@@ -69,6 +73,8 @@ jobs:
           check-latest: true
       - name: Cache Scala dependencies
         uses: coursier/cache-action@v9
+        with:
+          cacheMode: ${{ env.CACHE_MODE }}
       - name: Compile benchmarks
         if: ${{ startsWith(matrix.scala, '2.13') && matrix.elasticsearch == '8.x' }}
         run: ./sbt ++${{ matrix.scala }}! benchmarks/Jmh/compile
@@ -100,6 +106,8 @@ jobs:
           check-latest: true
       - name: Cache Scala dependencies
         uses: coursier/cache-action@v9
+        with:
+          cacheMode: ${{ env.CACHE_MODE }}
       - name: Check binary compatibility
         run: ./sbt +library/mimaReportBinaryIssues
 
@@ -117,6 +125,8 @@ jobs:
           check-latest: true
       - name: Cache scala dependencies
         uses: coursier/cache-action@v9
+        with:
+          cacheMode: ${{ env.CACHE_MODE }}
       - name: Check Website Generation
         run: ./sbt docs/docusaurusCreateSite
 
@@ -134,6 +144,8 @@ jobs:
           check-latest: true
       - name: Cache scala dependencies
         uses: coursier/cache-action@v9
+        with:
+          cacheMode: ${{ env.CACHE_MODE }}
       - name: Check that building packages works
         run: ./sbt +publishLocal
 
@@ -162,6 +174,8 @@ jobs:
           check-latest: true
       - name: Cache scala dependencies
         uses: coursier/cache-action@v9
+        with:
+          cacheMode: ${{ env.CACHE_MODE }}
       - name: Release artifacts
         run: ./sbt ci-release
         env:
