@@ -72,6 +72,68 @@ object ElasticQuery {
     Boosting(negativeBoost = negativeBoost, negativeQuery = negativeQuery, positiveQuery = positiveQuery)
 
   /**
+   * Constructs a type-safe instance of [[zio.elasticsearch.query.CombinedFieldsQuery]] using the specified parameters.
+   * [[zio.elasticsearch.query.CombinedFieldsQuery]] analyzes the query text and searches it across multiple text fields
+   * as if their contents had been indexed into one combined field. Fields can be optional or multi-valued in the
+   * document (e.g. `Option[String]` or `List[String]`), as long as they are mapped as `text`.
+   *
+   * @param value
+   *   the text value to be matched
+   * @param field
+   *   the first type-safe text field to search in
+   * @param fields
+   *   additional type-safe text fields to search in
+   * @tparam S
+   *   document for which field query is executed. An implicit `Schema` instance must be in scope; it ensures that all
+   *   fields are defined for the same document type
+   * @return
+   *   an instance of [[zio.elasticsearch.query.CombinedFieldsQuery]] that represents the combined fields query to be
+   *   performed.
+   */
+  final def combinedFields[S: Schema](
+    value: String,
+    field: Field[S, _],
+    fields: Field[S, _]*
+  ): CombinedFieldsQuery[S] =
+    CombinedFields(
+      fields = Chunk.fromIterable((field +: fields).map(_.toString)),
+      value = value,
+      autoGenerateSynonymsPhraseQuery = None,
+      boost = None,
+      minimumShouldMatch = None,
+      operator = None,
+      queryName = None,
+      zeroTermsQuery = None
+    )
+
+  /**
+   * Constructs an instance of [[zio.elasticsearch.query.CombinedFieldsQuery]] using the specified parameters.
+   * [[zio.elasticsearch.query.CombinedFieldsQuery]] analyzes the query text and searches it across multiple text fields
+   * as if their contents had been indexed into one combined field.
+   *
+   * @param value
+   *   the text value to be matched
+   * @param field
+   *   the first text field to search in, optionally with a boost, which must not be lower than 1 (e.g. `title^2`)
+   * @param fields
+   *   additional text fields to search in, optionally with boosts, which must not be lower than 1 (e.g. `title^2`)
+   * @return
+   *   an instance of [[zio.elasticsearch.query.CombinedFieldsQuery]] that represents the combined fields query to be
+   *   performed.
+   */
+  final def combinedFields(value: String, field: String, fields: String*): CombinedFieldsQuery[Any] =
+    CombinedFields(
+      fields = Chunk.fromIterable(field +: fields),
+      value = value,
+      autoGenerateSynonymsPhraseQuery = None,
+      boost = None,
+      minimumShouldMatch = None,
+      operator = None,
+      queryName = None,
+      zeroTermsQuery = None
+    )
+
+  /**
    * Constructs a type-safe instance of [[zio.elasticsearch.query.ConstantScoreQuery]] with a specified query.
    * [[zio.elasticsearch.query.ConstantScoreQuery]] wraps a filter query and returns every matching document with a
    * relevance score equal to the boost parameter value.

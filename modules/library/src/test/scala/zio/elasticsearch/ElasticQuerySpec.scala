@@ -31,8 +31,8 @@ import zio.elasticsearch.query.ValidationMethod.IgnoreMalformed
 import zio.elasticsearch.query._
 import zio.elasticsearch.script.{Painless, Script}
 import zio.elasticsearch.utils._
-import zio.test.Assertion.equalTo
-import zio.test.{Spec, TestEnvironment, ZIOSpecDefault, assert}
+import zio.test.Assertion.{equalTo, isLeft, isRight}
+import zio.test.{Spec, TestEnvironment, TestResultZIOOps, ZIOSpecDefault, assert, assertZIO, typeCheck}
 import zio.{Chunk, NonEmptyChunk}
 
 import java.time.LocalDate
@@ -415,6 +415,84 @@ object ElasticQuerySpec extends ZIOSpecDefault {
                 negativeBoost = 0.5f,
                 negativeQuery = exists(TestDocument.stringField),
                 positiveQuery = terms(TestDocument.booleanField, true, false)
+              )
+            )
+          )
+        },
+        test("combinedFields") {
+          val query   = combinedFields("this is a test", "stringField1", "stringField2")
+          val queryTs = combinedFields(
+            "this is a test",
+            TestSubDocument.stringField,
+            TestSubDocument.nestedField / TestNestedField.stringField
+          )
+          val queryTsWithOptionalAndMultiValuedFields = combinedFields(
+            "this is a test",
+            TestSubDocument.stringField,
+            Field[TestSubDocument, Option[String]](None, "summary"),
+            Field[TestSubDocument, List[String]](None, "tags")
+          )
+          val queryWithAllParams = combinedFields("this is a test", TestDocument.stringField)
+            .operator(Operator.And)
+            .minimumShouldMatch(2)
+            .zeroTermsQuery(ZeroTermsQuery.All)
+            .autoGenerateSynonymsPhraseQuery(false)
+            .boost(2.2)
+            .name("combined")
+
+          assert(query)(
+            equalTo(
+              CombinedFields[Any](
+                fields = Chunk("stringField1", "stringField2"),
+                value = "this is a test",
+                autoGenerateSynonymsPhraseQuery = None,
+                boost = None,
+                minimumShouldMatch = None,
+                operator = None,
+                queryName = None,
+                zeroTermsQuery = None
+              )
+            )
+          ) &&
+          assert(queryTs)(
+            equalTo(
+              CombinedFields[TestSubDocument](
+                fields = Chunk("stringField", "nestedField.stringField"),
+                value = "this is a test",
+                autoGenerateSynonymsPhraseQuery = None,
+                boost = None,
+                minimumShouldMatch = None,
+                operator = None,
+                queryName = None,
+                zeroTermsQuery = None
+              )
+            )
+          ) &&
+          assert(queryTsWithOptionalAndMultiValuedFields)(
+            equalTo(
+              CombinedFields[TestSubDocument](
+                fields = Chunk("stringField", "summary", "tags"),
+                value = "this is a test",
+                autoGenerateSynonymsPhraseQuery = None,
+                boost = None,
+                minimumShouldMatch = None,
+                operator = None,
+                queryName = None,
+                zeroTermsQuery = None
+              )
+            )
+          ) &&
+          assert(queryWithAllParams)(
+            equalTo(
+              CombinedFields[TestDocument](
+                fields = Chunk("stringField"),
+                value = "this is a test",
+                autoGenerateSynonymsPhraseQuery = Some(false),
+                boost = Some(2.2),
+                minimumShouldMatch = Some(MinimumShouldMatch.Count(2)),
+                operator = Some(Operator.And),
+                queryName = Some("combined"),
+                zeroTermsQuery = Some(ZeroTermsQuery.All)
               )
             )
           )
@@ -3195,6 +3273,99 @@ object ElasticQuerySpec extends ZIOSpecDefault {
 
           assert(query.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
           assert(queryTs.toJson(fieldPath = None))(equalTo(expected.toJson))
+        },
+        test("combinedFields") {
+          val query   = combinedFields("this is a test", "stringField1", "stringField2")
+          val queryTs = combinedFields(
+            "this is a test",
+            TestSubDocument.stringField,
+            TestSubDocument.nestedField / TestNestedField.stringField
+          )
+          val queryWithPercentageMinimumShouldMatch = combinedFields("this is a test", "stringField")
+            .operator(Operator.Or)
+            .zeroTermsQuery(ZeroTermsQuery.None)
+            .minimumShouldMatch(MinimumShouldMatch.Percentage(75))
+          val queryWithAllParams = combinedFields("this is a test", TestDocument.stringField)
+            .operator(Operator.And)
+            .minimumShouldMatch(2)
+            .zeroTermsQuery(ZeroTermsQuery.All)
+            .autoGenerateSynonymsPhraseQuery(false)
+            .boost(2.2)
+            .name("combined")
+          val queryInNested =
+            nested(TestDocument.subDocumentList, combinedFields("this is a test", TestSubDocument.stringField))
+
+          val expected =
+            """
+              |{
+              |  "combined_fields": {
+              |    "query": "this is a test",
+              |    "fields": [ "stringField1", "stringField2" ]
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedTs =
+            """
+              |{
+              |  "combined_fields": {
+              |    "query": "this is a test",
+              |    "fields": [ "stringField", "nestedField.stringField" ]
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithPercentageMinimumShouldMatch =
+            """
+              |{
+              |  "combined_fields": {
+              |    "query": "this is a test",
+              |    "fields": [ "stringField" ],
+              |    "operator": "or",
+              |    "minimum_should_match": "75%",
+              |    "zero_terms_query": "none"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithAllParams =
+            """
+              |{
+              |  "combined_fields": {
+              |    "query": "this is a test",
+              |    "fields": [ "stringField" ],
+              |    "operator": "and",
+              |    "minimum_should_match": 2,
+              |    "zero_terms_query": "all",
+              |    "auto_generate_synonyms_phrase_query": false,
+              |    "boost": 2.2,
+              |    "_name": "combined"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedInNested =
+            """
+              |{
+              |  "nested": {
+              |    "path": "subDocumentList",
+              |    "query": {
+              |      "combined_fields": {
+              |        "query": "this is a test",
+              |        "fields": [ "subDocumentList.stringField" ]
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(query.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
+          assert(queryTs.toJson(fieldPath = None))(equalTo(expectedTs.toJson)) &&
+          assert(queryWithPercentageMinimumShouldMatch.toJson(fieldPath = None))(
+            equalTo(expectedWithPercentageMinimumShouldMatch.toJson)
+          ) &&
+          assert(queryWithAllParams.toJson(fieldPath = None))(equalTo(expectedWithAllParams.toJson)) &&
+          assert(queryInNested.toJson(fieldPath = None))(equalTo(expectedInNested.toJson))
         },
         test("constantScore") {
           val query          = constantScore(matchPhrase("stringField", "test"))
@@ -6036,6 +6207,18 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryWithBoost.toJson(fieldPath = None))(equalTo(expectedWithBoost.toJson)) &&
           assert(queryWithCaseInsensitive.toJson(fieldPath = None))(equalTo(expectedWithCaseInsensitive.toJson)) &&
           assert(queryWithAllParams.toJson(fieldPath = None))(equalTo(expectedWithAllParams.toJson))
+        }
+      ),
+      suite("type checking")(
+        test("type-safe combinedFields accepts only fields of the same document type") {
+          assertZIO(
+            typeCheck(
+              """combinedFields("test", TestSubDocument.stringField, TestSubDocument.nestedField / TestNestedField.stringField)"""
+            )
+          )(isRight) &&
+          assertZIO(
+            typeCheck("""combinedFields("test", TestDocument.stringField, TestSubDocument.stringField)""")
+          )(isLeft)
         }
       )
     )

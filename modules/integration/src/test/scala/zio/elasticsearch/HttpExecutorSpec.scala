@@ -45,6 +45,7 @@ import zio.elasticsearch.domain.{
   PartialTestDocument,
   ShapeDocument,
   TestDocument,
+  TestNestedField,
   TestSubDocument
 }
 import zio.elasticsearch.mappings.DynamicMapping
@@ -63,6 +64,7 @@ import zio.elasticsearch.query.{
   GeoShapeQuery,
   InnerHits,
   MinimumShouldMatch,
+  Operator,
   ParentIdQuery,
   ZeroTermsQuery
 }
@@ -3679,6 +3681,49 @@ object HttpExecutorSpec extends IntegrationSpec {
                         )
                 res <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(document)) && assert(res)(!Assertion.contains(secondDocument))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("combined fields query") {
+          checkOnce(genDocumentId, genTestSubDocument, genDocumentId, genTestSubDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
+              val allTermsDocument =
+                firstDocument.copy(
+                  stringField = "quick brown",
+                  nestedField = firstDocument.nestedField.copy(stringField = "fox")
+                )
+              val oneTermDocument =
+                secondDocument.copy(
+                  stringField = "quick red",
+                  nestedField = secondDocument.nestedField.copy(stringField = "dog")
+                )
+              val anyTermQuery = combinedFields(
+                "quick fox",
+                TestSubDocument.stringField,
+                TestSubDocument.nestedField / TestNestedField.stringField
+              )
+              val allTermsQuery = anyTermQuery.operator(Operator.And)
+
+              for {
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .bulk(
+                           ElasticRequest.upsert[TestSubDocument](firstSearchIndex, firstDocumentId, allTermsDocument),
+                           ElasticRequest.upsert[TestSubDocument](firstSearchIndex, secondDocumentId, oneTermDocument)
+                         )
+                         .refreshTrue
+                     )
+                anyTermRes <- Elasticsearch
+                                .execute(ElasticRequest.search(firstSearchIndex, anyTermQuery))
+                                .documentAs[TestSubDocument]
+                allTermsRes <- Elasticsearch
+                                 .execute(ElasticRequest.search(firstSearchIndex, allTermsQuery))
+                                 .documentAs[TestSubDocument]
+              } yield assert(anyTermRes)(hasSameElements(List(allTermsDocument, oneTermDocument))) &&
+                assert(allTermsRes)(equalTo(Chunk(allTermsDocument)))
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
