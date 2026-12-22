@@ -47,7 +47,7 @@ object IndexSelector {
 
 }
 
-private[elasticsearch] final case class MultiIndex private[elasticsearch] (indices: Chunk[String]) { self =>
+final case class MultiIndex private[elasticsearch] (private[elasticsearch] val indices: Chunk[String]) { self =>
 
   def names(name: IndexName, names: IndexName*): MultiIndex =
     self.copy(indices = indices ++ Chunk.fromIterable(name.toString +: names.map(IndexName.unwrap)))

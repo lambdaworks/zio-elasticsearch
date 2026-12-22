@@ -37,7 +37,7 @@ final case class User(id: String, username: String)
 
 val user: User = User(id = "1", username = "johndoe")
 
-implicit val schema: Schema.CaseClass2[String, String, User] = DeriveSchema.gen[GitHubRepo]
+implicit val schema: Schema.CaseClass2[String, String, User] = DeriveSchema.gen[User]
 ```
 
 You can create a `Create` request using the `create` method this way:
@@ -45,7 +45,7 @@ You can create a `Create` request using the `create` method this way:
 // this import is required for using `IndexName`
 import zio.elasticsearch._
 
-val request: CreateRequest = create(index = IndexName("index"), doc = user)
+val request = create(index = IndexName("index"), doc = user)
 ```
 
 You can create a `CreateWithId` request using the `create` method this way:
@@ -53,22 +53,22 @@ You can create a `CreateWithId` request using the `create` method this way:
 // this import is required for using `DocumentId` also
 import zio.elasticsearch._ 
 
-val request: CreateWithIdRequest = create(index = IndexName("index"), id = DocumentId("documentId"), doc = user)
+val request = create(index = IndexName("index"), id = DocumentId("documentId"), doc = user)
 ```
 
 You can create a `CreateOrUpdate` request using the `upsert` method this way:
 ```scala
 import zio.elasticsearch._ 
 
-val request: CreateOrUpdateRequest = upsert(index = IndexName("index"), id = DocumentId("documentId"), doc = user)
+val request = upsert(index = IndexName("index"), id = DocumentId("documentId"), doc = user)
 ```
 
 If you want to change the `refresh`, you can use `refresh`, `refreshFalse`, `refreshTrue` or `refreshWaitFor` method on any of previously mentioned requests:
 ```scala
-val requestWithRefresh: CreateRequest = create(index = IndexName("index"), doc = user).refresh(true)
-val requestWithRefreshFalse: CreateWithIdRequest = create(index = IndexName("index"), id = DocumentId("documentId"), doc = user).refreshFalse
-val requestWithRefreshTrue: CreateOrUpdateRequest = upsert(index = IndexName("index"), id = DocumentId("documentId"), doc = user).refreshTrue
-val requestWithRefreshWaitFor: CreateRequest = create(index = IndexName("index"), doc = user).refreshWaitFor
+val requestWithRefresh = create(index = IndexName("index"), doc = user).refresh(true)
+val requestWithRefreshFalse = create(index = IndexName("index"), id = DocumentId("documentId"), doc = user).refreshFalse
+val requestWithRefreshTrue = upsert(index = IndexName("index"), id = DocumentId("documentId"), doc = user).refreshTrue
+val requestWithRefreshWaitFor = create(index = IndexName("index"), doc = user).refreshWaitFor
 ```
 
 `refreshWaitFor` makes the request wait until its changes are visible to search, without forcing a refresh (`refresh=wait_for`). You can also pass a `RefreshPolicy` (`True`, `False` or `WaitFor`, from `zio.elasticsearch.request`) to `refresh`.
@@ -78,9 +78,9 @@ If you want to change the `routing`, you can use the `routing` method on any of 
 // this import is required for using `Routing` also
 import zio.elasticsearch._
 
-val request1WithRouting: CreateRequest = create(index = IndexName("index"), doc = user).routing(Routing("routing"))
-val request2WithRouting: CreateWithIdRequest = create(index = IndexName("index"), id = DocumentId("documentId"), doc = user).routing(Routing("routing"))
-val request3WithRouting: CreateOrUpdateRequest = upsert(index = IndexName("index"), id = DocumentId("documentId"), doc = user).routing(Routing("routing"))
+val request1WithRouting = create(index = IndexName("index"), doc = user).routing(Routing("routing"))
+val request2WithRouting = create(index = IndexName("index"), id = DocumentId("documentId"), doc = user).routing(Routing("routing"))
+val request3WithRouting = upsert(index = IndexName("index"), id = DocumentId("documentId"), doc = user).routing(Routing("routing"))
 ```
 
 You can find more information about `Create`, `CreateWithId`, `CreateOrUpdate` requests [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/docs-index_.html).

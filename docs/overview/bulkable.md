@@ -5,9 +5,11 @@ description: "How to send multiple index, update and delete operations in one El
 ---
 
 If you want to use Elasticsearch's Bulk API you can do so using the `bulk` method.
-The `bulk` method accepts a sequence of bulkable requests which are `ElasticRequest` that inherit the `Bulkable` trait.
+The `bulk` method accepts a sequence of bulkable requests which are `ElasticRequest` that inherit the `BulkableRequest` trait.
 Bulk API for Elasticsearch supports only index, create, delete, and update actions and for that reason,
-you can use only `Create`, `CreateOrUpdate`, `CreateWithId`, and `DeleteById` in your bulkable requests. 
+you can use only `Create`, `CreateOrUpdate`, `CreateWithId`, `DeleteById`, and `Update` in your bulkable requests.
+The `refresh` parameter applies to the whole bulk operation, so it is ignored when set on the individual requests.
+A bulk without requests succeeds without being sent to Elasticsearch.
 
 
 ```scala
@@ -28,4 +30,14 @@ val request: BulkRequest = ElasticRequest.bulk(
 )
 
 Elasticsearch.execute(request)
+```
+
+When the bulk request has a global index, the bulkable requests can leave it out, including updates by script:
+
+```scala
+val requestWithIndex: BulkRequest = ElasticRequest.bulk(
+  indexName,
+  ElasticRequest.create[User](User(4, "John Smith")),
+  ElasticRequest.updateByScript(DocumentId("documentId3"), Script("ctx._source.name = params['name']").params("name" -> "Richard Doe"))
+)
 ```

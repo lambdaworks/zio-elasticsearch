@@ -25,7 +25,7 @@ private[elasticsearch] final case class GetResponse(
   @jsonField("_id")
   id: String,
   @jsonField("_source")
-  source: Json,
+  source: Json = Json.Null,
   @jsonField("_version")
   version: Option[Long] = None,
   @jsonField("_seq_no")

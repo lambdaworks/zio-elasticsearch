@@ -14,31 +14,31 @@ import zio.elasticsearch.ElasticQuery._
 
 You can create a `Fuzzy` query using the `fuzzy` method this way:
 ```scala
-val query: FuzzyQuery = fuzzy(field = "name", value = "test")
+val query: FuzzyQuery[Any] = fuzzy(field = "name", value = "test")
 ```
 
 You can create a [type-safe](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_zio_prelude_schema) `Fuzzy` query using the `fuzzy` method this way:
 ```scala
-val query: FuzzyQuery = fuzzy(field = Document.name, value = "test")
+val query: FuzzyQuery[Document] = fuzzy(field = Document.name, value = "test")
 ```
 
 If you want to change the `fuzziness`, you can use `fuzziness` method, which accepts a value of type `Fuzziness` (`Fuzziness.Auto`, `Fuzziness.AutoLength`, or `Fuzziness.EditDistance`):
 ```scala
-val queryWithFuzzinessAuto: FuzzyQuery = fuzzy(field = Document.name, value = "test").fuzziness(Fuzziness.Auto)
-val queryWithFuzzinessAutoLength: FuzzyQuery =
+val queryWithFuzzinessAuto: FuzzyQuery[Document] = fuzzy(field = Document.name, value = "test").fuzziness(Fuzziness.Auto)
+val queryWithFuzzinessAutoLength: FuzzyQuery[Document] =
   fuzzy(field = Document.name, value = "test").fuzziness(Fuzziness.AutoLength(lowLength = 3, highLength = 6))
-val queryWithFuzzinessEditDistance: FuzzyQuery =
+val queryWithFuzzinessEditDistance: FuzzyQuery[Document] =
   fuzzy(field = Document.name, value = "test").fuzziness(Fuzziness.EditDistance.Two)
 ```
 
 If you want to change the `maxExpansions`, you can use `maxExpansions` method:
 ```scala
-val queryWithMaxExpansions: FuzzyQuery = fuzzy(field = Document.name, value = "test").maxExpansions(50)
+val queryWithMaxExpansions: FuzzyQuery[Document] = fuzzy(field = Document.name, value = "test").maxExpansions(50)
 ```
 
 If you want to change the `prefixLength`, you can use `prefixLength` method:
 ```scala
-val queryWithPrefixLength: FuzzyQuery = fuzzy(field = Document.name, value = "test").prefixLength(3)
+val queryWithPrefixLength: FuzzyQuery[Document] = fuzzy(field = Document.name, value = "test").prefixLength(3)
 ```
 
 You can find more information about `Fuzzy` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-fuzzy-query.html).

@@ -71,7 +71,8 @@ trait Elasticsearch {
    * @tparam A
    *   the type of documents to be returned
    * @return
-   *   a stream of the resulting documents as `A`.
+   *   a stream of the resulting documents as `A`, which fails with a [[zio.elasticsearch.result.DecodingException]] at
+   *   the first document that cannot be decoded as `A`.
    */
   def streamAs[A: Schema](request: SearchRequest): Stream[Throwable, A]
 
@@ -87,7 +88,8 @@ trait Elasticsearch {
    * @tparam A
    *   the type of documents to be returned
    * @return
-   *   a stream of the resulting documents as `A`.
+   *   a stream of the resulting documents as `A`, which fails with a [[zio.elasticsearch.result.DecodingException]] at
+   *   the first document that cannot be decoded as `A`.
    */
   def streamAs[A: Schema](request: SearchRequest, config: StreamConfig): Stream[Throwable, A]
 }
@@ -102,9 +104,17 @@ object Elasticsearch {
   final def stream(request: SearchRequest, config: StreamConfig): ZStream[Elasticsearch, Throwable, Item] =
     ZStream.serviceWithStream[Elasticsearch](_.stream(request, config))
 
+  /**
+   * Accessor for [[Elasticsearch.streamAs]]. The stream fails with a [[zio.elasticsearch.result.DecodingException]] at
+   * the first document that cannot be decoded as `A`.
+   */
   final def streamAs[A: Schema](request: SearchRequest): ZStream[Elasticsearch, Throwable, A] =
     ZStream.serviceWithStream[Elasticsearch](_.streamAs[A](request))
 
+  /**
+   * Accessor for [[Elasticsearch.streamAs]] with a [[zio.elasticsearch.StreamConfig]]. The stream fails with a
+   * [[zio.elasticsearch.result.DecodingException]] at the first document that cannot be decoded as `A`.
+   */
   final def streamAs[A: Schema](request: SearchRequest, config: StreamConfig): ZStream[Elasticsearch, Throwable, A] =
     ZStream.serviceWithStream[Elasticsearch](_.streamAs[A](request, config))
 

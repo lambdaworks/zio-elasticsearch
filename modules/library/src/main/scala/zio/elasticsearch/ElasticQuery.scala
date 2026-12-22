@@ -171,14 +171,15 @@ object ElasticQuery {
    * @param field
    *   the type-safe field for which query is specified for
    * @param value
-   *   text value that will be used for the query in the pattern that represents `contains`
+   *   text value that will be used for the query in the pattern that represents `contains` (wildcard characters `*` and
+   *   `?` are matched literally)
    * @tparam S
    *   document for which field query is executed
    * @return
    *   an instance of [[zio.elasticsearch.query.WildcardQuery]] that represents the wildcard query to be performed.
    */
   final def contains[S](field: Field[S, String], value: String): WildcardQuery[S] =
-    Wildcard(field = field.toString, value = s"*$value*", boost = None, caseInsensitive = None)
+    Wildcard(field = field.toString, value = s"*${escapeWildcard(value)}*", boost = None, caseInsensitive = None)
 
   /**
    * Constructs an instance of [[zio.elasticsearch.query.WildcardQuery]] using the specified parameters.
@@ -188,12 +189,13 @@ object ElasticQuery {
    * @param field
    *   the field for which query is specified for
    * @param value
-   *   text value that will be used for the query in the pattern that represents `contains`
+   *   text value that will be used for the query in the pattern that represents `contains` (wildcard characters `*` and
+   *   `?` are matched literally)
    * @return
    *   an instance of [[zio.elasticsearch.query.WildcardQuery]] that represents the wildcard query to be performed.
    */
   final def contains(field: String, value: String): WildcardQuery[Any] =
-    Wildcard(field = field, value = s"*$value*", boost = None, caseInsensitive = None)
+    Wildcard(field = field, value = s"*${escapeWildcard(value)}*", boost = None, caseInsensitive = None)
 
   /**
    * Constructs a type-safe instance of [[zio.elasticsearch.query.DisjunctionMax]] using the specified parameters.
@@ -384,7 +386,7 @@ object ElasticQuery {
    *   an instance of [[zio.elasticsearch.query.GeoBoundingBoxQuery]] that represents the `geo_bounding_box` query to be
    *   performed.
    */
-  final def geoBoundingBoxQuery[S](
+  final def geoBoundingBox[S](
     field: Field[S, GeoPoint],
     topLeft: GeoPoint,
     bottomRight: GeoPoint
@@ -412,7 +414,7 @@ object ElasticQuery {
    *   an instance of [[zio.elasticsearch.query.GeoBoundingBoxQuery]] that represents the `geo_bounding_box` query to be
    *   performed.
    */
-  final def geoBoundingBoxQuery(
+  final def geoBoundingBox(
     field: String,
     topLeft: GeoPoint,
     bottomRight: GeoPoint
@@ -426,6 +428,22 @@ object ElasticQuery {
       queryName = None,
       validationMethod = None
     )
+
+  @deprecated("Use `geoBoundingBox` instead, which is named like the other queries.", "0.7.0")
+  final def geoBoundingBoxQuery[S](
+    field: Field[S, GeoPoint],
+    topLeft: GeoPoint,
+    bottomRight: GeoPoint
+  ): GeoBoundingBoxQuery[S] =
+    geoBoundingBox(field = field, topLeft = topLeft, bottomRight = bottomRight)
+
+  @deprecated("Use `geoBoundingBox` instead, which is named like the other queries.", "0.7.0")
+  final def geoBoundingBoxQuery(
+    field: String,
+    topLeft: GeoPoint,
+    bottomRight: GeoPoint
+  ): GeoBoundingBoxQuery[Any] =
+    geoBoundingBox(field = field, topLeft = topLeft, bottomRight = bottomRight)
 
   /**
    * Constructs a type-safe instance of [[zio.elasticsearch.query.GeoDistanceQuery]] using the specified parameters.
@@ -1167,7 +1185,7 @@ object ElasticQuery {
    * @return
    *   an instance of [[zio.elasticsearch.query.PrefixQuery]] that represents the prefix query to be performed.
    */
-  final def prefix(field: String, value: String): Prefix[Any] =
+  final def prefix(field: String, value: String): PrefixQuery[Any] =
     Prefix(field = field, value = value, caseInsensitive = None)
 
   /**
@@ -1402,14 +1420,15 @@ object ElasticQuery {
    * @param field
    *   the type-safe field for which query is specified for
    * @param value
-   *   text value that will be used for the query
+   *   text value that will be used for the query in the pattern that represents `startsWith` (wildcard characters `*`
+   *   and `?` are matched literally)
    * @tparam S
-   *   document for which field query is executed in the pattern that represents `startsWith`
+   *   document for which field query is executed
    * @return
    *   an instance of [[zio.elasticsearch.query.WildcardQuery]] that represents the wildcard query to be performed.
    */
   final def startsWith[S](field: Field[S, String], value: String): WildcardQuery[S] =
-    Wildcard(field = field.toString, value = s"$value*", boost = None, caseInsensitive = None)
+    Wildcard(field = field.toString, value = s"${escapeWildcard(value)}*", boost = None, caseInsensitive = None)
 
   /**
    * Constructs an instance of [[zio.elasticsearch.query.WildcardQuery]] using the specified parameters.
@@ -1419,12 +1438,13 @@ object ElasticQuery {
    * @param field
    *   the field for which query is specified for
    * @param value
-   *   text value that will be used for the query in the pattern that represents `startsWith`
+   *   text value that will be used for the query in the pattern that represents `startsWith` (wildcard characters `*`
+   *   and `?` are matched literally)
    * @return
    *   an instance of [[zio.elasticsearch.query.WildcardQuery]] that represents the wildcard query to be performed.
    */
   final def startsWith(field: String, value: String): WildcardQuery[Any] =
-    Wildcard(field = field, value = s"$value*", boost = None, caseInsensitive = None)
+    Wildcard(field = field, value = s"${escapeWildcard(value)}*", boost = None, caseInsensitive = None)
 
   /**
    * Constructs a type-safe instance of [[zio.elasticsearch.query.TermQuery]] using the specified parameters.

@@ -44,7 +44,7 @@ object BuildHelper {
 
   def extraOptions(scalaVersion: String) =
     CrossVersion.partialVersion(scalaVersion) match {
-      case Some((3, 2)) =>
+      case Some((3, _)) =>
         List(
           "-language:implicitConversions",
           "-Xignore-scala2-macros"
@@ -57,15 +57,13 @@ object BuildHelper {
         List(
           "-opt-warnings",
           "-Ywarn-extra-implicit",
-          "-Ywarn-unused:_,imports",
-          "-Ywarn-unused:imports",
           "-Ypartial-unification",
           "-Yno-adapted-args",
           "-Ywarn-inaccessible",
           "-Ywarn-infer-any",
           "-Ywarn-nullary-override",
           "-Ywarn-nullary-unit",
-          "-Ywarn-unused:params,-implicits",
+          "-Ywarn-unused:_,-implicits",
           "-Xfuture",
           "-Xsource:2.13",
           "-Xmax-classfile-name",

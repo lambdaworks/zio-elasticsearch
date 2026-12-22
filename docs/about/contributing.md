@@ -10,7 +10,7 @@ We welcome contributions from anybody wishing to participate. All code or docume
 
 1. Make sure you can license your work under Apache 2.0.
 
-2. Before starting work, make sure there is a ticket on the issue, and if not, make sure to create one. It can help accelerate the acceptance process if the change is agreed upon.
+2. Before starting work, make sure there is an issue for it, and if not, make sure to create one. It can help accelerate the acceptance process if the change is agreed upon.
 
 3. If you don't have write access to the repository, you should do your work on a local branch of your own fork. If you do have write access to the repository, you should avoid working directly on the main branch.
    
@@ -20,6 +20,9 @@ We welcome contributions from anybody wishing to participate. All code or docume
     sbt check
     sbt +test
     ```
+
+    The integration and example tests need Elasticsearch on port 9200, which you can start with
+    `docker compose -f docker/elasticsearch-8.x.yml up -d --wait`. To run only the unit tests, use `sbt library/test`.
 
 5. Submit a Pull Request.
 
@@ -67,6 +70,8 @@ mimaBinaryIssueFilters ++= List(
     ```shell
     sbt prepare
     ```
+
+- Keep the members of a class, trait or object in alphabetical order (ignoring case), with public members before private ones. Keep a natural order where there is one, such as units ordered by size, and `apply` first in companion objects.
 
 - `README.md` is generated from `modules/docs/readme/README.md`. Edit the template, never `README.md` directly, and regenerate the README with the following commands:
 

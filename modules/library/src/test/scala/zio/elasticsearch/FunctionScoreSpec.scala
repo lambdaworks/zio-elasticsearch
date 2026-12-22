@@ -278,7 +278,7 @@ object FunctionScoreSpec extends ZIOSpecDefault {
               |}
               |""".stripMargin
 
-          assert(function.toJson)(equalTo(expected.toJson))
+          assert(function.toJson(None))(equalTo(expected.toJson))
         },
         test("fieldValueFactor") {
           val function =
@@ -303,7 +303,7 @@ object FunctionScoreSpec extends ZIOSpecDefault {
               |}
               |""".stripMargin
 
-          assert(function.toJson)(equalTo(expected.toJson))
+          assert(function.toJson(None))(equalTo(expected.toJson))
         },
         test("gaussDecayFunction") {
           val function =
@@ -331,7 +331,7 @@ object FunctionScoreSpec extends ZIOSpecDefault {
               |}
               |""".stripMargin
 
-          assert(function.toJson)(equalTo(expected.toJson))
+          assert(function.toJson(None))(equalTo(expected.toJson))
         },
         test("linearDecayFunction") {
           val function =
@@ -359,7 +359,7 @@ object FunctionScoreSpec extends ZIOSpecDefault {
               |}
               |""".stripMargin
 
-          assert(function.toJson)(equalTo(expected.toJson))
+          assert(function.toJson(None))(equalTo(expected.toJson))
         },
         test("randomScoreFunction") {
           val function =
@@ -400,9 +400,9 @@ object FunctionScoreSpec extends ZIOSpecDefault {
               |}
               |""".stripMargin
 
-          assert(function.toJson)(equalTo(expected.toJson)) &&
-          assert(functionWithSeed.toJson)(equalTo(expectedWithSeed.toJson)) &&
-          assert(functionWithSeedAndField.toJson)(equalTo(expectedWithSeedAndField.toJson))
+          assert(function.toJson(None))(equalTo(expected.toJson)) &&
+          assert(functionWithSeed.toJson(None))(equalTo(expectedWithSeed.toJson)) &&
+          assert(functionWithSeedAndField.toJson(None))(equalTo(expectedWithSeedAndField.toJson))
         },
         test("scriptScoreFunction") {
           val function = scriptScoreFunction(Script("params.agg1 + params.agg2 > 10"))
@@ -422,7 +422,7 @@ object FunctionScoreSpec extends ZIOSpecDefault {
               |}
               |""".stripMargin
 
-          assert(function.toJson)(equalTo(expected.toJson))
+          assert(function.toJson(None))(equalTo(expected.toJson))
 
         },
         test("weightFunction") {
@@ -436,7 +436,7 @@ object FunctionScoreSpec extends ZIOSpecDefault {
               |}
               |""".stripMargin
 
-          assert(function.toJson)(equalTo(expected.toJson))
+          assert(function.toJson(None))(equalTo(expected.toJson))
         },
         test("functionScore with sum boost mode") {
           val query = ElasticQuery.functionScore(randomScoreFunction()).boostMode(FunctionScoreBoostMode.Sum)

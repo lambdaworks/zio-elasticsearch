@@ -65,6 +65,28 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
 
   private val acknowledged: String = """{"acknowledged":true}"""
 
+  private val indexNotFoundResponse: Response[StubBody] = ResponseStub.adjust(
+    """
+      |{
+      |  "error": {
+      |    "root_cause": [
+      |      {
+      |        "type": "index_not_found_exception",
+      |        "reason": "no such index [missing-index]",
+      |        "index_uuid": "_na_",
+      |        "index": "missing-index"
+      |      }
+      |    ],
+      |    "type": "index_not_found_exception",
+      |    "reason": "no such index [missing-index]",
+      |    "index_uuid": "_na_",
+      |    "index": "missing-index"
+      |  },
+      |  "status": 404
+      |}""".stripMargin,
+    StatusCode.NotFound
+  )
+
   private val closeIndexRequestStub: StubMapping = StubMapping(
     request = r => r.method == Method.POST && r.uri.toString == s"$url/repositories/_close",
     response = ResponseStub.adjust("""{"acknowledged":true,"shards_acknowledged":true,"indices":{}}""")
@@ -503,6 +525,11 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
     response = ResponseStub.exact("Ok")
   )
 
+  private val deleteByIdMissingIndexRequestStub: StubMapping = StubMapping(
+    request = r => r.method == Method.DELETE && r.uri.toString == s"$url/missing-index/_doc/V4x8q4UB3agN0z75fv5r",
+    response = indexNotFoundResponse
+  )
+
   private val deleteByQueryRequestStub: StubMapping = StubMapping(
     request = r =>
       r.method == Method.POST && r.uri.toString == s"$url/repositories/_delete_by_query?refresh=true&routing=routing",
@@ -609,13 +636,23 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
     )
   )
 
+  private val getByIdMissingIndexRequestStub: StubMapping = StubMapping(
+    request = r => r.method == Method.GET && r.uri.toString == s"$url/missing-index/_doc/V4x8q4UB3agN0z75fv5r",
+    response = indexNotFoundResponse
+  )
+
+  private val getByIdWithoutSourceRequestStub: StubMapping = StubMapping(
+    request = r => r.method == Method.GET && r.uri.toString == s"$url/repositories/_doc/no-source-id",
+    response = ResponseStub.adjust("""{"_index":"repositories","_id":"no-source-id","found":true}""")
+  )
+
   private val getByIdUndecodableRequestStub: StubMapping = StubMapping(
     request = r => r.method == Method.GET && r.uri.toString == s"$url/repositories/_doc/undecodable-id",
     response = ResponseStub.adjust(
       """
         |{
         |  "_index": "repositories",
-        |  "_id": "undecodable-id",
+        |  "_id": 1,
         |  "found": true
         |}""".stripMargin
     )
@@ -1068,6 +1105,11 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
     response = ResponseStub.exact("Updated")
   )
 
+  private val updateNoopRequestStub: StubMapping = StubMapping(
+    request = r => r.method == Method.POST && r.uri.toString == s"$url/repositories/_update/noop-id",
+    response = ResponseStub.adjust("""{"_index":"repositories","_id":"noop-id","_version":1,"result":"noop"}""")
+  )
+
   private val updateByQueryRequestStub: StubMapping = StubMapping(
     request = r =>
       r.method == Method.POST && r.uri.toString == s"$url/repositories/_update_by_query?conflicts=proceed&refresh=true&routing=routing",
@@ -1135,6 +1177,7 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
     deleteAliasRequestStub,
     deleteAliasMissingRequestStub,
     deleteByIdRequestStub,
+    deleteByIdMissingIndexRequestStub,
     deleteByQueryRequestStub,
     deleteByQueryProceedOnConflictsRequestStub,
     deleteByQueryVersionConflictRequestStub,
@@ -1147,6 +1190,8 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
     getAliasesOfIndexNamedStatusRequestStub,
     getAliasesUndecodableRequestStub,
     getByIdRequestStub,
+    getByIdMissingIndexRequestStub,
+    getByIdWithoutSourceRequestStub,
     getByIdUndecodableRequestStub,
     getMappingRequestStub,
     getMappingMissingIndexRequestStub,
@@ -1165,6 +1210,7 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
     searchWithAggregationRequestStub,
     searchWithSuggestersRequestStub,
     updateRequestStub,
+    updateNoopRequestStub,
     updateAliasesRequestStub,
     updateAliasesWithFailedActionRequestStub,
     updateByQueryRequestStub,

@@ -46,16 +46,24 @@ object IndexSelector {
 
 }
 
-private[elasticsearch] final case class MultiIndex private[elasticsearch] (indices: Chunk[String]) { self =>
+final case class MultiIndex private[elasticsearch] (private[elasticsearch] val indices: Chunk[String]) { self =>
 
   def names(name: IndexName, names: IndexName*): MultiIndex =
     self.copy(indices = indices ++ Chunk.fromIterable(name.toString +: names.map(IndexName.unwrap)))
 
   def patterns(pattern: IndexPattern, patterns: IndexPattern*): MultiIndex =
     self.copy(indices = indices ++ Chunk.fromIterable(pattern.toString +: patterns.map(IndexPattern.unwrap)))
+
+  // On Scala 2, a private constructor does not make the synthetic `apply` and `copy` private, so they are defined
+  // here to keep them out of the public API, as Scala 3 does.
+  private[elasticsearch] def copy(indices: Chunk[String] = indices): MultiIndex =
+    new MultiIndex(indices)
 }
 
 object MultiIndex {
+  private[elasticsearch] def apply(indices: Chunk[String]): MultiIndex =
+    new MultiIndex(indices)
+
   def names(name: IndexName, names: IndexName*): MultiIndex =
     MultiIndex(Chunk.fromIterable(name.toString +: names.map(IndexName.unwrap)))
 

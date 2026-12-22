@@ -31,7 +31,7 @@ import zio.elasticsearch._
 import zio.elasticsearch.ElasticQuery._
 
 val request: KNNRequest =
-  knnSearch(selectors = IndexName("index"), query = kNN(field = Document.vectorField, k = 2, numCandidates = 5, queryVector = Chunk(1.0, 2.0, 3.0)))
+  knnSearch(index = IndexName("index"), query = kNN(field = Document.vectorField, k = 2, numCandidates = 5, queryVector = Chunk(1.0, 2.0, 3.0)))
 ```
 
 The `query` parameter of the `knnSearch` method is a [`kNN`](https://lambdaworks.github.io/zio-elasticsearch/overview/queries/elastic_query_knn) query.
@@ -39,7 +39,7 @@ The `query` parameter of the `knnSearch` method is a [`kNN`](https://lambdaworks
 If you want to filter the documents that can match, you can use the `filter` method with any query:
 ```scala
 val requestWithFilter: KNNRequest =
-  knnSearch(selectors = IndexName("index"), query = kNN(field = Document.vectorField, k = 2, numCandidates = 5, queryVector = Chunk(1.0, 2.0, 3.0)))
+  knnSearch(index = IndexName("index"), query = kNN(field = Document.vectorField, k = 2, numCandidates = 5, queryVector = Chunk(1.0, 2.0, 3.0)))
     .filter(range(Document.intField).gt(10))
 ```
 
@@ -49,21 +49,21 @@ If you want to change the `routing`, you can use the `routing` method:
 import zio.elasticsearch._
 
 val requestWithRouting: KNNRequest =
-  knnSearch(selectors = IndexName("index"), query = kNN(field = Document.vectorField, k = 2, numCandidates = 5, queryVector = Chunk(1.0, 2.0, 3.0)))
+  knnSearch(index = IndexName("index"), query = kNN(field = Document.vectorField, k = 2, numCandidates = 5, queryVector = Chunk(1.0, 2.0, 3.0)))
     .routing(Routing("routing"))
 ```
 
 If you want to create `kNN Search` request with `IndexPattern`, do the following:
 ```scala
 val requestWithIndexPattern: KNNRequest =
-  knnSearch(selectors = IndexPattern("index*"), query = kNN(field = Document.vectorField, k = 2, numCandidates = 5, queryVector = Chunk(1.0, 2.0, 3.0)))
+  knnSearch(index = IndexPattern("index*"), query = kNN(field = Document.vectorField, k = 2, numCandidates = 5, queryVector = Chunk(1.0, 2.0, 3.0)))
 ```
 
 If you want to create `kNN Search` request with `MultiIndex`, do the following:
 ```scala
 val requestWithMultiIndex: KNNRequest =
   knnSearch(
-    selectors = MultiIndex.names(IndexName("index1"), IndexName("index2")),
+    index = MultiIndex.names(IndexName("index1"), IndexName("index2")),
     query = kNN(field = Document.vectorField, k = 2, numCandidates = 5, queryVector = Chunk(1.0, 2.0, 3.0))
   )
 ```

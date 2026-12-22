@@ -43,7 +43,7 @@ object Address {
 }
 
 final case class User(
-  @fieldName("_id")
+  @fieldName("user_id")
   id: Int,
   email: String,
   address: Address
@@ -70,7 +70,7 @@ val request: SearchAndAggregateRequest =
     .search(IndexName("index"), query)
     .aggregate(aggregation)
 
-val result: RIO[Elasticsearch, SearchResult] = Elasticsearch.execute(request)
+val result: RIO[Elasticsearch, SearchAndAggregateResult] = Elasticsearch.execute(request)
 ```
 
 Accessors also have a `suffix` method, in case you want to use one in queries:

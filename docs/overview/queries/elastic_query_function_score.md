@@ -101,7 +101,7 @@ val function: ScriptScoreFunction[Any] = scriptScoreFunction(scriptSource = "par
 You can create `WeightFunction` using the `weightFunction` method(you must provide `Any` type parameter when using):
 
 ```scala
-val function: WeightFunction[Any] = scriptScoreFunction(weight = 10)
+val function: WeightFunction[Any] = weightFunction(weight = 10)
 ``` 
 
 <br/><br/>
@@ -109,20 +109,24 @@ val function: WeightFunction[Any] = scriptScoreFunction(weight = 10)
 You can use these functions to create `FunctionScore` query using the `functionScore` method in the following manner:
 
 ```scala
-val randomScoreFunction: RandomScoreFunction[Any] = randomScoreFunction()
-val weightFunction: WeightFunction[Any] = scriptScoreFunction(weight = 10)
-val query: FunctionScoreQuery[Any] = functionScore(randomScoreFunction, weightFunction)
+val random: RandomScoreFunction[Any] = randomScoreFunction()
+val weight: WeightFunction[Any] = weightFunction(weight = 10)
+val query: FunctionScoreQuery[Any] = functionScore(random, weight)
 ```
 
 You can create a [type-safe](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_zio_prelude_schema) `FunctionScore` query 
 using the `functionScore`, if all functions are created type-safe, in the following manner:
 
 ```scala
-val decayFunction: DecayFunction[Document] = expDecayFunction(field = Document.field, origin = "11, 12", scale = "2km")
-val randomScoreFunction: RandomScoreFunction[Document] = randomScoreFunction(seed = 10, field = Document.field)
-val weightFunction: WeightFunction[Any] = scriptScoreFunction(weight = 10)
-val query: FunctionScoreQuery[Document] = functionScore(decayFunction, randomScoreFunction, weightFunction)
+val decay: DecayFunction[Document] = expDecayFunction(field = Document.field, origin = "11, 12", scale = "2km")
+val random: RandomScoreFunction[Document] = randomScoreFunction(seed = 10, field = Document.field)
+val weight: WeightFunction[Any] = weightFunction(weight = 10)
+val query: FunctionScoreQuery[Document] = functionScore(decay, random, weight)
 ```
+
+When a `FunctionScore` query is used inside a [`nested`](https://lambdaworks.github.io/zio-elasticsearch/overview/queries/elastic_query_nested) query, the fields of its functions, filters and query are prefixed with the path of the `nested` query, as in every other query.
+For example, `fieldValueFactor("likes")` inside `nested("comments", ...)` targets `comments.likes`, so write the field without the path (a field that already includes it, such as `comments.likes`, would become `comments.comments.likes`).
+The metadata fields that `randomScoreFunction` can use, such as the default `_seq_no`, are never prefixed.
 
 <br/>
 
@@ -184,7 +188,7 @@ If you want to add a one or multiple new `FunctionScoreFunction` you can use `wi
 ```scala
 import zio.elasticsearch.query.DistanceUnit
 
-val queryWithDistance: FunctionScoreQuery[Document] = functionScore(randomScoreFunction(seed = 10, field = Document.field)).withFunctions(scriptScoreFunction(weight = 10))
+val queryWithDistance: FunctionScoreQuery[Document] = functionScore(randomScoreFunction(seed = 10, field = Document.field)).withFunctions(weightFunction(weight = 10))
 ```
 
 You can find more information about `FunctionScore` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-function-score-query.html).

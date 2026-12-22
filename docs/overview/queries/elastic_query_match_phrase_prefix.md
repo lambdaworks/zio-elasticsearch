@@ -15,12 +15,12 @@ import zio.elasticsearch.ElasticQuery._
 
 You can create a `MatchPhrasePrefix` query using the `matchPhrasePrefix` method this way:
 ```scala
-val query: MatchPhrasePrefixQuery = matchPhrasePrefix(field = "stringField", value = "test")
+val query: MatchPhrasePrefixQuery[Any] = matchPhrasePrefix(field = "stringField", value = "test")
 ```
 
 You can create a [type-safe](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_zio_prelude_schema) `MatchPhrasePrefix` query using the `matchPhrasePrefix` method this way:
 ```scala
-val query: MatchPhrasePrefixQuery = matchPhrasePrefix(field = Document.stringField, value = "test")
+val query: MatchPhrasePrefixQuery[Document] = matchPhrasePrefix(field = Document.stringField, value = "test")
 ```
 
 You can find more information about `MatchPhrasePrefix` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-match-query-phrase-prefix.html).

@@ -19,7 +19,8 @@ package zio.elasticsearch.script.options
 private[elasticsearch] trait HasParams[S <: HasParams[S]] {
 
   /**
-   * Adds additional parameters to a script field.
+   * Adds additional parameters to a script field. Numbers, booleans, options, maps, collections and
+   * [[zio.json.ast.Json]] values are encoded as the corresponding JSON, and any other value as a string.
    *
    * @param values
    *   a sequence of pairs of parameter names and their values to be added to the script field

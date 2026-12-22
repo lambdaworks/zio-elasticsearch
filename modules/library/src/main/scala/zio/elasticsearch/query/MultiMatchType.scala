@@ -36,7 +36,7 @@ object MultiMatchType {
   }
 
   case object Phrase extends MultiMatchType {
-    override def toString: String = "phrase_fields"
+    override def toString: String = "phrase"
   }
 
   case object PhrasePrefix extends MultiMatchType {

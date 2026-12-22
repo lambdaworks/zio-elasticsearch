@@ -112,14 +112,14 @@ object Suggestion {
 sealed trait SuggestOption {
 
   /**
-   * The suggested text.
-   */
-  def text: String
-
-  /**
    * The score of the option.
    */
   def score: Double
+
+  /**
+   * The suggested text.
+   */
+  def text: String
 }
 
 /**

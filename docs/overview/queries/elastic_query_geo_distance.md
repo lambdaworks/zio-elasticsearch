@@ -14,13 +14,13 @@ import zio.elasticsearch.ElasticQuery._
 
 You can create a `GeoDistance` query using the `geoDistance` method with a `GeoPoint` in the following manner:
 ```scala
-val query: GeoDistanceQuery =
+val query: GeoDistanceQuery[Any] =
   geoDistance(field = "location", point = GeoPoint(20.0, 20.0), distance = Distance(200, Kilometers))
 ```
 
 You can create a [type-safe](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_zio_prelude_schema) `GeoDistance` query using the `geoDistance` method with latitude and longitude in the following manner:
 ```scala
-val query: GeoDistanceQuery =
+val query: GeoDistanceQuery[Document] =
   geoDistance(field = Document.location, point = GeoPoint(20.0, 20.0), distance = Distance(200, Kilometers))
 ```
 
@@ -28,14 +28,14 @@ If you want to specify the `distance_type`, you can use the `distanceType` metho
 ```scala
 import zio.elasticsearch.query.DistanceType
 
-val queryWithDistanceType: GeoDistanceQuery = 
+val queryWithDistanceType: GeoDistanceQuery[Any] = 
   geoDistance(field = "location", point = GeoPoint(20.0, 20.0), distance = Distance(200, Kilometers))
     .distanceType(value = DistanceType.Plane)
 ```
 
 If you want to specify a query name, you can use the `name` method:
 ```scala
-val queryWithName: GeoDistanceQuery =
+val queryWithName: GeoDistanceQuery[Any] =
   geoDistance(field = "location", point = GeoPoint(20.0, 20.0), distance = Distance(200, Kilometers)).name("name")
 ```
 
@@ -43,7 +43,7 @@ If you want to specify the `validation_method`, you can use the `validationMetho
 ```scala
 import zio.elasticsearch.query.ValidationMethod
 
-val queryWithValidationMethod: GeoDistanceQuery =
+val queryWithValidationMethod: GeoDistanceQuery[Any] =
   geoDistance(field = "location", point = GeoPoint(20.0, 20.0), distance = Distance(200, Kilometers))
     .validationMethod(value = ValidationMethod.IgnoreMalformed)
 ```
@@ -52,7 +52,7 @@ You can also specify the point as a geo-hash:
 ```scala
 import zio.elasticsearch.query.ValidationMethod
 
-val queryWithValidationMethod: GeoDistanceQuery =
+val queryWithValidationMethod: GeoDistanceQuery[Any] =
   geoDistance(field = "location", point = GeoHash("drm3btev3e86"), distance = Distance(200, Kilometers))
 ```
 

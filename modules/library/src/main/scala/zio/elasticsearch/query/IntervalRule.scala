@@ -20,6 +20,7 @@ import zio.Chunk
 import zio.elasticsearch.ElasticPrimitive.ElasticPrimitiveOps
 import zio.elasticsearch.Field
 import zio.elasticsearch.query.options.{HasAnalyzer, HasIntervalFilter, HasUseField}
+import zio.elasticsearch.script.{Script => ScriptDefinition}
 import zio.json.ast.Json
 import zio.json.ast.Json.{Arr, Obj}
 import zio.schema.Schema
@@ -39,12 +40,12 @@ sealed trait IntervalAllOfRule[-S] extends IntervalRule[S] with HasIntervalFilte
    * Sets the `max_gaps` parameter for this `all_of` interval rule, the maximum number of positions allowed between the
    * matching terms.
    *
-   * @param g
+   * @param value
    *   the maximum number of positions between the matching terms
    * @return
    *   a new instance of the interval rule with the `max_gaps` value set.
    */
-  def maxGaps(g: Int): IntervalAllOfRule[S]
+  def maxGaps(value: Int): IntervalAllOfRule[S]
 
   /**
    * Requires that the matching terms appear in the order in which the rules are specified.
@@ -62,9 +63,9 @@ private[elasticsearch] final case class IntervalAllOf[S](
   filter: Option[IntervalFilter[S]]
 ) extends IntervalAllOfRule[S] { self =>
 
-  def filter[S1 <: S](f: IntervalFilter[S1]): IntervalAllOfRule[S1] = self.copy[S1](filter = Some(f))
+  def filter[S1 <: S](value: IntervalFilter[S1]): IntervalAllOfRule[S1] = self.copy[S1](filter = Some(value))
 
-  def maxGaps(g: Int): IntervalAllOfRule[S] = self.copy(maxGaps = Some(g))
+  def maxGaps(value: Int): IntervalAllOfRule[S] = self.copy(maxGaps = Some(value))
 
   def orderedOn: IntervalAllOfRule[S] = self.copy(ordered = Some(true))
 
@@ -88,7 +89,7 @@ private[elasticsearch] final case class IntervalAnyOf[S](
   filter: Option[IntervalFilter[S]]
 ) extends IntervalAnyOfRule[S] { self =>
 
-  def filter[S1 <: S](f: IntervalFilter[S1]): IntervalAnyOfRule[S1] = self.copy[S1](filter = Some(f))
+  def filter[S1 <: S](value: IntervalFilter[S1]): IntervalAnyOfRule[S1] = self.copy[S1](filter = Some(value))
 
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
     Obj(
@@ -110,7 +111,7 @@ final case class IntervalFilter[-S](
   notContaining: Option[IntervalRule[S]] = None,
   notOverlapping: Option[IntervalRule[S]] = None,
   overlapping: Option[IntervalRule[S]] = None,
-  script: Option[zio.elasticsearch.script.Script] = None
+  script: Option[ScriptDefinition] = None
 ) {
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
     Obj(
@@ -134,17 +135,6 @@ sealed trait IntervalFuzzyRule[-S]
     with HasUseField[IntervalFuzzyRule, S] {
 
   /**
-   * Sets the `prefix_length` parameter for this `fuzzy` interval rule, the number of leading characters that are not
-   * considered for fuzzy matching.
-   *
-   * @param length
-   *   the number of leading characters to keep unchanged
-   * @return
-   *   a new instance of the interval rule with the `prefix_length` value set.
-   */
-  def prefixLength(length: Int): IntervalFuzzyRule[S]
-
-  /**
    * Sets the `fuzziness` parameter for this `fuzzy` interval rule, the maximum edit distance allowed for matching.
    *
    * @param value
@@ -154,6 +144,17 @@ sealed trait IntervalFuzzyRule[-S]
    *   a new instance of the interval rule with the `fuzziness` value set.
    */
   def fuzziness(value: Fuzziness): IntervalFuzzyRule[S]
+
+  /**
+   * Sets the `prefix_length` parameter for this `fuzzy` interval rule, the number of leading characters that are not
+   * considered for fuzzy matching.
+   *
+   * @param value
+   *   the number of leading characters to keep unchanged
+   * @return
+   *   a new instance of the interval rule with the `prefix_length` value set.
+   */
+  def prefixLength(value: Int): IntervalFuzzyRule[S]
 
   /**
    * Disables the `transpositions` parameter for this `fuzzy` interval rule, so that transposing two adjacent characters
@@ -187,7 +188,7 @@ private[elasticsearch] final case class IntervalFuzzy[S](
 
   def fuzziness(value: Fuzziness): IntervalFuzzyRule[S] = self.copy(fuzziness = Some(value))
 
-  def prefixLength(length: Int): IntervalFuzzyRule[S] = self.copy(prefixLength = Some(length))
+  def prefixLength(value: Int): IntervalFuzzyRule[S] = self.copy(prefixLength = Some(value))
 
   def transpositionsDisabled: IntervalFuzzyRule[S] = self.copy(transpositions = Some(false))
 
@@ -223,12 +224,12 @@ sealed trait IntervalMatchRule[-S]
    * Sets the `max_gaps` parameter for this `match` interval rule, the maximum number of positions allowed between the
    * matching terms.
    *
-   * @param g
+   * @param value
    *   the maximum number of positions between the matching terms
    * @return
    *   a new instance of the interval rule with the `max_gaps` value set.
    */
-  def maxGaps(g: Int): IntervalMatchRule[S]
+  def maxGaps(value: Int): IntervalMatchRule[S]
 
   /**
    * Requires that the matching terms appear in the order specified in the `query` string.
@@ -250,9 +251,9 @@ private[elasticsearch] final case class IntervalMatch[S](
 
   def analyzer(value: String): IntervalMatchRule[S] = self.copy(analyzer = Some(value))
 
-  def filter[S1 <: S](f: IntervalFilter[S1]): IntervalMatchRule[S1] = self.copy[S1](filter = Some(f))
+  def filter[S1 <: S](value: IntervalFilter[S1]): IntervalMatchRule[S1] = self.copy[S1](filter = Some(value))
 
-  def maxGaps(g: Int): IntervalMatchRule[S] = self.copy(maxGaps = Some(g))
+  def maxGaps(value: Int): IntervalMatchRule[S] = self.copy(maxGaps = Some(value))
 
   def orderedOn: IntervalMatchRule[S] = self.copy(ordered = Some(true))
 

@@ -16,8 +16,6 @@
 
 package zio.elasticsearch
 
-import org.apache.commons.lang3.StringUtils
-import org.apache.commons.lang3.StringUtils.equalsAny
 import zio.Chunk
 
 import java.nio.charset.StandardCharsets
@@ -27,7 +25,8 @@ private[elasticsearch] object IndexValidation {
     value.toLowerCase == value &&
       value.nonEmpty &&
       !invalidPrefixes.exists(value.startsWith) &&
-      !invalidChars.exists(StringUtils.contains(value, _)) &&
-      !equalsAny(value, ".", "..") &&
+      !invalidChars.exists(value.contains(_)) &&
+      value != "." &&
+      value != ".." &&
       value.getBytes(StandardCharsets.UTF_8).length <= 255
 }

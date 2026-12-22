@@ -8,23 +8,23 @@ The `Disjunction max` query returns documents that match one or more query claus
 
 In order to use the `Disjunction max` query import the following:
 ```scala
-import zio.elasticsearch.query.DisjunctionMax
-import zio.elasticsearch.ElasticQuery.disjunctionMax
+import zio.elasticsearch.query.DisjunctionMaxQuery
+import zio.elasticsearch.ElasticQuery._
 ```
 
 You can create a `Disjunction max` query using the `disjunctionMax` method this way:
 ```scala
-val query: DisjunctionMaxQuery = disjunctionMax(query = term(field = "stringField", value = "test"), queries = exists(field = "intField"), exists(field = "existsField"))
+val query: DisjunctionMaxQuery[Any] = disjunctionMax(term(field = "stringField", value = "test"), exists(field = "intField"), exists(field = "existsField"))
 ```
 
 You can create a [type-safe](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_zio_prelude_schema) `Disjunction max` query using the `disjunctionMax` method this way:
 ```scala
-val query: DisjunctionMaxQuery = disjunctionMax(query = term(field = Document.stringField, value = "test"), queries = exists(field = Document.intField), term(field = Document.termField, value = "test"))
+val query: DisjunctionMaxQuery[Document] = disjunctionMax(term(field = Document.stringField, value = "test"), exists(field = Document.intField), term(field = Document.stringField, value = "test"))
 ```
 
 If you want to change the `tieBreaker`, you can use `tieBreaker` method:
 ```scala
-val queryWithTieBreaker: DisjunctionMaxQuery = disjunctionMax(query = exists(field = "existsField"), queries = ids(values = "1", "2", "3"), term(field = "termField", value = "test")).tieBreaker(0.5f)
+val queryWithTieBreaker: DisjunctionMaxQuery[Any] = disjunctionMax(exists(field = "existsField"), ids("1", "2", "3"), term(field = "termField", value = "test")).tieBreaker(0.5f)
 ```
 
 You can find more information about `Disjunction max` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-dis-max-query.html).

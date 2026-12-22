@@ -22,7 +22,10 @@ import zio.schema.{AccessorBuilder, Schema}
 
 import scala.annotation.tailrec
 
-private[elasticsearch] final case class Field[-S, +A](parent: Option[Field[S, _]], name: String) { self =>
+final case class Field[-S, +A] private[elasticsearch] (
+  private[elasticsearch] val parent: Option[Field[S, _]],
+  private[elasticsearch] val name: String
+) { self =>
 
   /**
    * Creates a new [[Field]] that represents the path from this [[Field]] to the specified [[Field]].
@@ -59,16 +62,6 @@ private[elasticsearch] final case class Field[-S, +A](parent: Option[Field[S, _]
    */
   def raw[A1 >: A: ElasticPrimitive]: Field[S, A1] = suffix[A1]("raw")
 
-  override def toString: String = {
-    @tailrec
-    def loop(field: Field[_, _], acc: Chunk[String]): Chunk[String] = field match {
-      case Field(None, name)         => s"$name" +: acc
-      case Field(Some(parent), name) => loop(parent, s".$name" +: acc)
-    }
-
-    loop(self, Chunk.empty).mkString
-  }
-
   /**
    * Appends a suffix to the name of the [[Field]]. The type of the field's value is preserved.
    *
@@ -81,7 +74,27 @@ private[elasticsearch] final case class Field[-S, +A](parent: Option[Field[S, _]
    *   a new instance of the [[Field]] with the updated name.
    */
   def suffix[A1 >: A: ElasticPrimitive](suffix: String): Field[S, A1] =
-    self.copy(name = name + s".$suffix")
+    Field[S, A1](parent, name + s".$suffix")
+
+  override def toString: String = {
+    @tailrec
+    def loop(field: Field[_, _], acc: Chunk[String]): Chunk[String] = field match {
+      case Field(None, name)         => s"$name" +: acc
+      case Field(Some(parent), name) => loop(parent, s".$name" +: acc)
+    }
+
+    loop(self, Chunk.empty).mkString
+  }
+
+  // On Scala 2, a private constructor does not make the synthetic `apply` and `copy` private, so they are defined
+  // here to keep them out of the public API, as Scala 3 does.
+  private[elasticsearch] def copy[S1, A1](parent: Option[Field[S1, _]], name: String): Field[S1, A1] =
+    new Field(parent, name)
+}
+
+object Field {
+  private[elasticsearch] def apply[S, A](parent: Option[Field[S, _]], name: String): Field[S, A] =
+    new Field(parent, name)
 }
 
 object FieldAccessorBuilder extends AccessorBuilder {

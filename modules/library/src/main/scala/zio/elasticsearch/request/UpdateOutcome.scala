@@ -20,5 +20,6 @@ sealed abstract class UpdateOutcome
 
 object UpdateOutcome {
   case object Created extends UpdateOutcome
+  case object Noop    extends UpdateOutcome
   case object Updated extends UpdateOutcome
 }

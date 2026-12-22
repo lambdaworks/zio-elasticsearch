@@ -11,7 +11,7 @@ The `Elasticsearch.layer` can be provided using the following import:
 import zio.elasticsearch.Elasticsearch
 ```
 
-However, `Elasticsearch.layer` requires a dependency on the `ElasticExector`.
+However, `Elasticsearch.layer` requires a dependency on the `ElasticExecutor`.
 To provide the dependency on `ElasticExecutor`, you must pass one of the `ZLayer`s from the following import:
 
 ```scala

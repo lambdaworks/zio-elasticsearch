@@ -1,12 +1,15 @@
-version: '3.8'
-
 services:
   elasticsearch:
     image: elasticsearch:7.17.16
-    container_name: zio-elasticsearch-test
+    container_name: zio-elasticsearch-7-test
     ports:
       - "9200:9200"
     environment:
       discovery.type: "single-node"
       xpack.security.enabled: "false"
       ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf 'http://localhost:9200/_cluster/health?wait_for_status=yellow'"]
+      interval: 2s
+      timeout: 5s
+      retries: 60

@@ -36,6 +36,18 @@ val queryWithRegexp: IntervalsQuery[Any]   = intervals(field = "content", rule =
 val queryWithFuzzy: IntervalsQuery[Any]    = intervals(field = "content", rule = intervalFuzzy("target").fuzziness(Fuzziness.Auto))
 ```
 
+To match a part of a term literally, use `intervalContains`, `intervalStartsWith` or `intervalEndsWith`. Unlike in
+`intervalWildcard`, the `*` and `?` characters have no special meaning:
+```scala
+val queryWithContains: IntervalsQuery[Any] = intervals(field = "content", rule = intervalContains("arge"))
+```
+
+To combine rules, use `intervalAllOf` or `intervalAnyOf`:
+```scala
+val queryWithAllOf: IntervalsQuery[Any] =
+  intervals(field = "content", rule = intervalAllOf(intervalMatch("targetWord"), intervalPrefix("tar")))
+```
+
 If you want to require the matching terms to appear in the order specified, use the `orderedOn` method:
 ```scala
 val queryWithOrder: IntervalsQuery[Any] = intervals(field = "content", rule = intervalMatch("targetWord").orderedOn)

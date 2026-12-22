@@ -22,10 +22,10 @@ import zio.elasticsearch.highlights.Highlights.HighlightConfig
 import zio.json.ast.Json
 import zio.json.ast.Json.{Arr, Obj}
 
-private[elasticsearch] final case class Highlights(
-  fields: Chunk[HighlightField],
-  config: HighlightConfig = Map.empty,
-  explicitFieldOrder: Boolean = false
+final case class Highlights private[elasticsearch] (
+  private[elasticsearch] val fields: Chunk[HighlightField],
+  private[elasticsearch] val config: HighlightConfig = Map.empty,
+  private[elasticsearch] val explicitFieldOrder: Boolean = false
 ) { self =>
 
   /**
@@ -109,16 +109,32 @@ private[elasticsearch] final case class Highlights(
     } else {
       Obj("fields" -> Obj(fields.reverse.map(_.toStringJsonPair(fieldPath))))
     }
+
+  // On Scala 2, a private constructor does not make the synthetic `apply` and `copy` private, so they are defined
+  // here to keep them out of the public API, as Scala 3 does.
+  private[elasticsearch] def copy(
+    fields: Chunk[HighlightField] = fields,
+    config: HighlightConfig = config,
+    explicitFieldOrder: Boolean = explicitFieldOrder
+  ): Highlights =
+    new Highlights(fields, config, explicitFieldOrder)
 }
 
 object Highlights {
   type HighlightConfig = Map[String, Json]
+
+  private[elasticsearch] def apply(
+    fields: Chunk[HighlightField],
+    config: HighlightConfig = Map.empty[String, Json],
+    explicitFieldOrder: Boolean = false
+  ): Highlights =
+    new Highlights(fields, config, explicitFieldOrder)
 }
 
 private[elasticsearch] final case class HighlightField(field: String, config: HighlightConfig = Map.empty) {
 
+  def toJsonObj(fieldPath: Option[String]): Json = Obj(toStringJsonPair(fieldPath))
+
   def toStringJsonPair(fieldPath: Option[String]): (String, Obj) =
     fieldPath.map(_ + "." + field).getOrElse(field) -> Obj(Chunk.fromIterable(config))
-
-  def toJsonObj(fieldPath: Option[String]): Json = Obj(toStringJsonPair(fieldPath))
 }

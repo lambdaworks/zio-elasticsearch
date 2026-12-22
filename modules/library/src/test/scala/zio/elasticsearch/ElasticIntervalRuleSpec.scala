@@ -16,7 +16,10 @@
 
 package zio.elasticsearch
 
+import zio.NonEmptyChunk
 import zio.elasticsearch.ElasticIntervalRule.{
+  intervalAllOf,
+  intervalAnyOf,
   intervalContains,
   intervalEndsWith,
   intervalFilter,
@@ -356,6 +359,14 @@ object ElasticIntervalRuleSpec extends ZIOSpecDefault {
             intervalMatch("lambda").useField(TestDocument.stringField).useField(TestSubDocument.stringField)
           """
         })(Assertion.isLeft)
+      },
+      test("intervalAllOf and intervalAnyOf with rules of different types") {
+        val allOf = intervalAllOf(intervalMatch("a"), intervalPrefix("b"))
+        val anyOf = intervalAnyOf(intervalMatch("a"), intervalPrefix("b"))
+
+        val rules = NonEmptyChunk[IntervalRule[Any]](intervalMatch("a"), intervalPrefix("b"))
+
+        assert(allOf)(equalTo(intervalAllOf(rules))) && assert(anyOf)(equalTo(intervalAnyOf(rules)))
       },
       test("intervals accepts only rules defined for the field's document type") {
         assertZIO(typeCheck {

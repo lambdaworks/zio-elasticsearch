@@ -14,17 +14,17 @@ import zio.elasticsearch.ElasticQuery._
 
 You can create an `Exists` query using the `exists` method this way:
 ```scala
-val query: ExistsQuery = exists(field = "name")
+val query: ExistsQuery[Any] = exists(field = "name")
 ```
 
 Also, you can create a [type-safe](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_zio_prelude_schema) `Exists` query using the `exists` method this way:
 ```scala
-val query: ExistsQuery = exists(field = Document.name)
+val query: ExistsQuery[Document] = exists(field = Document.name)
 ```
 
 If you want to change the `boost`, you can use `boost` method:
 ```scala
-val queryWithBoost: ExistsQuery = exists(field = "name").boost(2.0)
+val queryWithBoost: ExistsQuery[Any] = exists(field = "name").boost(2.0)
 ```
 
 You can find more information about `Exists` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-exists-query.html#query-dsl-exists-query).

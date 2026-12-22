@@ -894,14 +894,14 @@ object ElasticQuerySpec extends ZIOSpecDefault {
         },
         test("geoBoundingBox") {
           val queryBasic =
-            geoBoundingBoxQuery(
+            geoBoundingBox(
               field = TestDocument.geoPointField,
               topLeft = GeoPoint(40.73, -74.1),
               bottomRight = GeoPoint(40.01, -71.12)
             )
 
           val queryWithBoost =
-            geoBoundingBoxQuery(
+            geoBoundingBox(
               field = TestDocument.geoPointField,
               topLeft = GeoPoint(40.73, -74.1),
               bottomRight = GeoPoint(40.01, -71.12)
@@ -909,14 +909,14 @@ object ElasticQuerySpec extends ZIOSpecDefault {
               .boost(1.5)
 
           val queryWithIgnoreUnmapped =
-            geoBoundingBoxQuery(
+            geoBoundingBox(
               field = TestDocument.geoPointField,
               topLeft = GeoPoint(40.73, -74.1),
               bottomRight = GeoPoint(40.01, -71.12)
             ).ignoreUnmappedTrue
 
           val queryWithName =
-            geoBoundingBoxQuery(
+            geoBoundingBox(
               field = TestDocument.geoPointField,
               topLeft = GeoPoint(40.73, -74.1),
               bottomRight = GeoPoint(40.01, -71.12)
@@ -924,7 +924,7 @@ object ElasticQuerySpec extends ZIOSpecDefault {
               .name("name")
 
           val queryWithValidationMethod =
-            geoBoundingBoxQuery(
+            geoBoundingBox(
               field = TestDocument.geoPointField,
               topLeft = GeoPoint(40.73, -74.1),
               bottomRight = GeoPoint(40.01, -71.12)
@@ -932,7 +932,7 @@ object ElasticQuerySpec extends ZIOSpecDefault {
               .validationMethod(IgnoreMalformed)
 
           val queryWithAllParams =
-            geoBoundingBoxQuery(
+            geoBoundingBox(
               field = TestDocument.geoPointField,
               topLeft = GeoPoint(40.73, -74.1),
               bottomRight = GeoPoint(40.01, -71.12)
@@ -3461,6 +3461,9 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryWithCaseInsensitive.toJson(fieldPath = None))(equalTo(expectedWithCaseInsensitive.toJson)) &&
           assert(queryWithAllParams.toJson(fieldPath = None))(equalTo(expectedWithAllParams.toJson))
         },
+        test("contains escapes wildcard characters") {
+          assert(contains("field", "50%*?").toJson(None))(equalTo(wildcard("field", "*50%\\*\\?*").toJson(None)))
+        },
         test("disjunctionMax") {
           val query               = disjunctionMax(exists("existsField"), ids("1", "2", "3"))
           val queryTs             = disjunctionMax(exists(TestDocument.stringField), ids("1", "2", "3"))
@@ -3727,40 +3730,40 @@ object ElasticQuerySpec extends ZIOSpecDefault {
         },
         test("geoBoundingBox") {
           val query =
-            geoBoundingBoxQuery(
+            geoBoundingBox(
               field = TestDocument.geoPointField,
               topLeft = GeoPoint(40.73, -74.1),
               bottomRight = GeoPoint(40.01, -71.12)
             )
           val queryWithBoost =
-            geoBoundingBoxQuery(
+            geoBoundingBox(
               field = TestDocument.geoPointField,
               topLeft = GeoPoint(40.73, -74.1),
               bottomRight = GeoPoint(40.01, -71.12)
             )
               .boost(1.5)
           val queryWithIgnoreUnmapped =
-            geoBoundingBoxQuery(
+            geoBoundingBox(
               field = TestDocument.geoPointField,
               topLeft = GeoPoint(40.73, -74.1),
               bottomRight = GeoPoint(40.01, -71.12)
             ).ignoreUnmappedTrue
           val queryWithName =
-            geoBoundingBoxQuery(
+            geoBoundingBox(
               field = TestDocument.geoPointField,
               topLeft = GeoPoint(40.73, -74.1),
               bottomRight = GeoPoint(40.01, -71.12)
             )
               .name("name")
           val queryWithValidationMethod =
-            geoBoundingBoxQuery(
+            geoBoundingBox(
               field = TestDocument.geoPointField,
               topLeft = GeoPoint(40.73, -74.1),
               bottomRight = GeoPoint(40.01, -71.12)
             )
               .validationMethod(IgnoreMalformed)
           val queryWithAllParams =
-            geoBoundingBoxQuery(
+            geoBoundingBox(
               field = TestDocument.geoPointField,
               topLeft = GeoPoint(40.73, -74.1),
               bottomRight = GeoPoint(40.01, -71.12)
@@ -4951,6 +4954,18 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(query.toJson(fieldPath = Some("nested")))(equalTo(expectedWithFieldPath.toJson)) &&
           assert(queryWithFields.toJson(fieldPath = Some("nested")))(equalTo(expectedWithFieldsAndFieldPath.toJson))
         },
+        test("multiMatch matchingType values") {
+          val types = List[(MultiMatchType, String)](
+            MultiMatchType.BestFields   -> "best_fields",
+            MultiMatchType.BoolPrefix   -> "bool_prefix",
+            MultiMatchType.CrossFields  -> "cross_fields",
+            MultiMatchType.MostFields   -> "most_fields",
+            MultiMatchType.Phrase       -> "phrase",
+            MultiMatchType.PhrasePrefix -> "phrase_prefix"
+          )
+
+          assert(types.map { case (matchingType, _) => matchingType.toString })(equalTo(types.map(_._2)))
+        },
         test("nested") {
           val query                   = nested(TestDocument.subDocumentList, matchAll)
           val queryWithNested         = nested(TestDocument.subDocumentList, nested("items", term("testField", "test")))
@@ -5117,6 +5132,54 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryWithInnerHitsEmpty.toJson(fieldPath = None))(equalTo(expectedWithInnerHitsEmpty.toJson)) &&
           assert(queryWithScoreMode.toJson(fieldPath = None))(equalTo(expectedWithScoreMode.toJson)) &&
           assert(queryWithAllParams.toJson(fieldPath = None))(equalTo(expectedWithAllParams.toJson))
+        },
+        test("nested with functionScore and termsSet") {
+          val query = nested(
+            "sub",
+            must(
+              functionScore(
+                expDecayFunction("date", origin = "now", scale = "1d").filter(term("a", "1")),
+                fieldValueFactor("likes"),
+                randomScoreFunction(1L),
+                randomScoreFunction(1L, "seed")
+              ).query(term("b", "2")),
+              termsSet(field = "tags", minimumShouldMatchField = "required", terms = "x")
+            )
+          )
+
+          val expected =
+            """
+              |{
+              |  "nested": {
+              |    "path": "sub",
+              |    "query": {
+              |      "bool": {
+              |        "must": [
+              |          {
+              |            "function_score": {
+              |              "functions": [
+              |                {
+              |                  "exp": { "sub.date": { "origin": "now", "scale": "1d" } },
+              |                  "filter": { "term": { "sub.a": { "value": "1" } } }
+              |                },
+              |                { "field_value_factor": { "field": "sub.likes" } },
+              |                { "random_score": { "seed": 1, "field": "_seq_no" } },
+              |                { "random_score": { "seed": 1, "field": "sub.seed" } }
+              |              ],
+              |              "query": { "term": { "sub.b": { "value": "2" } } }
+              |            }
+              |          },
+              |          {
+              |            "terms_set": { "sub.tags": { "terms": ["x"], "minimum_should_match_field": "sub.required" } }
+              |          }
+              |        ]
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(query.toJson(None))(equalTo(expected.toJson))
         },
         test("parentId") {
           val query                   = parentId("answer", "1")
@@ -5739,6 +5802,9 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryWithBoost.toJson(fieldPath = None))(equalTo(expectedWithBoost.toJson)) &&
           assert(queryWithCaseInsensitive.toJson(fieldPath = None))(equalTo(expectedWithCaseInsensitive.toJson)) &&
           assert(queryWithAllParams.toJson(fieldPath = None))(equalTo(expectedWithAllParams.toJson))
+        },
+        test("startsWith escapes wildcard characters") {
+          assert(startsWith("field", "50%*?").toJson(None))(equalTo(wildcard("field", "50%\\*\\?*").toJson(None)))
         },
         test("term") {
           val queryString              = term(TestDocument.stringField, "test")

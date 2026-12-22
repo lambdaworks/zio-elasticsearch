@@ -16,8 +16,8 @@ The `IDs` query can be created with `ids` method.
 
 To create a `IDs` query use the following method:
 ```scala
-val query: IdsQuery = ids("id1")
-val query: IdsQuery = ids("id1", "id2", "id3")
+val query: IdsQuery[Any] = ids("id1")
+val query: IdsQuery[Any] = ids("id1", "id2", "id3")
 ```
 
 You can find more information about `IDs` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-ids-query.html).

@@ -22,19 +22,6 @@ import zio.elasticsearch.mappings._
 object ElasticMapping {
 
   /**
-   * Constructs an instance of [[zio.elasticsearch.mappings.Mapping]] with the specified properties, used for creating
-   * an index with [[zio.elasticsearch.ElasticRequest.createIndex]] or for adding fields to existing indices with
-   * [[zio.elasticsearch.ElasticRequest.putMapping]].
-   *
-   * @param properties
-   *   the properties (fields) of the mapping
-   * @return
-   *   an instance of [[zio.elasticsearch.mappings.Mapping]] that represents the mapping.
-   */
-  final def mapping(properties: Property*): Mapping =
-    MappingOptions(properties = Chunk.fromIterable(properties), dynamic = None)
-
-  /**
    * Constructs a type-safe instance of [[zio.elasticsearch.mappings.BooleanProperty]] that maps the field as `boolean`.
    *
    * @param field
@@ -293,6 +280,19 @@ object ElasticMapping {
    */
   final def longProperty(field: String): NumericProperty =
     NumericPropertyOptions(name = field, `type` = "long", params = Chunk.empty)
+
+  /**
+   * Constructs an instance of [[zio.elasticsearch.mappings.Mapping]] with the specified properties, used for creating
+   * an index with [[zio.elasticsearch.ElasticRequest.createIndex]] or for adding fields to existing indices with
+   * [[zio.elasticsearch.ElasticRequest.putMapping]].
+   *
+   * @param properties
+   *   the properties (fields) of the mapping
+   * @return
+   *   an instance of [[zio.elasticsearch.mappings.Mapping]] that represents the mapping.
+   */
+  final def mapping(properties: Property*): Mapping =
+    MappingOptions(properties = Chunk.fromIterable(properties), dynamic = None)
 
   /**
    * Constructs a type-safe instance of [[zio.elasticsearch.mappings.NestedProperty]] that maps the field as `nested`.

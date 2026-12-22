@@ -6,7 +6,10 @@ on:
 jobs:
   auto-approve:
     runs-on: ubuntu-26.04
-    if: github.actor == 'scala-steward' || github.actor == 'renovate[bot]'
+    # The actor is whoever triggered the event, so the author of the pull request is checked as well.
+    if: >-
+      contains(fromJSON('["scala-steward", "renovate[bot]"]'), github.actor) &&
+      github.actor == github.event.pull_request.user.login
     steps:
       - name: Auto approve
         uses: hmarr/auto-approve-action@v4.0.0
