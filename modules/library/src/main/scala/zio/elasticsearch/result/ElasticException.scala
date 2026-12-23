@@ -25,6 +25,14 @@ class ElasticException(message: String) extends RuntimeException(message)
 final case class DecodingException(message: String) extends ElasticException(message)
 
 /**
+ * Returned when a mapping cannot be derived from a `Schema`.
+ *
+ * @param message
+ *   the description of every problem found, with the path of the field it relates to
+ */
+final case class MappingDerivationException(message: String) extends ElasticException(message)
+
+/**
  * An error returned by Elasticsearch, as found in the `root_cause` and `caused_by` fields of an error response.
  *
  * @param type

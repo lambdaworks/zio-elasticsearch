@@ -48,7 +48,7 @@ import zio.elasticsearch.domain.{
   TestNestedField,
   TestSubDocument
 }
-import zio.elasticsearch.mappings.DynamicMapping
+import zio.elasticsearch.mappings.{DynamicMapping, Mapping}
 import zio.elasticsearch.query.DistanceUnit.Kilometers
 import zio.elasticsearch.query.FunctionScoreFunction.{fieldValueFactor, randomScoreFunction, weightFunction}
 import zio.elasticsearch.query.GeoShapeRelation.{Contains, Disjoint, Within}
@@ -2177,6 +2177,48 @@ object HttpExecutorSpec extends IntegrationSpec {
             ) &&
             assert(jsonAt(indexSettings, "index", "number_of_shards"))(isSome(equalTo(Str("1")))) &&
             assert(jsonAt(indexSettings, "index", "number_of_replicas"))(isSome(equalTo(Str("0"))))
+        },
+        test("create index with a mapping derived from schema that matches the indexed documents") {
+          checkOnce(genTestDocument) { document =>
+            for {
+              mapping <- ZIO.fromEither(
+                           Mapping.fromSchema[TestDocument](
+                             keywordProperty(TestDocument.stringField),
+                             nestedProperty(TestDocument.subDocumentList, longProperty(TestSubDocument.intField))
+                           )
+                         )
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.createIndex(firstMappingSettingsIndex, mapping.dynamic(DynamicMapping.Strict))
+                   )
+              before <- Elasticsearch.execute(ElasticRequest.getMapping(firstMappingSettingsIndex))
+              _      <- Elasticsearch.execute(ElasticRequest.create(firstMappingSettingsIndex, document).refreshTrue)
+              after  <- Elasticsearch.execute(ElasticRequest.getMapping(firstMappingSettingsIndex))
+              found  <- Elasticsearch
+                         .execute(
+                           ElasticRequest.search(
+                             firstMappingSettingsIndex,
+                             ElasticQuery.term(TestDocument.stringField, document.stringField)
+                           )
+                         )
+                         .documentAs[TestDocument]
+              indexMapping = before.mapping(firstMappingSettingsIndex)
+              propertyType = (path: List[String]) => jsonAt(indexMapping, "properties" :: path ::: List("type"): _*)
+              subDocument  = List("subDocumentList", "properties")
+              nestedField  = subDocument ::: List("nestedField", "properties")
+            } yield assert(found)(equalTo(Chunk(document))) &&
+              assert(after.mapping(firstMappingSettingsIndex))(equalTo(indexMapping)) &&
+              assert(propertyType(List("stringField")))(isSome(equalTo(Str("keyword")))) &&
+              assert(propertyType(List("dateField")))(isSome(equalTo(Str("date")))) &&
+              assert(propertyType(List("geoPointField")))(isSome(equalTo(Str("geo_point")))) &&
+              assert(propertyType(List("vectorField")))(isSome(equalTo(Str("integer")))) &&
+              assert(propertyType(List("subDocumentList")))(isSome(equalTo(Str("nested")))) &&
+              assert(propertyType(subDocument :+ "intField"))(isSome(equalTo(Str("long")))) &&
+              assert(propertyType(subDocument :+ "stringField"))(isSome(equalTo(Str("text")))) &&
+              assert(propertyType(nestedField ::: List("stringField", "fields", "keyword")))(
+                isSome(equalTo(Str("keyword")))
+              ) &&
+              assert(propertyType(nestedField :+ "longField"))(isSome(equalTo(Str("long"))))
+          }
         },
         test("put mapping adds properties and fails on a conflicting change") {
           for {
