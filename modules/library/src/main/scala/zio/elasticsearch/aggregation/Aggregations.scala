@@ -57,11 +57,11 @@ sealed trait ElasticAggregation { self =>
 }
 
 /**
- * A single named aggregation. Any single aggregation can be used as a sub-aggregation of a `histogram` or a
- * `date_histogram` aggregation, any [[zio.elasticsearch.aggregation.MultiBucketSubAggregation]] can be used as a
- * sub-aggregation of the other multi-bucket aggregations, while only metric, bucket and sibling pipeline aggregations
- * can be used at the top level of a request or as a sub-aggregation of a
- * [[zio.elasticsearch.aggregation.SingleBucketAggregation]].
+ * A single named aggregation. Any [[zio.elasticsearch.aggregation.HistogramSubAggregation]] can be used as a
+ * sub-aggregation of a `histogram` or a `date_histogram` aggregation, any
+ * [[zio.elasticsearch.aggregation.MultiBucketSubAggregation]] can be used as a sub-aggregation of the other
+ * multi-bucket aggregations, while only metric, bucket, `composite` and sibling pipeline aggregations can be used at
+ * the top level of a request or as a sub-aggregation of a [[zio.elasticsearch.aggregation.SingleBucketAggregation]].
  *
  * Each aggregation declares its name, type, parameters and optional sub-aggregations, from which the JSON is built.
  */
@@ -90,12 +90,19 @@ sealed trait SingleElasticAggregation {
 }
 
 /**
+ * A single aggregation that can be used as a sub-aggregation of a `histogram` or a `date_histogram` aggregation: every
+ * single aggregation except a [[zio.elasticsearch.aggregation.CompositeAggregation]].
+ */
+sealed trait HistogramSubAggregation extends SingleElasticAggregation
+
+/**
  * A single aggregation that can be used as a sub-aggregation of any
  * [[zio.elasticsearch.aggregation.MultiBucketAggregation]]: every single aggregation except a
+ * [[zio.elasticsearch.aggregation.CompositeAggregation]] and a
  * [[zio.elasticsearch.aggregation.SequentialPipelineAggregation]], which requires a `histogram` or a `date_histogram`
  * parent.
  */
-sealed trait MultiBucketSubAggregation extends SingleElasticAggregation
+sealed trait MultiBucketSubAggregation extends HistogramSubAggregation
 
 /**
  * An aggregation that computes metrics from the values of the aggregated documents.
@@ -130,7 +137,7 @@ sealed trait SingleBucketAggregation extends BucketAggregation
 /**
  * An aggregation that works on the outputs of other aggregations instead of on documents.
  */
-sealed trait PipelineAggregation extends SingleElasticAggregation {
+sealed trait PipelineAggregation extends HistogramSubAggregation {
   private[elasticsearch] final def subAggregations: Chunk[SingleElasticAggregation] = Chunk.empty
 }
 
@@ -401,6 +408,69 @@ private[elasticsearch] final case class Cardinality(
     Params.field(field = field, format = None, missing = missing, script = script)
 }
 
+/**
+ * A multi-bucket aggregation that creates a bucket for each combination of the values of its sources, and pages through
+ * all of them.
+ *
+ * It is not a [[zio.elasticsearch.aggregation.MultiBucketAggregation]], because Elasticsearch does not allow it as a
+ * sub-aggregation of other multi-bucket aggregations. It can be used at the top level of a request, or as a
+ * sub-aggregation of a `filter` or a `nested` aggregation. Elasticsearch rejects it under other single-bucket
+ * aggregations, such as `missing` and `sampler`.
+ */
+sealed trait CompositeAggregation
+    extends SingleElasticAggregation
+    with ElasticAggregation
+    with HasMeta[CompositeAggregation]
+    with HasSize[CompositeAggregation]
+    with WithSubAgg[CompositeAggregation, MultiBucketSubAggregation] { self =>
+
+  /**
+   * Sets the `after` parameter for the [[zio.elasticsearch.aggregation.CompositeAggregation]], which returns only the
+   * buckets that come after the given key. To get the next page, pass the `afterKey` of the previous
+   * [[zio.elasticsearch.result.CompositeAggregationResult]], and keep the sources unchanged. To page through all
+   * buckets, use [[zio.elasticsearch.Elasticsearch.streamAggregation]].
+   *
+   * @param key
+   *   the value of each source, by source name
+   * @return
+   *   an instance of the [[zio.elasticsearch.aggregation.CompositeAggregation]] enriched with the `after` parameter.
+   */
+  def after(key: Map[String, Json]): CompositeAggregation
+
+  private[elasticsearch] final def singleAggregations: Chunk[SingleElasticAggregation] = Chunk.single(self)
+}
+
+private[elasticsearch] final case class Composite(
+  name: String,
+  sources: NonEmptyChunk[CompositeSource],
+  afterKey: Option[Map[String, Json]],
+  meta: Chunk[(String, Json)],
+  size: Option[Int],
+  subAggregations: Chunk[SingleElasticAggregation]
+) extends CompositeAggregation { self =>
+
+  def after(key: Map[String, Json]): CompositeAggregation =
+    self.copy(afterKey = Some(key))
+
+  def meta[B: ElasticPrimitive](key: String, value: B): CompositeAggregation =
+    self.copy(meta = Params.addMeta(self.meta, key, value.toJson))
+
+  def size(value: Int): CompositeAggregation =
+    self.copy(size = Some(value))
+
+  def withSubAgg(aggregation: MultiBucketSubAggregation): CompositeAggregation =
+    self.copy(subAggregations = subAggregations :+ aggregation)
+
+  private[elasticsearch] def aggregationType: String = "composite"
+
+  private[elasticsearch] def params: Json =
+    Params(
+      Some("sources" -> Arr(sources.toChunk.map(_.toJson))),
+      afterKey.map(key => "after" -> Obj(Chunk.fromIterable(key))),
+      size.map("size" -> _.toJson)
+    )
+}
+
 sealed trait CumulativeSumAggregation
     extends SequentialPipelineAggregation
     with HasFormat[CumulativeSumAggregation]
@@ -433,7 +503,7 @@ sealed trait DateHistogramAggregation
     with HasMinDocCount[DateHistogramAggregation]
     with HasNumericOrDateMissing[DateHistogramAggregation]
     with HasOrder[DateHistogramAggregation]
-    with WithSubAgg[DateHistogramAggregation, SingleElasticAggregation] {
+    with WithSubAgg[DateHistogramAggregation, HistogramSubAggregation] {
 
   /**
    * Sets the `extended_bounds` parameter for the [[zio.elasticsearch.aggregation.DateHistogramAggregation]]. Buckets
@@ -533,7 +603,7 @@ private[elasticsearch] final case class DateHistogram(
   def timeZone(value: ZoneId): DateHistogramAggregation =
     self.copy(timeZone = Some(value))
 
-  def withSubAgg(aggregation: SingleElasticAggregation): DateHistogramAggregation =
+  def withSubAgg(aggregation: HistogramSubAggregation): DateHistogramAggregation =
     self.copy(subAggregations = subAggregations :+ aggregation)
 
   private[elasticsearch] def aggregationType: String = "date_histogram"
@@ -1010,7 +1080,7 @@ sealed trait HistogramAggregation
     with HasMinDocCount[HistogramAggregation]
     with HasNumericMissing[HistogramAggregation]
     with HasOrder[HistogramAggregation]
-    with WithSubAgg[HistogramAggregation, SingleElasticAggregation] {
+    with WithSubAgg[HistogramAggregation, HistogramSubAggregation] {
 
   /**
    * Sets the `extended_bounds` parameter for the [[zio.elasticsearch.aggregation.HistogramAggregation]]. Buckets are
@@ -1089,7 +1159,7 @@ private[elasticsearch] final case class Histogram(
   def orderBy(order: AggregationOrder, orders: AggregationOrder*): HistogramAggregation =
     self.copy(order = self.order ++ (order +: Chunk.fromIterable(orders)))
 
-  def withSubAgg(aggregation: SingleElasticAggregation): HistogramAggregation =
+  def withSubAgg(aggregation: HistogramSubAggregation): HistogramAggregation =
     self.copy(subAggregations = subAggregations :+ aggregation)
 
   private[elasticsearch] def aggregationType: String = "histogram"

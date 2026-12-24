@@ -16,13 +16,14 @@
 
 package zio.elasticsearch
 
-import zio.elasticsearch.ElasticRequest.SearchRequest
+import zio.elasticsearch.ElasticRequest.{Search, SearchAndAggregate, SearchParams, SearchRequest}
+import zio.elasticsearch.aggregation.CompositeAggregation
 import zio.elasticsearch.executor.Executor
 import zio.elasticsearch.request.Executable
-import zio.elasticsearch.result.Item
+import zio.elasticsearch.result.{CompositeAggregationBucketResult, Item}
 import zio.schema.Schema
 import zio.stream.{Stream, ZStream}
-import zio.{RIO, Task, URLayer, ZIO, ZLayer}
+import zio.{Chunk, RIO, Task, URLayer, ZIO, ZLayer}
 
 trait Elasticsearch {
 
@@ -92,6 +93,53 @@ trait Elasticsearch {
    *   the first document that cannot be decoded as `A`.
    */
   def streamAs[A: Schema](request: SearchRequest, config: StreamConfig): Stream[Throwable, A]
+
+  /**
+   * Streams all buckets of a [[zio.elasticsearch.aggregation.CompositeAggregation]], computed for the documents that
+   * match the given [[zio.elasticsearch.ElasticRequest.SearchRequest]]. Each page is fetched with a separate request,
+   * using the `afterKey` of the previous page, so changes made to the index in the meantime can be visible in the
+   * following pages.
+   *
+   * Elasticsearch returns partial results by default when some shards fail, so buckets can be incomplete. To fail the
+   * stream instead, set `allowPartialSearchResults(false)` on the request.
+   *
+   * @param request
+   *   the [[zio.elasticsearch.ElasticRequest.SearchRequest]] to aggregate the documents of. Only its query, `minScore`,
+   *   `routing`, `preference`, `searchType` and `allowPartialSearchResults` are used. The options that affect the
+   *   returned documents (e.g. `from`, `size` and `sort`) are ignored, since no documents are returned, and so are
+   *   `terminateAfter` and `timeout`, which would apply to each page separately and could silently skip buckets.
+   * @param aggregation
+   *   the [[zio.elasticsearch.aggregation.CompositeAggregation]] to execute. Its `size` is the number of buckets
+   *   fetched with each page (`10` by default in Elasticsearch), and its `after` key, if set, is the starting point of
+   *   the stream.
+   * @return
+   *   a stream of [[zio.elasticsearch.result.CompositeAggregationBucketResult]].
+   */
+  def streamAggregation(
+    request: SearchRequest,
+    aggregation: CompositeAggregation
+  ): Stream[Throwable, CompositeAggregationBucketResult] = {
+    val params = request match {
+      case Search(params) =>
+        SearchParams(
+          selectors = params.selectors,
+          query = params.query,
+          allowPartialSearchResults = params.allowPartialSearchResults,
+          minScore = params.minScore,
+          preference = params.preference,
+          routing = params.routing,
+          searchType = params.searchType,
+          size = Some(0)
+        )
+    }
+
+    ZStream.paginateChunkZIO(aggregation) { current =>
+      execute(SearchAndAggregate(current, params)).asCompositeAggregation(aggregation.name).map {
+        case Some(page) => (page.buckets, page.afterKey.map(current.after))
+        case None       => (Chunk.empty, None)
+      }
+    }
+  }
 }
 
 object Elasticsearch {
@@ -117,6 +165,15 @@ object Elasticsearch {
    */
   final def streamAs[A: Schema](request: SearchRequest, config: StreamConfig): ZStream[Elasticsearch, Throwable, A] =
     ZStream.serviceWithStream[Elasticsearch](_.streamAs[A](request, config))
+
+  /**
+   * Accessor for [[Elasticsearch.streamAggregation]].
+   */
+  final def streamAggregation(
+    request: SearchRequest,
+    aggregation: CompositeAggregation
+  ): ZStream[Elasticsearch, Throwable, CompositeAggregationBucketResult] =
+    ZStream.serviceWithStream[Elasticsearch](_.streamAggregation(request, aggregation))
 
   lazy val layer: URLayer[Executor, Elasticsearch] =
     ZLayer.fromFunction((executor: Executor) => executor.elasticsearch)

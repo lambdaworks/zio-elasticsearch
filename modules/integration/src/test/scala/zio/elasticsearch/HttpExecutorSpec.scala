@@ -27,6 +27,7 @@ import zio.elasticsearch.ElasticSuggester.{completionSuggester, phraseSuggester,
 import zio.elasticsearch.aggregation.{
   AggregationOrder,
   CalendarInterval,
+  CompositeSource,
   DateHistogramBounds,
   DateRangeBound,
   FixedInterval,
@@ -53,6 +54,7 @@ import zio.elasticsearch.query.DistanceUnit.Kilometers
 import zio.elasticsearch.query.FunctionScoreFunction.{fieldValueFactor, randomScoreFunction, weightFunction}
 import zio.elasticsearch.query.GeoShapeRelation.{Contains, Disjoint, Within}
 import zio.elasticsearch.query.MultiMatchType._
+import zio.elasticsearch.query.sort.Missing.First
 import zio.elasticsearch.query.sort.SortMode.Max
 import zio.elasticsearch.query.sort.SortOrder._
 import zio.elasticsearch.query.sort.SourceType.NumberType
@@ -82,6 +84,8 @@ import zio.elasticsearch.request.{
 import zio.elasticsearch.result.{
   BucketMetricValueAggregationResult,
   CompletionSuggestOption,
+  CompositeAggregationBucketResult,
+  CompositeAggregationResult,
   DateHistogramAggregationBucketResult,
   DateHistogramAggregationResult,
   DateRangeAggregationBucketResult,
@@ -210,6 +214,145 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
+        test("composite aggregation with sub aggregation, paged with the after key") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
+              for {
+                _ <- indexHistogramDocuments(
+                       firstDocumentId  -> firstDocument,
+                       secondDocumentId -> secondDocument,
+                       thirdDocumentId  -> thirdDocument
+                     )
+                aggregation =
+                  compositeAggregation(
+                    "aggregation",
+                    CompositeSource.terms("name", TestDocument.stringField.keyword),
+                    CompositeSource
+                      .dateHistogram("month", TestDocument.dateField, CalendarInterval.Month)
+                      .format("yyyy-MM")
+                      .order(Desc)
+                  ).size(2).withSubAgg(maxAggregation("subAggregation", TestDocument.intField))
+                firstPage <- Elasticsearch
+                               .execute(ElasticRequest.aggregate(firstSearchIndex, aggregation))
+                               .asCompositeAggregation("aggregation")
+                               .someOrFailException
+                afterKey   <- ZIO.fromOption(firstPage.afterKey).orElseFail(new NoSuchElementException("after_key"))
+                secondPage <- Elasticsearch
+                                .execute(ElasticRequest.aggregate(firstSearchIndex, aggregation.after(afterKey)))
+                                .asCompositeAggregation("aggregation")
+              } yield {
+                def bucket(name: String, month: String, max: Double) =
+                  CompositeAggregationBucketResult(
+                    key = Map("name" -> Str(name), "month" -> Str(month)),
+                    docCount = 1,
+                    subAggregations = Map("subAggregation" -> MaxAggregationResult(value = Some(max)))
+                  )
+
+                assert(firstPage)(
+                  equalTo(
+                    CompositeAggregationResult(
+                      afterKey = Some(Map("name" -> Str("a"), "month" -> Str("2024-01"))),
+                      buckets = Chunk(bucket("a", "2024-03", 40), bucket("a", "2024-01", 10))
+                    )
+                  )
+                ) &&
+                assert(secondPage.map(_.buckets))(isSome(equalTo(Chunk(bucket("b", "2024-01", 25)))))
+              }
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("composite aggregation streamed over all pages, with a null value in the keys") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>
+              for {
+                _ <- indexHistogramDocuments(
+                       firstDocumentId  -> firstDocument,
+                       secondDocumentId -> secondDocument,
+                       thirdDocumentId  -> thirdDocument
+                     )
+                aggregation =
+                  compositeAggregation(
+                    "aggregation",
+                    CompositeSource.terms("unmapped", "unmappedField").missingBucket.missingOrder(First),
+                    CompositeSource.histogram("int", TestDocument.intField, 10)
+                  ).size(1)
+                buckets <- Elasticsearch
+                             .streamAggregation(
+                               ElasticRequest.search(firstSearchIndex, range(TestDocument.intField).gte(20)),
+                               aggregation
+                             )
+                             .runCollect
+              } yield assert(buckets.map(bucket => (bucket.key("unmapped"), bucket.key("int"), bucket.docCount)))(
+                equalTo(Chunk[(Json, Json, Long)]((Json.Null, Num(20.0), 1L), (Json.Null, Num(40.0), 1L)))
+              )
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("composite aggregation with geotile grid source inside a nested aggregation and at the top level") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            val mapping =
+              """
+                |{
+                |  "mappings": {
+                |    "properties": {
+                |      "geoPointField": { "type": "geo_point" },
+                |      "subDocumentList": { "type": "nested" }
+                |    }
+                |  }
+                |}
+                |""".stripMargin
+            val subDocuments = List(1, 1, 2).map(intField =>
+              TestSubDocument(
+                stringField = "sub",
+                nestedField = TestNestedField("nested", 1L),
+                intField = intField,
+                intFieldList = Nil
+              )
+            )
+
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex, mapping))
+              _ <- Elasticsearch.execute(
+                     ElasticRequest
+                       .upsert[TestDocument](
+                         firstSearchIndex,
+                         documentId,
+                         document.copy(geoPointField = GeoPoint(52.37, 4.89), subDocumentList = subDocuments)
+                       )
+                       .refreshTrue
+                   )
+              aggregation =
+                compositeAggregation(
+                  "tiles",
+                  CompositeSource
+                    .geotileGrid("tile", TestDocument.geoPointField)
+                    .bounds(topLeft = GeoPoint(53, 4), bottomRight = GeoPoint(52, 5))
+                    .precision(8)
+                ).withAgg(
+                  nestedAggregation("nested", TestDocument.subDocumentList).withSubAgg(
+                    compositeAggregation("ints", CompositeSource.terms("int", "subDocumentList.intField"))
+                  )
+                )
+              result <- Elasticsearch.execute(ElasticRequest.aggregate(firstSearchIndex, aggregation))
+              tiles  <- result.asCompositeAggregation("tiles")
+              nested <- result
+                          .asNestedAggregation("nested")
+                          .someOrFail(new NoSuchElementException("nested"))
+              ints <- ZIO.fromEither(nested.subAggregationAs[CompositeAggregationResult]("ints"))
+            } yield assert(tiles.map(_.buckets.map(bucket => bucket.key -> bucket.docCount)))(
+              isSome(equalTo(Chunk(Map[String, Json]("tile" -> Str("8/131/84")) -> 1L)))
+            ) &&
+              assert(ints.map(_.buckets.map(bucket => bucket.key -> bucket.docCount)))(
+                isSome(
+                  equalTo(Chunk(Map[String, Json]("int" -> Num(1)) -> 2L, Map[String, Json]("int" -> Num(2)) -> 1L))
+                )
+              )
+          }
+        } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie),
         test("date histogram aggregation with parent and sibling pipeline aggregations") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument, thirdDocumentId, thirdDocument) =>

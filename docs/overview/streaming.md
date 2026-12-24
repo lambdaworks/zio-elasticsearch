@@ -66,6 +66,23 @@ val scrollStream: ZStream[Elasticsearch, Throwable, Item]  =
   Elasticsearch.stream(request, StreamConfig.Scroll)
 ```
 
+## Streaming aggregation buckets
+
+All buckets of a [`Composite`](https://lambdaworks.github.io/zio-elasticsearch/overview/aggregations/elastic_aggregation_composite) aggregation can be streamed with the `streamAggregation` method, which fetches the pages using the `after_key` that Elasticsearch returns.
+The buckets are computed for the documents that match the `SearchRequest`, and the `size` of the aggregation sets the number of buckets per page:
+
+```scala
+val aggregation: CompositeAggregation =
+  compositeAggregation(name = "users", source = CompositeSource.terms(name = "name", field = User.name.keyword)).size(1000)
+
+val buckets: ZStream[Elasticsearch, Throwable, CompositeAggregationBucketResult] =
+  Elasticsearch.streamAggregation(ElasticRequest.search(IndexName("index"), ElasticQuery.matchAll), aggregation)
+```
+
+Every page is a separate search without a point in time, so changes made to the index while streaming can be visible in the following pages.
+Of the `SearchRequest`, only the query, `minScore`, `routing`, `preference`, `searchType` and `allowPartialSearchResults` are used. The options that affect the returned documents, as well as `terminateAfter` and `timeout`, are ignored.
+Elasticsearch returns partial results by default when some shards fail, so set `allowPartialSearchResults(false)` if the stream should fail instead of returning incomplete buckets.
+
 ## Slicing
 
 Large result sets can be read faster by splitting the stream into slices that are read concurrently, using the `withSlices` method.

@@ -46,6 +46,7 @@ object AggregationResult {
       AvgAggregationResult,
       BucketMetricValueAggregationResult,
       CardinalityAggregationResult,
+      CompositeAggregationResult,
       DateHistogramAggregationResult,
       DateRangeAggregationResult,
       DerivativeAggregationResult,
@@ -235,6 +236,53 @@ object CardinalityAggregationResult extends AggregationResultDecoder[Cardinality
         value <- fields.required[Long]("value")
         meta  <- fields.meta
       } yield CardinalityAggregationResult(value = value, meta = meta)
+    )
+}
+
+/**
+ * The result of a `composite` aggregation.
+ *
+ * @param afterKey
+ *   the key to pass to `after` of the aggregation to get the next page, or `None` if there are no more buckets
+ */
+final case class CompositeAggregationResult private[elasticsearch] (
+  afterKey: Option[Map[String, Json]],
+  buckets: Chunk[CompositeAggregationBucketResult],
+  meta: Map[String, Json] = Map.empty
+) extends MultiBucketAggregationResult[CompositeAggregationBucketResult]
+
+object CompositeAggregationResult extends AggregationResultDecoder[CompositeAggregationResult]("composite") {
+  private[elasticsearch] implicit val decoder: JsonDecoder[CompositeAggregationResult] =
+    ResultFields.decoder(fields =>
+      for {
+        afterKey <- fields.optional[Map[String, Json]]("after_key")
+        buckets  <- fields.buckets[CompositeAggregationBucketResult]
+        meta     <- fields.meta
+      } yield CompositeAggregationResult(afterKey = afterKey, buckets = buckets, meta = meta)
+    )
+}
+
+/**
+ * A bucket of a [[CompositeAggregationResult]].
+ *
+ * @param key
+ *   the value of each source, by source name. It is `Json.Null` for documents without a value, if `missingBucket` is
+ *   enabled for the source.
+ */
+final case class CompositeAggregationBucketResult private[elasticsearch] (
+  key: Map[String, Json],
+  docCount: Long,
+  subAggregations: Map[String, AggregationResult]
+) extends AggregationBucketResult[Map[String, Json]]
+
+object CompositeAggregationBucketResult {
+  private[elasticsearch] implicit val decoder: JsonDecoder[CompositeAggregationBucketResult] =
+    ResultFields.decoder(fields =>
+      for {
+        key             <- fields.required[Map[String, Json]]("key")
+        docCount        <- fields.docCount
+        subAggregations <- fields.subAggregations
+      } yield CompositeAggregationBucketResult(key = key, docCount = docCount, subAggregations = subAggregations)
     )
 }
 

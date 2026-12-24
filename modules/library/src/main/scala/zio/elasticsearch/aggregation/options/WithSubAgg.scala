@@ -23,7 +23,7 @@ private[elasticsearch] trait WithSubAgg[A <: WithSubAgg[A, S], S] {
    * have unique names.
    *
    * A `histogram` or a `date_histogram` aggregation accepts any
-   * [[zio.elasticsearch.aggregation.SingleElasticAggregation]], the other multi-bucket aggregations accept any
+   * [[zio.elasticsearch.aggregation.HistogramSubAggregation]], the other multi-bucket aggregations accept any
    * [[zio.elasticsearch.aggregation.MultiBucketSubAggregation]], since sequential pipeline aggregations (e.g.
    * `cumulative_sum` or `derivative`) require a histogram parent, while a
    * [[zio.elasticsearch.aggregation.SingleBucketAggregation]] accepts any
