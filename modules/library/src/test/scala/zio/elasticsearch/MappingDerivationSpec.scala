@@ -363,6 +363,22 @@ object MappingDerivationSpec extends ZIOSpecDefault {
           ) &&
           assert(derive[Annotated](keywordProperty(Annotated.secret)))(isLeft(containsString("`secret`")))
         },
+        test("reports properties inside of primitives and simple enumerations") {
+          assert(
+            derive[Others](
+              objectProperty("optional", keywordProperty("first")),
+              nestedProperty("chunk", keywordProperty("second")),
+              objectProperty("color", keywordProperty("third")),
+              objectProperty("email"),
+              keywordProperty("email.fourth")
+            )
+          )(
+            isLeft(
+              containsString("`optional.first`") && containsString("`chunk.second`") &&
+                containsString("`color.third`") && containsString("`email.fourth`")
+            )
+          )
+        },
         test("reports document types that are not records") {
           assert(derive[String]())(isLeft(containsString("must be a case class"))) &&
           assert(derive[Shape]())(isLeft(containsString("must be a case class")))

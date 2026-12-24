@@ -143,6 +143,11 @@ private[mappings] object MappingDerivation {
       element match {
         case record: Schema.Record[_] =>
           deriveProperties(record, inner, s"$path.", parents, onlyOverridden = isRecursive(record, parents)).map(create)
+        // encoded as single values, so there are no fields inside of them
+        case _: Schema.Primitive[_] =>
+          leaf(create(inner))
+        case enum0: Schema.Enum[_] if isSimpleEnum(enum0) =>
+          leaf(create(inner))
         case _ =>
           Right(create(inner))
       }
@@ -165,7 +170,7 @@ private[mappings] object MappingDerivation {
             Left(Chunk(s"`$path` has a recursive or too deeply nested type and must be overridden"))
           case _: Schema.Record[_] =>
             withProperties(properties => objectProperty(name, properties: _*))
-          case enum0: Schema.Enum[_] if enum0.annotations.exists(_.isInstanceOf[simpleEnum]) =>
+          case enum0: Schema.Enum[_] if isSimpleEnum(enum0) =>
             leaf(keywordProperty(name))
           case Schema.Primitive(standardType, _) =>
             primitiveProperty(name, standardType) match {
@@ -198,6 +203,9 @@ private[mappings] object MappingDerivation {
       // all other types are encoded as strings that are not full text
       case _ => Some(keywordProperty(name))
     }
+
+  private def isSimpleEnum(enum0: Schema.Enum[_]): Boolean =
+    enum0.annotations.exists(_.isInstanceOf[simpleEnum])
 
   private def isRecursive(record: Schema.Record[_], parents: List[Schema.Record[_]]): Boolean =
     parents.size >= MaxDepth || parents.exists(isSameType(record, _, ComparedLevels))

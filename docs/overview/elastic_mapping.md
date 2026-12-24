@@ -109,6 +109,8 @@ Fields are mapped by their type, based on how the document is encoded to JSON:
 | `Option`, `List`, `Set`, `Chunk` and other sequences                       | the type of their elements                                            |
 | `Map`, `Either`, tuples, enumerations with data, recursive types, `ZonedDateTime` | none, must be overridden                                       |
 
+`BigInt` values are encoded as plain numbers, and Elasticsearch rejects documents with values outside of the `long` range in a `long` field. If you expect such values, override the field, for example with `keywordProperty`.
+
 Names set with `@fieldName` are used, and fields annotated with `@transientField` are skipped.
 
 To map some fields differently, pass their properties to `fromSchema`. They are matched to the fields of the document by their paths, so you can use the same type-safe fields as in queries:

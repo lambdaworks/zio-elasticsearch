@@ -55,6 +55,9 @@ object Mapping {
    * Types without an unambiguous field type (maps, eithers, tuples, enumerations with data, dynamic and recursive
    * types, and `ZonedDateTime`, which is encoded with its zone ID) must be overridden.
    *
+   * `BigInt` is mapped as `long`, so it must be overridden, for example as `keyword`, if values outside of the `long`
+   * range are expected.
+   *
    * @param overrides
    *   the properties to use instead of the derived ones, matched to the fields of the document by their paths. An
    *   `object` or `nested` property keeps the derived properties of the field, with its own properties overriding them.
