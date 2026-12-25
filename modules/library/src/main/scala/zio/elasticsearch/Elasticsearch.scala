@@ -100,6 +100,9 @@ trait Elasticsearch {
    * using the `afterKey` of the previous page, so changes made to the index in the meantime can be visible in the
    * following pages.
    *
+   * A `bucketSort` sub-aggregation works on each page separately, not on all of the streamed buckets. For example, if
+   * its `size` is `1`, the stream contains one bucket per page, not one overall.
+   *
    * Elasticsearch returns partial results by default when some shards fail, so buckets can be incomplete. To fail the
    * stream instead, set `allowPartialSearchResults(false)` on the request.
    *

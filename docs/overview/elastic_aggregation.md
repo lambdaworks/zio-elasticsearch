@@ -120,7 +120,7 @@ missingAggregation(name = "missingAggregation", field = "age").withSubAgg(bucket
 termsAggregation(name = "termsAggregation", field = "name.first_name.keyword").withSubAgg(cumulativeSumAggregation(name = "cumulativeSum", bucketsPath = "_count"))
 ```
 
-A `composite` aggregation cannot be a sub-aggregation of another multi-bucket aggregation, which is also rejected at compile time. Elasticsearch accepts it at the top level of a request, and as a sub-aggregation of a `filter` or a `nested` aggregation.
+A `composite` aggregation cannot be directly under another multi-bucket aggregation, which is also rejected at compile time. Elasticsearch accepts it at the top level of a request, and as a sub-aggregation of a `filter` or a `nested` aggregation, as long as that parent is not inside of a multi-bucket aggregation, which is not checked at compile time.
 
 Every aggregation also supports the `meta` method, which adds custom metadata that Elasticsearch returns together with the aggregation result:
 

@@ -80,6 +80,7 @@ val buckets: ZStream[Elasticsearch, Throwable, CompositeAggregationBucketResult]
 ```
 
 Every page is a separate search without a point in time, so changes made to the index while streaming can be visible in the following pages.
+For the same reason, a `bucketSort` sub-aggregation sorts and limits the buckets of each page separately, not all of the streamed buckets.
 Of the `SearchRequest`, only the query, `minScore`, `routing`, `preference`, `searchType` and `allowPartialSearchResults` are used. The options that affect the returned documents, as well as `terminateAfter` and `timeout`, are ignored.
 Elasticsearch returns partial results by default when some shards fail, so set `allowPartialSearchResults(false)` if the stream should fail instead of returning incomplete buckets.
 

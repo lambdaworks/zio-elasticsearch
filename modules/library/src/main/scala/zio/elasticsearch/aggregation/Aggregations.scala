@@ -414,8 +414,9 @@ private[elasticsearch] final case class Cardinality(
  *
  * It is not a [[zio.elasticsearch.aggregation.MultiBucketAggregation]], because Elasticsearch does not allow it as a
  * sub-aggregation of other multi-bucket aggregations. It can be used at the top level of a request, or as a
- * sub-aggregation of a `filter` or a `nested` aggregation. Elasticsearch rejects it under other single-bucket
- * aggregations, such as `missing` and `sampler`.
+ * sub-aggregation of a `filter` or a `nested` aggregation that is not inside of a multi-bucket aggregation.
+ * Elasticsearch rejects it under other single-bucket aggregations, such as `missing` and `sampler`, and under a
+ * `filter` or a `nested` aggregation inside of a multi-bucket aggregation, which is not checked at compile time.
  */
 sealed trait CompositeAggregation
     extends SingleElasticAggregation

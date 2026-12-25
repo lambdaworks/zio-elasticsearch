@@ -114,7 +114,9 @@ val aggregationWithSubAgg: CompositeAggregation =
   aggregation.withSubAgg(maxAggregation(name = "maxAggregation", field = Document.intField))
 ```
 
-A `Composite` aggregation can itself be a sub-aggregation only of a `Filter` or a `Nested` aggregation. Using it under another multi-bucket aggregation is rejected at compile time, while Elasticsearch rejects it under other single-bucket aggregations.
+A `BucketSort` sub-aggregation works on each page separately, not on all of the buckets. For example, if its `size` is `1`, `Elasticsearch.streamAggregation` returns one bucket per page, not one overall.
+
+A `Composite` aggregation can itself be a sub-aggregation only of a `Filter` or a `Nested` aggregation. Using it directly under another multi-bucket aggregation is rejected at compile time, while Elasticsearch rejects it under other single-bucket aggregations. The `Filter` or `Nested` parent cannot be inside of a multi-bucket aggregation either (e.g. `Terms` -> `Filter` -> `Composite`), which compiles, but Elasticsearch rejects it.
 
 If you want to add custom metadata, which Elasticsearch returns together with the aggregation result, you can use `meta` method:
 ```scala
