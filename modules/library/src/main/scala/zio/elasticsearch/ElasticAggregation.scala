@@ -1063,6 +1063,18 @@ object ElasticAggregation {
     )
 
   /**
+   * Constructs an instance of [[zio.elasticsearch.aggregation.TopHitsAggregation]] using the specified name. Returns
+   * ranked documents per bucket or across the search when used at the top level.
+   *
+   * @param name
+   *   aggregation name
+   * @return
+   *   an instance of [[zio.elasticsearch.aggregation.TopHitsAggregation]]
+   */
+  final def topHitsAggregation(name: String): TopHitsAggregation =
+    TopHits(name, Chunk.empty, None, None, Chunk.empty, Chunk.empty, Chunk.empty, None)
+
+  /**
    * Constructs a type-safe instance of [[zio.elasticsearch.aggregation.ValueCountAggregation]] using the specified
    * parameters.
    *
