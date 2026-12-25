@@ -85,6 +85,58 @@ val title = textProperty("title").fields(keywordProperty("raw"))
 // val invalid = textProperty("title").fields(keywordProperty("raw").fields(keywordProperty("lower")))
 ```
 
+### Deriving a mapping from a schema
+
+Instead of writing the mapping of a document by hand, you can derive it from the document's `Schema` with `Mapping.fromSchema`:
+```scala
+import zio.elasticsearch.mappings.Mapping
+import zio.elasticsearch.result.MappingDerivationException
+
+val derived: Either[MappingDerivationException, Mapping] = Mapping.fromSchema[User]()
+```
+
+Fields are mapped by their type, based on how the document is encoded to JSON:
+
+| Scala type                                                                 | Elasticsearch type                                                    |
+|----------------------------------------------------------------------------|-----------------------------------------------------------------------|
+| `String`                                                                   | `text`, with a `keyword` multi-field that has `ignore_above` of `256` |
+| `Boolean`, `Byte`, `Short`, `Int`, `Long`, `Float`, `Double`               | `boolean`, `byte`, `short`, `integer`, `long`, `float`, `double`      |
+| `BigInt`, `BigDecimal`                                                     | `long`, `double`                                                      |
+| `Instant`, `LocalDate`, `LocalDateTime`, `OffsetDateTime`                  | `date`                                                                |
+| `UUID`, `Char`, other date and time types, enumerations of case objects    | `keyword`                                                             |
+| `GeoPoint`                                                                 | `geo_point`                                                           |
+| case classes                                                               | `object`                                                              |
+| `Option`, `List`, `Set`, `Chunk` and other sequences                       | the type of their elements                                            |
+| `Map`, `Either`, tuples, enumerations with data, recursive types, `ZonedDateTime` | none, must be overridden                                       |
+
+`BigInt` values are encoded as plain numbers, and Elasticsearch rejects documents with values outside of the `long` range in a `long` field. If you expect such values, override the field, for example with `keywordProperty`.
+
+Names set with `@fieldName` are used, and fields annotated with `@transientField` are skipped.
+
+To map some fields differently, pass their properties to `fromSchema`. They are matched to the fields of the document by their paths, so you can use the same type-safe fields as in queries:
+```scala
+val withOverrides: Either[MappingDerivationException, Mapping] =
+  Mapping.fromSchema[User](
+    keywordProperty(User.email),
+    textProperty(User.address / Address.street).analyzer("english")
+  )
+```
+
+An `object` or `nested` property keeps the derived properties of the field, and its own properties override them. This is also how to override fields of the elements of a collection:
+```scala
+// `orders` is a `List[Order]`: all fields of `Order` are mapped, `Order.code` as a keyword
+val withNested: Either[MappingDerivationException, Mapping] =
+  Mapping.fromSchema[Customer](nestedProperty(Customer.orders, keywordProperty(Order.code)))
+```
+
+If a field has a type without a default mapping and is not overridden, or an override does not match any field, the result is a `MappingDerivationException` that lists all such fields. For example, a `Map` can be mapped as an object with dynamic properties, and a `ZonedDateTime`, which is encoded with its zone ID (`2020-01-01T10:15:30+01:00[Europe/Paris]`), as a `keyword`:
+```scala
+val mapped: Either[MappingDerivationException, Mapping] =
+  Mapping.fromSchema[Event](objectProperty(Event.attributes), keywordProperty(Event.createdAt))
+```
+
+For a recursive type, an `object` or `nested` override ends the recursion: only the properties passed to it are mapped.
+
 ## Settings
 
 Index settings are described with the `IndexSettings` data type, built from `IndexSettings.empty`:

@@ -60,6 +60,22 @@ object Property {
       case index => params.updated(index, name -> value)
     }
 
+  private[mappings] def rename(property: Property, name: String): Property =
+    property match {
+      case property: BooleanPropertyOptions           => property.copy(name = name)
+      case property: DatePropertyOptions              => property.copy(name = name)
+      case property: DenseVectorPropertyOptions       => property.copy(name = name)
+      case property: GeoPointPropertyOptions          => property.copy(name = name)
+      case property: GeoShapePropertyOptions          => property.copy(name = name)
+      case property: KeywordPropertyOptions           => property.copy(name = name)
+      case property: KeywordPropertyWithFieldsOptions => property.copy(name = name)
+      case property: NestedPropertyOptions            => property.copy(name = name)
+      case property: NumericPropertyOptions           => property.copy(name = name)
+      case property: ObjectPropertyOptions            => property.copy(name = name)
+      case property: TextPropertyOptions              => property.copy(name = name)
+      case property: TextPropertyWithFieldsOptions    => property.copy(name = name)
+    }
+
   /**
    * Encodes the properties by name. When several properties have the same name, the last one wins.
    */
