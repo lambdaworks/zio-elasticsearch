@@ -3,11 +3,13 @@ package zio.elasticsearch
 import zio.elasticsearch.ElasticAggregation._
 import zio.elasticsearch.ElasticQuery.term
 import zio.elasticsearch.aggregation._
+import zio.elasticsearch.data.GeoPoint
 import zio.elasticsearch.domain.{TestDocument, TestSubDocument}
 import zio.elasticsearch.query.sort.SortOrder.{Asc, Desc}
-import zio.elasticsearch.query.sort.{SortByFieldOptions, SortOrder}
+import zio.elasticsearch.query.sort.{Missing => SortMissing, SortByFieldOptions, SortOrder}
 import zio.elasticsearch.script.Script
 import zio.elasticsearch.utils._
+import zio.json.ast.Json
 import zio.json.ast.Json.{Num, Obj, Str}
 import zio.test.Assertion.{equalTo, isLeft, isRight}
 import zio.test._
@@ -377,6 +379,60 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                 meta = Chunk("unit" -> Str("users")),
                 missing = Some(Str("N/A")),
                 script = Some(Script("_value.toLowerCase()"))
+              )
+            )
+          )
+        },
+        test("composite") {
+          val aggregation   = compositeAggregation("aggregation", CompositeSource.terms("name", "stringField"))
+          val aggregationTs =
+            compositeAggregation(
+              "aggregation",
+              CompositeSource.terms("name", TestDocument.stringField.keyword),
+              CompositeSource.histogram("price", TestDocument.intField, 10),
+              CompositeSource.dateHistogram("date", TestDocument.dateField, CalendarInterval.Day),
+              CompositeSource.geotileGrid("tile", TestDocument.geoPointField)
+            )
+          val aggregationWithAllParams =
+            compositeAggregation("aggregation", CompositeSource.terms("name", "stringField"))
+              .after(Map("name" -> Str("a")))
+              .after(Map("name" -> Str("b")))
+              .meta("color", "blue")
+              .size(100)
+              .withSubAgg(maxAggregation("subAggregation", "intField"))
+
+          assert(aggregation)(
+            equalTo(
+              Composite(
+                name = "aggregation",
+                sources = NonEmptyChunk(CompositeSource.terms("name", "stringField")),
+                afterKey = None,
+                meta = Chunk.empty,
+                size = None,
+                subAggregations = Chunk.empty
+              )
+            )
+          ) &&
+          assert(aggregationTs)(
+            equalTo(
+              compositeAggregation(
+                "aggregation",
+                CompositeSource.terms("name", "stringField.keyword"),
+                CompositeSource.histogram("price", "intField", 10),
+                CompositeSource.dateHistogram("date", "dateField", CalendarInterval.Day),
+                CompositeSource.geotileGrid("tile", "geoPointField")
+              )
+            )
+          ) &&
+          assert(aggregationWithAllParams)(
+            equalTo(
+              Composite(
+                name = "aggregation",
+                sources = NonEmptyChunk(CompositeSource.terms("name", "stringField")),
+                afterKey = Some(Map("name" -> Str("b"))),
+                meta = Chunk("color" -> Str("blue")),
+                size = Some(100),
+                subAggregations = Chunk(maxAggregation("subAggregation", "intField"))
               )
             )
           )
@@ -2706,6 +2762,129 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
           assert(aggregationWithMissing.toJson)(equalTo(expectedWithMissing.toJson)) &&
           assert(aggregationWithAllParams.toJson)(equalTo(expectedAggregationWithAllParams.toJson))
         },
+        test("composite") {
+          val aggregation =
+            compositeAggregation(
+              "aggregation",
+              CompositeSource.terms("name", "stringField"),
+              CompositeSource.histogram("price", "intField", 10),
+              CompositeSource.dateHistogram("date", "dateField", FixedInterval.days(7)),
+              CompositeSource.geotileGrid("tile", "geoPointField")
+            )
+          val aggregationWithAllParams =
+            compositeAggregation(
+              "aggregation",
+              CompositeSource.terms("name", "stringField").missingBucket.missingOrder(SortMissing.First).order(Desc),
+              CompositeSource
+                .histogram("price", "intField", 2.5)
+                .missingBucket
+                .missingOrder(SortMissing.Last)
+                .order(Asc),
+              CompositeSource
+                .dateHistogram("date", "dateField", CalendarInterval.Month)
+                .format("yyyy-MM-dd")
+                .missingBucket
+                .missingOrder(SortMissing.First)
+                .offset(Duration.ofHours(-6))
+                .order(Desc)
+                .timeZone(ZoneId.of("Europe/Belgrade")),
+              CompositeSource
+                .geotileGrid("tile", "geoPointField")
+                .bounds(topLeft = GeoPoint(52.4, 4.9), bottomRight = GeoPoint(52.3, 5.0))
+                .missingBucket
+                .missingOrder(SortMissing.Last)
+                .order(Asc)
+                .precision(8)
+            ).after(Map("name" -> Str("a"), "price" -> Num(10), "date" -> Json.Null, "tile" -> Str("8/131/84")))
+              .meta("color", "blue")
+              .size(100)
+              .withSubAgg(maxAggregation("subAggregation", "intField"))
+
+          val expected =
+            """
+              |{
+              |  "aggregation": {
+              |    "composite": {
+              |      "sources": [
+              |        { "name": { "terms": { "field": "stringField" } } },
+              |        { "price": { "histogram": { "field": "intField", "interval": 10.0 } } },
+              |        { "date": { "date_histogram": { "field": "dateField", "fixed_interval": "7d" } } },
+              |        { "tile": { "geotile_grid": { "field": "geoPointField" } } }
+              |      ]
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithAllParams =
+            """
+              |{
+              |  "aggregation": {
+              |    "composite": {
+              |      "sources": [
+              |        {
+              |          "name": {
+              |            "terms": {
+              |              "field": "stringField",
+              |              "missing_bucket": true,
+              |              "missing_order": "first",
+              |              "order": "desc"
+              |            }
+              |          }
+              |        },
+              |        {
+              |          "price": {
+              |            "histogram": {
+              |              "field": "intField",
+              |              "interval": 2.5,
+              |              "missing_bucket": true,
+              |              "missing_order": "last",
+              |              "order": "asc"
+              |            }
+              |          }
+              |        },
+              |        {
+              |          "date": {
+              |            "date_histogram": {
+              |              "field": "dateField",
+              |              "calendar_interval": "month",
+              |              "format": "yyyy-MM-dd",
+              |              "offset": "-21600000ms",
+              |              "time_zone": "Europe/Belgrade",
+              |              "missing_bucket": true,
+              |              "missing_order": "first",
+              |              "order": "desc"
+              |            }
+              |          }
+              |        },
+              |        {
+              |          "tile": {
+              |            "geotile_grid": {
+              |              "field": "geoPointField",
+              |              "bounds": {
+              |                "top_left": { "lat": 52.4, "lon": 4.9 },
+              |                "bottom_right": { "lat": 52.3, "lon": 5.0 }
+              |              },
+              |              "precision": 8,
+              |              "missing_bucket": true,
+              |              "missing_order": "last",
+              |              "order": "asc"
+              |            }
+              |          }
+              |        }
+              |      ],
+              |      "after": { "name": "a", "price": 10, "date": null, "tile": "8/131/84" },
+              |      "size": 100
+              |    },
+              |    "meta": { "color": "blue" },
+              |    "aggs": { "subAggregation": { "max": { "field": "intField" } } }
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(aggregation.toJson)(equalTo(expected.toJson)) &&
+          assert(aggregationWithAllParams.toJson)(equalTo(expectedWithAllParams.toJson))
+        },
         test("cumulativeSum") {
           val aggregation              = cumulativeSumAggregation("aggregation", "sumAggregation")
           val aggregationWithAllParams =
@@ -4747,6 +4926,47 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
           )(isLeft) &&
           assertZIO(
             typeCheck("""dateRangeAggregation("aggregation", TestDocument.stringField, DateRangeBound().to("now"))""")
+          )(isLeft)
+        },
+        test("composite sources accept only supported field types") {
+          assertZIO(typeCheck("""CompositeSource.terms("a", TestDocument.intField)"""))(isRight) &&
+          assertZIO(typeCheck("""CompositeSource.terms("a", TestDocument.geoPointField)"""))(isLeft) &&
+          assertZIO(typeCheck("""CompositeSource.histogram("a", TestDocument.dateField, 10)"""))(isLeft) &&
+          assertZIO(
+            typeCheck("""CompositeSource.dateHistogram("a", TestDocument.stringField, CalendarInterval.Day)""")
+          )(isLeft) &&
+          assertZIO(typeCheck("""CompositeSource.geotileGrid("a", TestDocument.stringField)"""))(isLeft)
+        },
+        test("composite aggregation is accepted only where Elasticsearch allows it") {
+          assertZIO(
+            typeCheck(
+              """nestedAggregation("n", "path").withSubAgg(compositeAggregation("c", CompositeSource.terms("a", "a")))"""
+            )
+          )(isRight) &&
+          assertZIO(
+            typeCheck(
+              """compositeAggregation("c", CompositeSource.terms("a", "a")).withAgg(maxAggregation("max", "a"))"""
+            )
+          )(isRight) &&
+          assertZIO(
+            typeCheck(
+              """compositeAggregation("c", CompositeSource.terms("a", "a")).withSubAgg(bucketSortAggregation("sort"))"""
+            )
+          )(isRight) &&
+          assertZIO(
+            typeCheck(
+              """termsAggregation("t", "a").withSubAgg(compositeAggregation("c", CompositeSource.terms("a", "a")))"""
+            )
+          )(isLeft) &&
+          assertZIO(
+            typeCheck(
+              """histogramAggregation("h", "a", 1).withSubAgg(compositeAggregation("c", CompositeSource.terms("a", "a")))"""
+            )
+          )(isLeft) &&
+          assertZIO(
+            typeCheck(
+              """compositeAggregation("c", CompositeSource.terms("a", "a")).withSubAgg(cumulativeSumAggregation("sum", "_count"))"""
+            )
           )(isLeft)
         },
         test("date histogram intervals and bounds are typed") {

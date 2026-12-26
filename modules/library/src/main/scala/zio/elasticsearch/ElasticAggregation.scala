@@ -160,6 +160,34 @@ object ElasticAggregation {
     Cardinality(name = name, field = field, meta = Chunk.empty, missing = None, script = None)
 
   /**
+   * Constructs an instance of [[zio.elasticsearch.aggregation.CompositeAggregation]] using the specified parameters. It
+   * creates a bucket for each combination of the values of its sources.
+   *
+   * @param name
+   *   aggregation name
+   * @param source
+   *   the first [[zio.elasticsearch.aggregation.CompositeSource]] of the aggregation
+   * @param sources
+   *   the rest of the [[zio.elasticsearch.aggregation.CompositeSource]]s of the aggregation
+   * @return
+   *   an instance of [[zio.elasticsearch.aggregation.CompositeAggregation]] that represents composite aggregation to be
+   *   performed.
+   */
+  final def compositeAggregation(
+    name: String,
+    source: CompositeSource,
+    sources: CompositeSource*
+  ): CompositeAggregation =
+    Composite(
+      name = name,
+      sources = NonEmptyChunk(source, sources: _*),
+      afterKey = None,
+      meta = Chunk.empty,
+      size = None,
+      subAggregations = Chunk.empty
+    )
+
+  /**
    * Constructs an instance of [[zio.elasticsearch.aggregation.CumulativeSumAggregation]] using the specified
    * parameters. It calculates the cumulative sum of a metric in each bucket of its parent histogram or date histogram
    * aggregation.

@@ -3,6 +3,7 @@ package zio.elasticsearch
 import zio.Chunk
 import zio.elasticsearch.executor.response.SearchWithAggregationsResponse
 import zio.elasticsearch.result._
+import zio.json.ast.Json
 import zio.json.ast.Json.{Bool, Num, Obj, Str}
 import zio.test.Assertion.{containsString, equalTo, isLeft, isRight}
 import zio.test.{Gen, Spec, TestEnvironment, ZIOSpecDefault, assert, check}
@@ -1076,6 +1077,53 @@ object AggregationResponseSpec extends ZIOSpecDefault {
             equalTo(Map("errors" -> 2L, "warnings" -> 1L, "_other_" -> 0L))
           ) &&
           assert(anonymous.bucketsByKey)(equalTo(Map.empty[String, FiltersAggregationBucketResult]))
+        }
+      ),
+      suite("decoding composite aggregations")(
+        test("buckets keyed by source name, with after key, sub aggregations and meta") {
+          val aggregations =
+            """{
+              |  "composite#compositeAggregation": {
+              |    "meta": { "color": "blue" },
+              |    "after_key": { "name": null, "price": 20.0 },
+              |    "buckets": [
+              |      { "key": { "name": "a", "price": 10.0 }, "doc_count": 2, "max#maxAggregation": { "value": 5.0 } },
+              |      { "key": { "name": null, "price": 20.0 }, "doc_count": 1, "max#maxAggregation": { "value": null } }
+              |    ]
+              |  }
+              |}""".stripMargin
+
+          assert(results(aggregations))(
+            isRight(
+              equalTo(
+                Map(
+                  "compositeAggregation" -> CompositeAggregationResult(
+                    afterKey = Some(Map("name" -> Json.Null, "price" -> Num(20.0))),
+                    buckets = Chunk(
+                      CompositeAggregationBucketResult(
+                        key = Map("name" -> Str("a"), "price" -> Num(10.0)),
+                        docCount = 2,
+                        subAggregations = Map("maxAggregation" -> MaxAggregationResult(value = Some(5.0)))
+                      ),
+                      CompositeAggregationBucketResult(
+                        key = Map("name" -> Json.Null, "price" -> Num(20.0)),
+                        docCount = 1,
+                        subAggregations = Map("maxAggregation" -> MaxAggregationResult(value = None))
+                      )
+                    ),
+                    meta = Map("color" -> Str("blue"))
+                  )
+                )
+              )
+            )
+          )
+        },
+        test("no after key when there are no buckets") {
+          assert(results("""{ "composite#compositeAggregation": { "buckets": [] } }"""))(
+            isRight(
+              equalTo(Map("compositeAggregation" -> CompositeAggregationResult(afterKey = None, buckets = Chunk.empty)))
+            )
+          )
         }
       ),
       suite("decoding failures")(

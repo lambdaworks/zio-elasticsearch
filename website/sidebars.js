@@ -64,6 +64,7 @@ module.exports = {
                     'overview/aggregations/elastic_aggregation_bucket_selector',
                     'overview/aggregations/elastic_aggregation_bucket_sort',
                     'overview/aggregations/elastic_aggregation_cardinality',
+                    'overview/aggregations/elastic_aggregation_composite',
                     'overview/aggregations/elastic_aggregation_cumulative_sum',
                     'overview/aggregations/elastic_aggregation_date_histogram',
                     'overview/aggregations/elastic_aggregation_date_range',
