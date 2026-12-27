@@ -3712,7 +3712,6 @@ object HttpExecutorSpec extends IntegrationSpec {
                                          .fuzziness(Fuzziness.Auto)
                                          .fuzzyMaxExpansions(10)
                                          .fuzzyPrefixLength(1)
-                                         .fuzzyRewrite(RewriteMethod.TopTerms(10))
                                          .fuzzyTranspositions(true)
                                          .lenient(true)
                                          .matchingType(MultiMatchType.BestFields)

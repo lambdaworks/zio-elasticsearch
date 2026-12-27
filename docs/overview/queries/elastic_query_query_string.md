@@ -142,14 +142,6 @@ val queryWithFuzzyPrefixLength: QueryStringQuery[Document] =
   queryString(query = "test").fields(Document.stringField).fuzzyPrefixLength(1)
 ```
 
-If you want to change the `fuzzy_rewrite`, you can use the `fuzzyRewrite` method:
-```scala
-import zio.elasticsearch.query.RewriteMethod
-
-val queryWithFuzzyRewrite: QueryStringQuery[Document] =
-  queryString(query = "test").fields(Document.stringField).fuzzyRewrite(RewriteMethod.TopTerms(10))
-```
-
 If you want to change the `fuzzy_transpositions`, you can use the `fuzzyTranspositions` method:
 ```scala
 val queryWithFuzzyTranspositions: QueryStringQuery[Document] =

@@ -2078,7 +2078,6 @@ object ElasticQuerySpec extends ZIOSpecDefault {
             .fuzziness(Fuzziness.Auto)
             .fuzzyMaxExpansions(20)
             .fuzzyPrefixLength(1)
-            .fuzzyRewrite(RewriteMethod.TopTerms(10))
             .fuzzyTranspositions(false)
             .lenient(true)
             .matchingType(MultiMatchType.MostFields)
@@ -2108,7 +2107,6 @@ object ElasticQuerySpec extends ZIOSpecDefault {
                 fuzziness = Some(Fuzziness.Auto),
                 fuzzyMaxExpansions = Some(20),
                 fuzzyPrefixLength = Some(1),
-                fuzzyRewrite = Some(RewriteMethod.TopTerms(10)),
                 fuzzyTranspositions = Some(false),
                 lenient = Some(true),
                 matchingType = Some(MultiMatchType.MostFields),
@@ -5604,7 +5602,6 @@ object ElasticQuerySpec extends ZIOSpecDefault {
             .fuzziness(Fuzziness.Auto)
             .fuzzyMaxExpansions(20)
             .fuzzyPrefixLength(1)
-            .fuzzyRewrite(RewriteMethod.TopTerms(10))
             .fuzzyTranspositions(false)
             .lenient(true)
             .matchingType(MultiMatchType.MostFields)
@@ -5634,7 +5631,6 @@ object ElasticQuerySpec extends ZIOSpecDefault {
               |    "fuzziness": "AUTO",
               |    "fuzzy_max_expansions": 20,
               |    "fuzzy_prefix_length": 1,
-              |    "fuzzy_rewrite": "top_terms_10",
               |    "fuzzy_transpositions": false,
               |    "lenient": true,
               |    "type": "most_fields",
@@ -6033,6 +6029,29 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryAllParams.toJson(None))(equalTo(expectedAllParams.toJson)) &&
           assert(queryWithFields.toJson(Some("nested")))(equalTo(expectedWithFieldsAndFieldPath.toJson))
 
+        },
+        test("simpleQueryString flags values") {
+          val flags = List[(SimpleQueryStringFlag, String)](
+            SimpleQueryStringFlag.All        -> "ALL",
+            SimpleQueryStringFlag.And        -> "AND",
+            SimpleQueryStringFlag.Escape     -> "ESCAPE",
+            SimpleQueryStringFlag.Fuzzy      -> "FUZZY",
+            SimpleQueryStringFlag.Near       -> "NEAR",
+            SimpleQueryStringFlag.None       -> "NONE",
+            SimpleQueryStringFlag.Not        -> "NOT",
+            SimpleQueryStringFlag.Or         -> "OR",
+            SimpleQueryStringFlag.Phrase     -> "PHRASE",
+            SimpleQueryStringFlag.Precedence -> "PRECEDENCE",
+            SimpleQueryStringFlag.Prefix     -> "PREFIX",
+            SimpleQueryStringFlag.Slop       -> "SLOP",
+            SimpleQueryStringFlag.Whitespace -> "WHITESPACE"
+          )
+
+          assert(flags.map { case (flag, _) => simpleQueryString("test").flags(flag).toJson(fieldPath = None) })(
+            equalTo(flags.map { case (_, value) =>
+              s"""{ "simple_query_string": { "query": "test", "flags": "$value" } }""".toJson
+            })
+          )
         },
         test("simpleQueryString with optional parameters") {
           val query = simpleQueryString("test", TestDocument.stringField)

@@ -1396,17 +1396,6 @@ sealed trait QueryStringQuery[S]
   def fuzzyPrefixLength(value: Int): QueryStringQuery[S]
 
   /**
-   * Sets the `fuzzy_rewrite` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. It defines how the terms
-   * found by fuzzy matching are scored.
-   *
-   * @param value
-   *   the [[zio.elasticsearch.query.RewriteMethod]] to use
-   * @return
-   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `fuzzy_rewrite` parameter.
-   */
-  def fuzzyRewrite(value: RewriteMethod): QueryStringQuery[S]
-
-  /**
    * Sets the `fuzzy_transpositions` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. If `true`, swapping
    * two adjacent characters (e.g. `ab` and `ba`) counts as one edit in fuzzy matching, otherwise as two. Defaults to
    * `true`.
@@ -1421,7 +1410,9 @@ sealed trait QueryStringQuery[S]
 
   /**
    * Sets the `lenient` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. If `true`, errors caused by a
-   * value that does not match the type of the field (e.g. a text for a numeric field) are ignored. Defaults to `false`.
+   * value that does not match the type of the field (e.g. a text for a numeric field) are ignored. Defaults to `true`
+   * if the query searches all fields (no fields are set and the `index.query.default_field` setting is unchanged, or
+   * the field is `*`), and to `false` otherwise.
    *
    * @param value
    *   whether to ignore format-based errors
@@ -1538,7 +1529,6 @@ private[elasticsearch] final case class QueryString[S](
   fuzziness: Option[Fuzziness] = None,
   fuzzyMaxExpansions: Option[Int] = None,
   fuzzyPrefixLength: Option[Int] = None,
-  fuzzyRewrite: Option[RewriteMethod] = None,
   fuzzyTranspositions: Option[Boolean] = None,
   lenient: Option[Boolean] = None,
   matchingType: Option[MultiMatchType] = None,
@@ -1593,9 +1583,6 @@ private[elasticsearch] final case class QueryString[S](
 
   def fuzzyPrefixLength(value: Int): QueryStringQuery[S] =
     self.copy(fuzzyPrefixLength = Some(value))
-
-  def fuzzyRewrite(value: RewriteMethod): QueryStringQuery[S] =
-    self.copy(fuzzyRewrite = Some(value))
 
   def fuzzyTranspositions(value: Boolean): QueryStringQuery[S] =
     self.copy(fuzzyTranspositions = Some(value))
@@ -1653,7 +1640,6 @@ private[elasticsearch] final case class QueryString[S](
       fuzziness.map("fuzziness" -> _.toString.toJson),
       fuzzyMaxExpansions.map("fuzzy_max_expansions" -> _.toJson),
       fuzzyPrefixLength.map("fuzzy_prefix_length" -> _.toJson),
-      fuzzyRewrite.map("fuzzy_rewrite" -> _.toString.toJson),
       fuzzyTranspositions.map("fuzzy_transpositions" -> _.toJson),
       lenient.map("lenient" -> _.toJson),
       matchingType.map("type" -> _.toString.toJson),
@@ -1961,7 +1947,8 @@ sealed trait SimpleQueryStringQuery[S]
   /**
    * Sets the `lenient` parameter for the [[zio.elasticsearch.query.SimpleQueryStringQuery]]. If `true`, errors caused
    * by a value that does not match the type of the field (e.g. a text for a numeric field) are ignored. Defaults to
-   * `false`.
+   * `true` if the query searches all fields (no fields are set and the `index.query.default_field` setting is
+   * unchanged, or the field is `*`), and to `false` otherwise.
    *
    * @param value
    *   whether to ignore format-based errors
