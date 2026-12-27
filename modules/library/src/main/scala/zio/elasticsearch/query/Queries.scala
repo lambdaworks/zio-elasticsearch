@@ -1493,7 +1493,8 @@ sealed trait QueryStringQuery[S]
   /**
    * Sets the `tie_breaker` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. It is a number between `0`
    * and `1` by which the scores of the fields other than the best matching one are multiplied before they are added to
-   * its score.
+   * its score. The default depends on the type: it is `1` for `BoolPrefix` and `MostFields`, so the scores of all
+   * fields are fully added, and `0` for the other types, so only the best matching field counts.
    *
    * @param value
    *   a number to set the `tie_breaker` parameter

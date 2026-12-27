@@ -200,7 +200,7 @@ val queryWithRewrite: QueryStringQuery[Document] =
   queryString(query = "test").fields(Document.stringField).rewrite(RewriteMethod.ConstantScore)
 ```
 
-If you want to change the `tie_breaker`, you can use the `tieBreaker` method:
+If you want to change the `tie_breaker`, you can use the `tieBreaker` method. By default, it is `1` for the `BoolPrefix` and `MostFields` types, so the scores of all fields are fully added, and `0` for the other types, so only the best matching field counts:
 ```scala
 val queryWithTieBreaker: QueryStringQuery[Document] =
   queryString(query = "test").fields(Document.stringField).tieBreaker(0.3)
