@@ -944,12 +944,185 @@ private[elasticsearch] final case class Intervals[S](
     )
 }
 
-sealed trait MatchQuery[S] extends ElasticQuery[S]
+sealed trait MatchQuery[S]
+    extends ElasticQuery[S]
+    with HasAnalyzer[MatchQuery[S]]
+    with HasBoost[MatchQuery[S]]
+    with HasMinimumShouldMatch[MatchQuery[S]]
+    with HasQueryName[MatchQuery[S]]
+    with HasZeroTermsQuery[MatchQuery[S]] {
 
-private[elasticsearch] final case class Match[S, A: ElasticPrimitive](field: String, value: A) extends MatchQuery[S] {
+  /**
+   * Sets the `auto_generate_synonyms_phrase_query` parameter for the [[zio.elasticsearch.query.MatchQuery]]. If `true`,
+   * match phrase queries are automatically created for multi-term synonyms. Defaults to `true`.
+   *
+   * @param value
+   *   whether to create match phrase queries for multi-term synonyms
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.MatchQuery]] enriched with the `auto_generate_synonyms_phrase_query`
+   *   parameter.
+   */
+  def autoGenerateSynonymsPhraseQuery(value: Boolean): MatchQuery[S]
 
-  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
-    Obj("match" -> Obj(withPath(fieldPath, field) -> value.toJson))
+  /**
+   * Sets the `fuzziness` parameter for the [[zio.elasticsearch.query.MatchQuery]]. It defines how different a term can
+   * be from the searched one and still match. By default, terms must match exactly. Elasticsearch supports it only on
+   * text and keyword fields.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.query.Fuzziness]] to use
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.MatchQuery]] enriched with the `fuzziness` parameter.
+   */
+  def fuzziness(value: Fuzziness): MatchQuery[S]
+
+  /**
+   * Sets the `fuzzy_rewrite` parameter for the [[zio.elasticsearch.query.MatchQuery]]. It defines how the terms found
+   * by fuzzy matching are scored, and it is used only when `fuzziness` is set.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.query.RewriteMethod]] to use
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.MatchQuery]] enriched with the `fuzzy_rewrite` parameter.
+   */
+  def fuzzyRewrite(value: RewriteMethod): MatchQuery[S]
+
+  /**
+   * Sets the `fuzzy_transpositions` parameter for the [[zio.elasticsearch.query.MatchQuery]]. If `true`, swapping two
+   * adjacent characters (e.g. `ab` and `ba`) counts as one edit in fuzzy matching, otherwise as two. Defaults to
+   * `true`.
+   *
+   * @param value
+   *   whether a transposition counts as one edit
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.MatchQuery]] enriched with the `fuzzy_transpositions` parameter.
+   */
+  def fuzzyTranspositions(value: Boolean): MatchQuery[S]
+
+  /**
+   * Sets the `lenient` parameter for the [[zio.elasticsearch.query.MatchQuery]]. If `true`, errors caused by a value
+   * that does not match the type of the field (e.g. a text for a numeric field) are ignored, and no documents are
+   * matched. Defaults to `false`.
+   *
+   * @param value
+   *   whether to ignore format-based errors
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.MatchQuery]] enriched with the `lenient` parameter.
+   */
+  def lenient(value: Boolean): MatchQuery[S]
+
+  /**
+   * Sets the `max_expansions` parameter for the [[zio.elasticsearch.query.MatchQuery]]. It defines the maximum number
+   * of terms to which fuzzy matching expands each searched term. Defaults to `50`.
+   *
+   * @param value
+   *   a positive number to set the `max_expansions` parameter
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.MatchQuery]] enriched with the `max_expansions` parameter.
+   */
+  def maxExpansions(value: Int): MatchQuery[S]
+
+  /**
+   * Sets the `operator` parameter for the [[zio.elasticsearch.query.MatchQuery]]. It defines whether all terms of the
+   * query text have to match, or any of them. Defaults to `Operator.Or`.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.query.Operator]] to use
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.MatchQuery]] enriched with the `operator` parameter.
+   */
+  def operator(value: Operator): MatchQuery[S]
+
+  /**
+   * Sets the `prefix_length` parameter for the [[zio.elasticsearch.query.MatchQuery]]. It defines the number of
+   * beginning characters that fuzzy matching leaves unchanged. Defaults to `0`.
+   *
+   * @param value
+   *   a non-negative number to set the `prefix_length` parameter
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.MatchQuery]] enriched with the `prefix_length` parameter.
+   */
+  def prefixLength(value: Int): MatchQuery[S]
+}
+
+private[elasticsearch] final case class Match[S, A: ElasticPrimitive](
+  field: String,
+  value: A,
+  analyzer: Option[String] = None,
+  autoGenerateSynonymsPhraseQuery: Option[Boolean] = None,
+  boost: Option[Double] = None,
+  fuzziness: Option[Fuzziness] = None,
+  fuzzyRewrite: Option[RewriteMethod] = None,
+  fuzzyTranspositions: Option[Boolean] = None,
+  lenient: Option[Boolean] = None,
+  maxExpansions: Option[Int] = None,
+  minimumShouldMatch: Option[MinimumShouldMatch] = None,
+  operator: Option[Operator] = None,
+  prefixLength: Option[Int] = None,
+  queryName: Option[String] = None,
+  zeroTermsQuery: Option[ZeroTermsQuery] = None
+) extends MatchQuery[S] { self =>
+
+  def analyzer(value: String): MatchQuery[S] =
+    self.copy(analyzer = Some(value))
+
+  def autoGenerateSynonymsPhraseQuery(value: Boolean): MatchQuery[S] =
+    self.copy(autoGenerateSynonymsPhraseQuery = Some(value))
+
+  def boost(value: Double): MatchQuery[S] =
+    self.copy(boost = Some(value))
+
+  def fuzziness(value: Fuzziness): MatchQuery[S] =
+    self.copy(fuzziness = Some(value))
+
+  def fuzzyRewrite(value: RewriteMethod): MatchQuery[S] =
+    self.copy(fuzzyRewrite = Some(value))
+
+  def fuzzyTranspositions(value: Boolean): MatchQuery[S] =
+    self.copy(fuzzyTranspositions = Some(value))
+
+  def lenient(value: Boolean): MatchQuery[S] =
+    self.copy(lenient = Some(value))
+
+  def maxExpansions(value: Int): MatchQuery[S] =
+    self.copy(maxExpansions = Some(value))
+
+  def minimumShouldMatch(value: MinimumShouldMatch): MatchQuery[S] =
+    self.copy(minimumShouldMatch = Some(value))
+
+  def name(value: String): MatchQuery[S] =
+    self.copy(queryName = Some(value))
+
+  def operator(value: Operator): MatchQuery[S] =
+    self.copy(operator = Some(value))
+
+  def prefixLength(value: Int): MatchQuery[S] =
+    self.copy(prefixLength = Some(value))
+
+  def zeroTermsQuery(value: ZeroTermsQuery): MatchQuery[S] =
+    self.copy(zeroTermsQuery = Some(value))
+
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json = {
+    val options =
+      Chunk(
+        analyzer.map("analyzer" -> _.toJson),
+        autoGenerateSynonymsPhraseQuery.map("auto_generate_synonyms_phrase_query" -> _.toJson),
+        boost.map("boost" -> _.toJson),
+        fuzziness.map("fuzziness" -> _.toString.toJson),
+        fuzzyRewrite.map("fuzzy_rewrite" -> _.toString.toJson),
+        fuzzyTranspositions.map("fuzzy_transpositions" -> _.toJson),
+        lenient.map("lenient" -> _.toJson),
+        maxExpansions.map("max_expansions" -> _.toJson),
+        minimumShouldMatch.map("minimum_should_match" -> _.toJson),
+        operator.map("operator" -> _.toString.toJson),
+        prefixLength.map("prefix_length" -> _.toJson),
+        queryName.map("_name" -> _.toJson),
+        zeroTermsQuery.map("zero_terms_query" -> _.toString.toJson)
+      ).flatten
+    val query = if (options.isEmpty) value.toJson else Obj(("query" -> value.toJson) +: options)
+
+    Obj("match" -> Obj(withPath(fieldPath, field) -> query))
+  }
 }
 
 sealed trait MatchAllQuery extends ElasticQuery[Any] with HasBoost[MatchAllQuery]
