@@ -398,13 +398,13 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           }
         ),
         test("boosting") {
-          val query   = boosting(0.5f, exists("testField"), terms("booleanField", true, false))
-          val queryTs = boosting(0.5f, exists(TestDocument.stringField), terms(TestDocument.booleanField, true, false))
+          val query   = boosting(0.5, exists("testField"), terms("booleanField", true, false))
+          val queryTs = boosting(0.5, exists(TestDocument.stringField), terms(TestDocument.booleanField, true, false))
 
           assert(query)(
             equalTo(
               Boosting[Any](
-                negativeBoost = 0.5f,
+                negativeBoost = 0.5,
                 negativeQuery = exists("testField"),
                 positiveQuery = terms("booleanField", true, false)
               )
@@ -412,7 +412,7 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           ) && assert(queryTs)(
             equalTo(
               Boosting[TestDocument](
-                negativeBoost = 0.5f,
+                negativeBoost = 0.5,
                 negativeQuery = exists(TestDocument.stringField),
                 positiveQuery = terms(TestDocument.booleanField, true, false)
               )
@@ -582,7 +582,7 @@ object ElasticQuerySpec extends ZIOSpecDefault {
         test("disjunctionMax") {
           val query               = disjunctionMax(exists("existsField"), ids("1", "2", "3"))
           val queryTs             = disjunctionMax(exists(TestDocument.stringField), ids("1", "2", "3"))
-          val queryWithTieBreaker = disjunctionMax(exists("existsField"), ids("1", "2", "3")).tieBreaker(0.5f)
+          val queryWithTieBreaker = disjunctionMax(exists("existsField"), ids("1", "2", "3")).tieBreaker(0.5)
 
           assert(query)(
             equalTo(
@@ -607,7 +607,7 @@ object ElasticQuerySpec extends ZIOSpecDefault {
               DisjunctionMax[Any](
                 queries =
                   Chunk(Exists[Any](field = "existsField", boost = None), Ids[Any](values = Chunk("1", "2", "3"))),
-                tieBreaker = Some(0.5f)
+                tieBreaker = Some(0.5)
               )
             )
           )
@@ -3311,8 +3311,8 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           }
         ),
         test("boosting") {
-          val query   = boosting(0.5f, exists("stringField"), terms("booleanField", true, false))
-          val queryTs = boosting(0.5f, exists(TestDocument.stringField), terms(TestDocument.booleanField, true, false))
+          val query   = boosting(0.5, exists("stringField"), terms("booleanField", true, false))
+          val queryTs = boosting(0.5, exists(TestDocument.stringField), terms(TestDocument.booleanField, true, false))
 
           val expected =
             """
@@ -3530,7 +3530,7 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           val query               = disjunctionMax(exists("existsField"), ids("1", "2", "3"))
           val queryTs             = disjunctionMax(exists(TestDocument.stringField), ids("1", "2", "3"))
           val queryWithTieBreaker =
-            disjunctionMax(exists("existsField"), ids("1", "2", "3")).tieBreaker(0.5f)
+            disjunctionMax(exists("existsField"), ids("1", "2", "3")).tieBreaker(0.5)
 
           val expected =
             """

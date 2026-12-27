@@ -3323,7 +3323,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                          .refreshTrue
                      )
                 query = boosting(
-                          negativeBoost = 0.1f,
+                          negativeBoost = 0.1,
                           negativeQuery =
                             term(field = TestDocument.stringField, value = firstDocument.stringField.toLowerCase),
                           positiveQuery = matchPhrase(

@@ -24,7 +24,7 @@ val query: DisjunctionMaxQuery[Document] = disjunctionMax(term(field = Document.
 
 If you want to change the `tieBreaker`, you can use `tieBreaker` method:
 ```scala
-val queryWithTieBreaker: DisjunctionMaxQuery[Any] = disjunctionMax(exists(field = "existsField"), ids("1", "2", "3"), term(field = "termField", value = "test")).tieBreaker(0.5f)
+val queryWithTieBreaker: DisjunctionMaxQuery[Any] = disjunctionMax(exists(field = "existsField"), ids("1", "2", "3"), term(field = "termField", value = "test")).tieBreaker(0.5)
 ```
 
 You can find more information about `Disjunction max` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-dis-max-query.html).
