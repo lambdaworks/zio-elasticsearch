@@ -978,7 +978,9 @@ sealed trait MatchQuery[S]
 
   /**
    * Sets the `fuzzy_rewrite` parameter for the [[zio.elasticsearch.query.MatchQuery]]. It defines how the terms found
-   * by fuzzy matching are scored, and it is used only when `fuzziness` is set.
+   * by fuzzy matching are scored, and it is used only when `fuzziness` is set. When `fuzzy_rewrite` is set,
+   * `max_expansions` has no effect, because it limits only the default rewrite method (`top_terms_blended_freqs_N`,
+   * where `N` is the value of `max_expansions`).
    *
    * @param value
    *   the [[zio.elasticsearch.query.RewriteMethod]] to use
@@ -1013,7 +1015,9 @@ sealed trait MatchQuery[S]
 
   /**
    * Sets the `max_expansions` parameter for the [[zio.elasticsearch.query.MatchQuery]]. It defines the maximum number
-   * of terms to which fuzzy matching expands each searched term. Defaults to `50`.
+   * of terms to which fuzzy matching expands each searched term. It has no effect when `fuzzy_rewrite` is set, in which
+   * case the number of terms can be limited with the size of the rewrite method (e.g. `RewriteMethod.TopTerms`).
+   * Defaults to `50`.
    *
    * @param value
    *   a positive number to set the `max_expansions` parameter

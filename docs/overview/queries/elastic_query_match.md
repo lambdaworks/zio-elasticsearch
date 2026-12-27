@@ -45,9 +45,9 @@ import zio.elasticsearch.query.Fuzziness
 val queryWithFuzziness: MatchQuery[Document] = matches(field = Document.message, value = "this is a test").fuzziness(Fuzziness.Auto)
 ```
 
-Fuzzy matching can be adjusted with the `prefixLength`, `maxExpansions`, `fuzzyTranspositions` and `fuzzyRewrite` methods, which are used only when `fuzziness` is set:
+Fuzzy matching can be adjusted with the `prefixLength`, `maxExpansions` and `fuzzyTranspositions` methods, which are used only when `fuzziness` is set:
 ```scala
-import zio.elasticsearch.query.{Fuzziness, RewriteMethod}
+import zio.elasticsearch.query.Fuzziness
 
 val queryWithFuzzyOptions: MatchQuery[Document] =
   matches(field = Document.message, value = "this is a test")
@@ -55,6 +55,15 @@ val queryWithFuzzyOptions: MatchQuery[Document] =
     .prefixLength(1)
     .maxExpansions(10)
     .fuzzyTranspositions(false)
+```
+
+If you want to change how the terms found by fuzzy matching are scored, you can use the `fuzzyRewrite` method, which is also used only when `fuzziness` is set. The `maxExpansions` value has no effect when `fuzzyRewrite` is set, so use the size of the rewrite method to limit the number of terms:
+```scala
+import zio.elasticsearch.query.{Fuzziness, RewriteMethod}
+
+val queryWithFuzzyRewrite: MatchQuery[Document] =
+  matches(field = Document.message, value = "this is a test")
+    .fuzziness(Fuzziness.Auto)
     .fuzzyRewrite(RewriteMethod.TopTerms(10))
 ```
 

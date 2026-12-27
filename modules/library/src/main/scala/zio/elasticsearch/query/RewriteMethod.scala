@@ -50,7 +50,7 @@ object RewriteMethod {
    * Calculates a score for each matching document, using only the given number of top scoring terms.
    *
    * @param size
-   *   the maximum number of terms to use
+   *   a positive number representing the maximum number of terms to use
    */
   final case class TopTerms(size: Int) extends RewriteMethod {
     override def toString: String = s"top_terms_$size"
@@ -61,7 +61,7 @@ object RewriteMethod {
    * of top scoring terms.
    *
    * @param size
-   *   the maximum number of terms to use
+   *   a positive number representing the maximum number of terms to use
    */
   final case class TopTermsBlendedFreqs(size: Int) extends RewriteMethod {
     override def toString: String = s"top_terms_blended_freqs_$size"
@@ -72,7 +72,7 @@ object RewriteMethod {
    * top terms.
    *
    * @param size
-   *   the maximum number of terms to use
+   *   a positive number representing the maximum number of terms to use
    */
   final case class TopTermsBoost(size: Int) extends RewriteMethod {
     override def toString: String = s"top_terms_boost_$size"
