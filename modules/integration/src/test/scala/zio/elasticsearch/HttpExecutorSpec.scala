@@ -3547,7 +3547,7 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
-        test("fuzzy, prefix, range and regexp queries with optional parameters") {
+        test("fuzzy, prefix, range, regexp and wildcard queries with optional parameters") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
               val first  = firstDocument.copy(stringField = "apple", dateField = LocalDate.of(2020, 1, 1))
@@ -3614,13 +3614,19 @@ object HttpExecutorSpec extends IntegrationSpec {
                                        .lt(LocalDate.of(2020, 1, 2))
                                        .timeZone(ZoneId.of("-01:00"))
                                    )
+                withWildcard <- search(
+                                  ElasticQuery
+                                    .wildcard(TestDocument.stringField.keyword, "a*e")
+                                    .rewrite(RewriteMethod.ConstantScore)
+                                )
               } yield assert(withTranspositions)(equalTo(Chunk(first))) &&
                 assert(withoutTranspositions)(isEmpty) &&
                 assert(prefixed)(equalTo(Chunk(first))) &&
                 assert(withIntersection)(equalTo(Chunk(first))) &&
                 assert(withoutOperators)(isEmpty) &&
                 assert(inTimeZone)(equalTo(Chunk(first))) &&
-                assert(outsideTimeZone)(isEmpty)
+                assert(outsideTimeZone)(isEmpty) &&
+                assert(withWildcard)(equalTo(Chunk(first)))
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),

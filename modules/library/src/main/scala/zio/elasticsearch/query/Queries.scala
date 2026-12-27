@@ -1834,13 +1834,26 @@ private[elasticsearch] final case class TermsSet[S, A: ElasticPrimitive](
 sealed trait WildcardQuery[S]
     extends ElasticQuery[S]
     with HasBoost[WildcardQuery[S]]
-    with HasCaseInsensitive[WildcardQuery[S]]
+    with HasCaseInsensitive[WildcardQuery[S]] {
+
+  /**
+   * Sets the `rewrite` parameter for the [[zio.elasticsearch.query.WildcardQuery]]. It defines how the terms to which
+   * the query expands are scored.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.query.RewriteMethod]] to use
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.WildcardQuery]] enriched with the `rewrite` parameter.
+   */
+  def rewrite(value: RewriteMethod): WildcardQuery[S]
+}
 
 private[elasticsearch] final case class Wildcard[S](
   field: String,
   value: String,
   boost: Option[Double],
-  caseInsensitive: Option[Boolean]
+  caseInsensitive: Option[Boolean],
+  rewrite: Option[RewriteMethod] = None
 ) extends WildcardQuery[S] { self =>
 
   def boost(value: Double): WildcardQuery[S] =
@@ -1849,11 +1862,17 @@ private[elasticsearch] final case class Wildcard[S](
   def caseInsensitive(value: Boolean): WildcardQuery[S] =
     self.copy(caseInsensitive = Some(value))
 
-  private[elasticsearch] def toJson(fieldPath: Option[String]): Json = {
-    val wildcardFields = Some("value" -> value.toJson) ++ boost.map("boost" -> _.toJson) ++ caseInsensitive.map(
-      "case_insensitive" -> _.toJson
-    )
+  def rewrite(value: RewriteMethod): WildcardQuery[S] =
+    self.copy(rewrite = Some(value))
 
-    Obj("wildcard" -> Obj(withPath(fieldPath, field) -> Obj(Chunk.fromIterable(wildcardFields))))
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json = {
+    val wildcardFields = Chunk(
+      Some("value" -> value.toJson),
+      boost.map("boost" -> _.toJson),
+      caseInsensitive.map("case_insensitive" -> _.toJson),
+      rewrite.map("rewrite" -> _.toString.toJson)
+    ).flatten
+
+    Obj("wildcard" -> Obj(withPath(fieldPath, field) -> Obj(wildcardFields)))
   }
 }

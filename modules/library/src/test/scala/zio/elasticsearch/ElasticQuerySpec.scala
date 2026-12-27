@@ -2881,7 +2881,10 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           val queryWithSuffix          = wildcard(TestDocument.stringField.raw, "test")
           val queryWithBoost           = wildcard(TestDocument.stringField, "test").boost(10.21)
           val queryWithCaseInsensitive = wildcard(TestDocument.stringField, "test").caseInsensitiveTrue
-          val queryAllParams           = wildcard(TestDocument.stringField, "test").boost(3.14).caseInsensitiveFalse
+          val queryAllParams           = wildcard(TestDocument.stringField, "test")
+            .boost(3.14)
+            .caseInsensitiveFalse
+            .rewrite(RewriteMethod.ConstantScore)
 
           assert(query)(
             equalTo(Wildcard[Any](field = "testField", value = "test", boost = None, caseInsensitive = None))
@@ -2910,7 +2913,8 @@ object ElasticQuerySpec extends ZIOSpecDefault {
                 field = "stringField",
                 value = "test",
                 boost = Some(3.14),
-                caseInsensitive = Some(false)
+                caseInsensitive = Some(false),
+                rewrite = Some(RewriteMethod.ConstantScore)
               )
             )
           )
@@ -5763,6 +5767,19 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryMixedBoundsWithBoost.toJson(fieldPath = None))(equalTo(expectedMixedBoundsWithBoost.toJson)) &&
           assert(queryWithFormat.toJson(fieldPath = None))(equalTo(expectedWithFormat.toJson))
         },
+        test("range relation values") {
+          val values = List[(RangeRelation, String)](
+            RangeRelation.Contains   -> "CONTAINS",
+            RangeRelation.Intersects -> "INTERSECTS",
+            RangeRelation.Within     -> "WITHIN"
+          )
+
+          assert(values.map { case (value, _) => range("testField").gte(1).relation(value).toJson(fieldPath = None) })(
+            equalTo(values.map { case (_, value) =>
+              s"""{ "range": { "testField": { "gte": 1, "relation": "$value" } } }""".toJson
+            })
+          )
+        },
         test("range with optional parameters") {
           val query = range(TestDocument.intField)
             .gte(10)
@@ -5832,6 +5849,23 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryTs.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
           assert(queryWithCaseInsensitive.toJson(fieldPath = None))(equalTo(expectedWithCaseInsensitive.toJson)) &&
           assert(queryWithSuffix.toJson(fieldPath = None))(equalTo(expectedWithSuffix.toJson))
+        },
+        test("regexp flags values") {
+          val values = List[(RegexpFlag, String)](
+            RegexpFlag.All          -> "ALL",
+            RegexpFlag.AnyString    -> "ANYSTRING",
+            RegexpFlag.Complement   -> "COMPLEMENT",
+            RegexpFlag.Empty        -> "EMPTY",
+            RegexpFlag.Intersection -> "INTERSECTION",
+            RegexpFlag.Interval     -> "INTERVAL",
+            RegexpFlag.None         -> "NONE"
+          )
+
+          assert(values.map { case (value, _) => regexp("testField", "test").flags(value).toJson(fieldPath = None) })(
+            equalTo(values.map { case (_, value) =>
+              s"""{ "regexp": { "testField": { "value": "test", "flags": "$value" } } }""".toJson
+            })
+          )
         },
         test("regexp with optional parameters") {
           val query = regexp(TestDocument.stringField, "test")
@@ -6549,7 +6583,10 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           val query                    = wildcard(TestDocument.stringField, "[a-zA-Z]+")
           val queryWithBoost           = wildcard(TestDocument.stringField, "[a-zA-Z]+").boost(3.14)
           val queryWithCaseInsensitive = wildcard(TestDocument.stringField, "[a-zA-Z]+").caseInsensitiveTrue
-          val queryWithAllParams       = wildcard(TestDocument.stringField, "[a-zA-Z]+").boost(39.2).caseInsensitiveFalse
+          val queryWithAllParams       = wildcard(TestDocument.stringField, "[a-zA-Z]+")
+            .boost(39.2)
+            .caseInsensitiveFalse
+            .rewrite(RewriteMethod.ConstantScore)
 
           val expected =
             """
@@ -6593,7 +6630,8 @@ object ElasticQuerySpec extends ZIOSpecDefault {
               |    "stringField": {
               |      "value": "[a-zA-Z]+",
               |      "boost": 39.2,
-              |      "case_insensitive": false
+              |      "case_insensitive": false,
+              |      "rewrite": "constant_score"
               |    }
               |  }
               |}

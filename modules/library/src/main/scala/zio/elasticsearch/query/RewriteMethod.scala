@@ -30,6 +30,15 @@ object RewriteMethod {
   }
 
   /**
+   * Gives every matching document the same score, like `ConstantScore`, but handles the terms that match the most
+   * documents like a `bool` query, and the rest of them as a filter. Elasticsearch supports it from version 8.8 on, and
+   * rejects it in earlier versions, including 7.x.
+   */
+  case object ConstantScoreBlended extends RewriteMethod {
+    override def toString: String = "constant_score_blended"
+  }
+
+  /**
    * Gives every matching document the same score, like `ConstantScore`, but uses a `bool` query with a `should` clause
    * for each term. The query fails if there are more terms than the maximum number of clauses that Elasticsearch
    * allows.
@@ -50,7 +59,7 @@ object RewriteMethod {
    * Calculates a score for each matching document, using only the given number of top scoring terms.
    *
    * @param size
-   *   the maximum number of terms to use
+   *   a positive number representing the maximum number of terms to use
    */
   final case class TopTerms(size: Int) extends RewriteMethod {
     override def toString: String = s"top_terms_$size"
@@ -61,7 +70,7 @@ object RewriteMethod {
    * of top scoring terms.
    *
    * @param size
-   *   the maximum number of terms to use
+   *   a positive number representing the maximum number of terms to use
    */
   final case class TopTermsBlendedFreqs(size: Int) extends RewriteMethod {
     override def toString: String = s"top_terms_blended_freqs_$size"
@@ -72,7 +81,7 @@ object RewriteMethod {
    * top terms.
    *
    * @param size
-   *   the maximum number of terms to use
+   *   a positive number representing the maximum number of terms to use
    */
   final case class TopTermsBoost(size: Int) extends RewriteMethod {
     override def toString: String = s"top_terms_boost_$size"
