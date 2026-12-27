@@ -1053,7 +1053,8 @@ sealed trait MatchBooleanPrefixQuery[S]
 
   /**
    * Sets the `max_expansions` parameter for the [[zio.elasticsearch.query.MatchBooleanPrefixQuery]]. It defines the
-   * maximum number of terms to which a term can be expanded. Defaults to `50`.
+   * maximum number of terms to which fuzzy matching expands each term. It does not limit the last term, which is
+   * matched as a prefix. Defaults to `50`.
    *
    * @param value
    *   a positive number to set the `max_expansions` parameter
@@ -1311,7 +1312,8 @@ sealed trait MultiMatchQuery[S]
   /**
    * Sets the `fuzziness` parameter for the [[zio.elasticsearch.query.MultiMatchQuery]]. It defines how different a term
    * can be from the searched one and still match. Elasticsearch does not allow it for the `CrossFields`, `Phrase` and
-   * `PhrasePrefix` types. By default, terms must match exactly.
+   * `PhrasePrefix` types, and does not use it for the last term of the `BoolPrefix` type, which is matched as a prefix.
+   * By default, terms must match exactly.
    *
    * @param value
    *   the [[zio.elasticsearch.query.Fuzziness]] to use
@@ -1380,7 +1382,8 @@ sealed trait MultiMatchQuery[S]
 
   /**
    * Sets the `max_expansions` parameter for the [[zio.elasticsearch.query.MultiMatchQuery]]. It defines the maximum
-   * number of terms to which a term can be expanded. Defaults to `50`.
+   * number of terms to which a term can be expanded. It does not limit the last term of the `BoolPrefix` type, which is
+   * matched as a prefix. Defaults to `50`.
    *
    * @param value
    *   a positive number to set the `max_expansions` parameter
@@ -1414,7 +1417,7 @@ sealed trait MultiMatchQuery[S]
   /**
    * Sets the `slop` parameter for the [[zio.elasticsearch.query.MultiMatchQuery]]. It defines the maximum number of
    * positions allowed between the matching terms of a phrase, and it is used only for the `Phrase` and `PhrasePrefix`
-   * types. Defaults to `0`.
+   * types. Elasticsearch does not allow it for the `BoolPrefix` type. Defaults to `0`.
    *
    * @param value
    *   a non-negative number to set the `slop` parameter
@@ -1426,7 +1429,8 @@ sealed trait MultiMatchQuery[S]
   /**
    * Sets the `tie_breaker` parameter for the [[zio.elasticsearch.query.MultiMatchQuery]]. It is a number between `0`
    * and `1` by which the scores of the fields other than the best matching one are multiplied before they are added to
-   * its score.
+   * its score. The default depends on the type: it is `1` for `BoolPrefix` and `MostFields`, so the scores of all
+   * fields are fully added, and `0` for the other types, so only the best matching field counts.
    *
    * @param value
    *   a number to set the `tie_breaker` parameter

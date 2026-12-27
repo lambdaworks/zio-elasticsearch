@@ -67,7 +67,7 @@ val queryWithAutoGenerateSynonymsPhraseQuery: MultiMatchQuery[Document] =
   multiMatch(value = "test").fields(Document.stringField1, Document.stringField2).autoGenerateSynonymsPhraseQuery(false)
 ```
 
-If you want to change the `fuzziness`, you can use the `fuzziness` method. Elasticsearch does not allow it for the `CrossFields`, `Phrase` and `PhrasePrefix` types:
+If you want to change the `fuzziness`, you can use the `fuzziness` method. Elasticsearch does not allow it for the `CrossFields`, `Phrase` and `PhrasePrefix` types, and does not use it for the last term of the `BoolPrefix` type, which is matched as a prefix:
 ```scala
 import zio.elasticsearch.query.Fuzziness
 
@@ -95,7 +95,7 @@ val queryWithLenient: MultiMatchQuery[Document] =
   multiMatch(value = "test").fields(Document.stringField1, Document.stringField2).lenient(true)
 ```
 
-If you want to change the `max_expansions`, you can use the `maxExpansions` method:
+If you want to change the `max_expansions`, you can use the `maxExpansions` method. It does not limit the last term of the `BoolPrefix` type, which is matched as a prefix:
 ```scala
 val queryWithMaxExpansions: MultiMatchQuery[Document] =
   multiMatch(value = "test").fields(Document.stringField1, Document.stringField2).maxExpansions(20)
@@ -121,13 +121,13 @@ val queryWithName: MultiMatchQuery[Document] =
   multiMatch(value = "test").fields(Document.stringField1, Document.stringField2).name("name")
 ```
 
-If you want to change the `slop`, you can use the `slop` method. It is used only for the `Phrase` and `PhrasePrefix` types:
+If you want to change the `slop`, you can use the `slop` method. It is used only for the `Phrase` and `PhrasePrefix` types, and Elasticsearch does not allow it for the `BoolPrefix` type:
 ```scala
 val queryWithSlop: MultiMatchQuery[Document] =
   multiMatch(value = "test").fields(Document.stringField1, Document.stringField2).slop(1)
 ```
 
-If you want to change the `tie_breaker`, you can use the `tieBreaker` method:
+If you want to change the `tie_breaker`, you can use the `tieBreaker` method. By default, it is `1` for the `BoolPrefix` and `MostFields` types, so the scores of all fields are fully added, and `0` for the other types, so only the best matching field counts:
 ```scala
 val queryWithTieBreaker: MultiMatchQuery[Document] =
   multiMatch(value = "test").fields(Document.stringField1, Document.stringField2).tieBreaker(0.3)

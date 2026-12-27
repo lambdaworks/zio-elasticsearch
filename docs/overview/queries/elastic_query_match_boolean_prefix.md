@@ -64,7 +64,7 @@ val queryWithFuzzyTranspositions: MatchBooleanPrefixQuery[Document] =
   matchBooleanPrefix(field = Document.stringField, value = "test").fuzzyTranspositions(false)
 ```
 
-If you want to change the `max_expansions`, you can use the `maxExpansions` method:
+If you want to change the `max_expansions`, you can use the `maxExpansions` method. It limits only fuzzy matching, and not the last term, which is matched as a prefix:
 ```scala
 val queryWithMaxExpansions: MatchBooleanPrefixQuery[Document] =
   matchBooleanPrefix(field = Document.stringField, value = "test").maxExpansions(20)
