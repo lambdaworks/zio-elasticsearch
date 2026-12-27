@@ -27,6 +27,8 @@ import zio.json.ast.Json
 import zio.json.ast.Json.{Arr, Obj}
 import zio.schema.Schema
 
+import java.time.ZoneId
+
 sealed trait ElasticQuery[-S] { self =>
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json
 }
@@ -515,7 +517,7 @@ private[elasticsearch] final case class FunctionScore[S](
     )
 }
 
-sealed trait FuzzyQuery[S] extends ElasticQuery[S] {
+sealed trait FuzzyQuery[S] extends ElasticQuery[S] with HasBoost[FuzzyQuery[S]] with HasQueryName[FuzzyQuery[S]] {
 
   /**
    * Sets the `fuzziness` parameter for the [[zio.elasticsearch.query.FuzzyQuery]]. The `fuzziness` value refers to the
@@ -550,6 +552,28 @@ sealed trait FuzzyQuery[S] extends ElasticQuery[S] {
    *   an instance of the [[zio.elasticsearch.query.ElasticQuery]] enriched with the `prefixLength` parameter.
    */
   def prefixLength(value: Int): FuzzyQuery[S]
+
+  /**
+   * Sets the `rewrite` parameter for the [[zio.elasticsearch.query.FuzzyQuery]]. It defines how the terms to which the
+   * query expands are scored.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.query.RewriteMethod]] to use
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.FuzzyQuery]] enriched with the `rewrite` parameter.
+   */
+  def rewrite(value: RewriteMethod): FuzzyQuery[S]
+
+  /**
+   * Sets the `transpositions` parameter for the [[zio.elasticsearch.query.FuzzyQuery]]. If `true`, swapping two
+   * adjacent characters (e.g. `ab` and `ba`) counts as one edit, otherwise as two. Defaults to `true`.
+   *
+   * @param value
+   *   whether a transposition counts as one edit
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.FuzzyQuery]] enriched with the `transpositions` parameter.
+   */
+  def transpositions(value: Boolean): FuzzyQuery[S]
 }
 
 private[elasticsearch] final case class Fuzzy[S](
@@ -557,8 +581,15 @@ private[elasticsearch] final case class Fuzzy[S](
   value: String,
   fuzziness: Option[Fuzziness],
   maxExpansions: Option[Int],
-  prefixLength: Option[Int]
+  prefixLength: Option[Int],
+  boost: Option[Double] = None,
+  queryName: Option[String] = None,
+  rewrite: Option[RewriteMethod] = None,
+  transpositions: Option[Boolean] = None
 ) extends FuzzyQuery[S] { self =>
+
+  def boost(value: Double): FuzzyQuery[S] =
+    self.copy(boost = Some(value))
 
   def fuzziness(value: Fuzziness): FuzzyQuery[S] =
     self.copy(fuzziness = Some(value))
@@ -566,18 +597,35 @@ private[elasticsearch] final case class Fuzzy[S](
   def maxExpansions(value: Int): FuzzyQuery[S] =
     self.copy(maxExpansions = Some(value))
 
+  def name(value: String): FuzzyQuery[S] =
+    self.copy(queryName = Some(value))
+
   def prefixLength(value: Int): FuzzyQuery[S] =
     self.copy(prefixLength = Some(value))
 
-  private[elasticsearch] def toJson(fieldPath: Option[String]): Json = {
-    val fuzzyFields = Some("value" -> value.toJson) ++ fuzziness.map(
-      "fuzziness" -> _.toString.toJson
-    ) ++ maxExpansions.map(
-      "max_expansions" -> _.toJson
-    ) ++ prefixLength.map("prefix_length" -> _.toJson)
+  def rewrite(value: RewriteMethod): FuzzyQuery[S] =
+    self.copy(rewrite = Some(value))
 
-    Obj("fuzzy" -> Obj(withPath(fieldPath, field) -> Obj(Chunk.fromIterable(fuzzyFields))))
-  }
+  def transpositions(value: Boolean): FuzzyQuery[S] =
+    self.copy(transpositions = Some(value))
+
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
+    Obj(
+      "fuzzy" -> Obj(
+        withPath(fieldPath, field) -> Obj(
+          Chunk(
+            Some("value" -> value.toJson),
+            boost.map("boost" -> _.toJson),
+            fuzziness.map("fuzziness" -> _.toString.toJson),
+            maxExpansions.map("max_expansions" -> _.toJson),
+            prefixLength.map("prefix_length" -> _.toJson),
+            queryName.map("_name" -> _.toJson),
+            rewrite.map("rewrite" -> _.toString.toJson),
+            transpositions.map("transpositions" -> _.toJson)
+          ).flatten
+        )
+      )
+    )
 }
 
 sealed trait GeoBoundingBoxQuery[S]
@@ -1256,24 +1304,59 @@ private[elasticsearch] case object Unbounded extends LowerBound with UpperBound 
     None
 }
 
-sealed trait PrefixQuery[S] extends ElasticQuery[S] with HasCaseInsensitive[PrefixQuery[S]]
+sealed trait PrefixQuery[S]
+    extends ElasticQuery[S]
+    with HasBoost[PrefixQuery[S]]
+    with HasCaseInsensitive[PrefixQuery[S]]
+    with HasQueryName[PrefixQuery[S]] {
+
+  /**
+   * Sets the `rewrite` parameter for the [[zio.elasticsearch.query.PrefixQuery]]. It defines how the terms to which the
+   * query expands are scored.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.query.RewriteMethod]] to use
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.PrefixQuery]] enriched with the `rewrite` parameter.
+   */
+  def rewrite(value: RewriteMethod): PrefixQuery[S]
+}
 
 private[elasticsearch] final case class Prefix[S](
   field: String,
   value: String,
-  caseInsensitive: Option[Boolean]
+  caseInsensitive: Option[Boolean],
+  boost: Option[Double] = None,
+  queryName: Option[String] = None,
+  rewrite: Option[RewriteMethod] = None
 ) extends PrefixQuery[S] { self =>
+
+  def boost(value: Double): PrefixQuery[S] =
+    self.copy(boost = Some(value))
 
   def caseInsensitive(value: Boolean): PrefixQuery[S] =
     self.copy(caseInsensitive = Some(value))
 
-  private[elasticsearch] def toJson(fieldPath: Option[String]): Json = {
-    val prefixFields = Some("value" -> value.toJson) ++ caseInsensitive.map(
-      "case_insensitive" -> _.toJson
-    )
+  def name(value: String): PrefixQuery[S] =
+    self.copy(queryName = Some(value))
 
-    Obj("prefix" -> Obj(withPath(fieldPath, field) -> Obj(Chunk.fromIterable(prefixFields))))
-  }
+  def rewrite(value: RewriteMethod): PrefixQuery[S] =
+    self.copy(rewrite = Some(value))
+
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
+    Obj(
+      "prefix" -> Obj(
+        withPath(fieldPath, field) -> Obj(
+          Chunk(
+            Some("value" -> value.toJson),
+            boost.map("boost" -> _.toJson),
+            caseInsensitive.map("case_insensitive" -> _.toJson),
+            queryName.map("_name" -> _.toJson),
+            rewrite.map("rewrite" -> _.toString.toJson)
+          ).flatten
+        )
+      )
+    )
 }
 
 sealed trait QueryStringQuery[S]
@@ -1344,7 +1427,8 @@ private[elasticsearch] final case class QueryString[S](
 sealed trait RangeQuery[S, A, LB <: LowerBound, UB <: UpperBound]
     extends ElasticQuery[S]
     with HasBoost[RangeQuery[S, A, LB, UB]]
-    with HasFormat[RangeQuery[S, A, LB, UB]] {
+    with HasFormat[RangeQuery[S, A, LB, UB]]
+    with HasQueryName[RangeQuery[S, A, LB, UB]] {
 
   /**
    * Sets the greater-than bound for the [[zio.elasticsearch.query.RangeQuery]].
@@ -1401,6 +1485,29 @@ sealed trait RangeQuery[S, A, LB <: LowerBound, UB <: UpperBound]
   def lte[B <: A: ElasticPrimitive](value: B)(implicit
     ev: UB =:= Unbounded.type
   ): RangeQuery[S, B, LB, LessThanOrEqualTo[B]]
+
+  /**
+   * Sets the `relation` parameter for the [[zio.elasticsearch.query.RangeQuery]]. It defines how the range of the query
+   * has to relate to the values of a range field (e.g. `integer_range`). Elasticsearch does not use it for other
+   * fields. Defaults to `RangeRelation.Intersects`.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.query.RangeRelation]] to use
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.RangeQuery]] enriched with the `relation` parameter.
+   */
+  def relation(value: RangeRelation): RangeQuery[S, A, LB, UB]
+
+  /**
+   * Sets the `time_zone` parameter for the [[zio.elasticsearch.query.RangeQuery]]. It is used to convert dates without
+   * a time zone to UTC, and it does not affect `now`.
+   *
+   * @param value
+   *   the time zone, or an offset from UTC
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.RangeQuery]] enriched with the `time_zone` parameter.
+   */
+  def timeZone(value: ZoneId): RangeQuery[S, A, LB, UB]
 }
 
 private[elasticsearch] final case class Range[S, A, LB <: LowerBound, UB <: UpperBound](
@@ -1408,7 +1515,10 @@ private[elasticsearch] final case class Range[S, A, LB <: LowerBound, UB <: Uppe
   lower: LB,
   upper: UB,
   boost: Option[Double],
-  format: Option[String]
+  format: Option[String],
+  queryName: Option[String] = None,
+  relation: Option[RangeRelation] = None,
+  timeZone: Option[ZoneId] = None
 ) extends RangeQuery[S, A, LB, UB] { self =>
 
   def boost(value: Double): RangeQuery[S, A, LB, UB] =
@@ -1437,6 +1547,15 @@ private[elasticsearch] final case class Range[S, A, LB <: LowerBound, UB <: Uppe
   ): RangeQuery[S, B, LB, LessThanOrEqualTo[B]] =
     self.copy(upper = LessThanOrEqualTo(value))
 
+  def name(value: String): RangeQuery[S, A, LB, UB] =
+    self.copy(queryName = Some(value))
+
+  def relation(value: RangeRelation): RangeQuery[S, A, LB, UB] =
+    self.copy(relation = Some(value))
+
+  def timeZone(value: ZoneId): RangeQuery[S, A, LB, UB] =
+    self.copy(timeZone = Some(value))
+
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
     Obj(
       "range" -> Obj(
@@ -1445,7 +1564,10 @@ private[elasticsearch] final case class Range[S, A, LB <: LowerBound, UB <: Uppe
             lower.toJson,
             upper.toJson,
             boost.map("boost" -> _.toJson),
-            format.map("format" -> _.toJson)
+            format.map("format" -> _.toJson),
+            queryName.map("_name" -> _.toJson),
+            relation.map("relation" -> _.toString.toJson),
+            timeZone.map("time_zone" -> _.getId.toJson)
           ).flatten
         )
       )
@@ -1463,22 +1585,94 @@ private[elasticsearch] object Range {
     )
 }
 
-sealed trait RegexpQuery[S] extends ElasticQuery[S] with HasCaseInsensitive[RegexpQuery[S]]
+sealed trait RegexpQuery[S]
+    extends ElasticQuery[S]
+    with HasBoost[RegexpQuery[S]]
+    with HasCaseInsensitive[RegexpQuery[S]]
+    with HasQueryName[RegexpQuery[S]] {
+
+  /**
+   * Sets the `flags` parameter for the [[zio.elasticsearch.query.RegexpQuery]]. It enables only the given optional
+   * operators of the regular expression. By default, all of them are enabled.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.query.RegexpFlag]] to enable
+   * @param values
+   *   the rest of the flags to enable
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.RegexpQuery]] enriched with the `flags` parameter.
+   */
+  def flags(value: RegexpFlag, values: RegexpFlag*): RegexpQuery[S]
+
+  /**
+   * Sets the `max_determinized_states` parameter for the [[zio.elasticsearch.query.RegexpQuery]]. It limits the number
+   * of automaton states that a regular expression can require, which protects Elasticsearch from too expensive
+   * expressions. Defaults to `10000`.
+   *
+   * @param value
+   *   a positive number to set the `max_determinized_states` parameter
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.RegexpQuery]] enriched with the `max_determinized_states` parameter.
+   */
+  def maxDeterminizedStates(value: Int): RegexpQuery[S]
+
+  /**
+   * Sets the `rewrite` parameter for the [[zio.elasticsearch.query.RegexpQuery]]. It defines how the terms to which the
+   * query expands are scored.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.query.RewriteMethod]] to use
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.RegexpQuery]] enriched with the `rewrite` parameter.
+   */
+  def rewrite(value: RewriteMethod): RegexpQuery[S]
+}
 
 private[elasticsearch] final case class Regexp[S](
   field: String,
   value: String,
-  caseInsensitive: Option[Boolean]
+  caseInsensitive: Option[Boolean],
+  boost: Option[Double] = None,
+  flags: Chunk[RegexpFlag] = Chunk.empty,
+  maxDeterminizedStates: Option[Int] = None,
+  queryName: Option[String] = None,
+  rewrite: Option[RewriteMethod] = None
 ) extends RegexpQuery[S] { self =>
+
+  def boost(value: Double): RegexpQuery[S] =
+    self.copy(boost = Some(value))
 
   def caseInsensitive(value: Boolean): RegexpQuery[S] =
     self.copy(caseInsensitive = Some(value))
 
-  private[elasticsearch] def toJson(fieldPath: Option[String]): Json = {
-    val regexpFields = Some("value" -> value.toJson) ++ caseInsensitive.map("case_insensitive" -> _.toJson)
+  def flags(value: RegexpFlag, values: RegexpFlag*): RegexpQuery[S] =
+    self.copy(flags = value +: Chunk.fromIterable(values))
 
-    Obj("regexp" -> Obj(withPath(fieldPath, field) -> Obj(Chunk.fromIterable(regexpFields))))
-  }
+  def maxDeterminizedStates(value: Int): RegexpQuery[S] =
+    self.copy(maxDeterminizedStates = Some(value))
+
+  def name(value: String): RegexpQuery[S] =
+    self.copy(queryName = Some(value))
+
+  def rewrite(value: RewriteMethod): RegexpQuery[S] =
+    self.copy(rewrite = Some(value))
+
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
+    Obj(
+      "regexp" -> Obj(
+        withPath(fieldPath, field) -> Obj(
+          Chunk(
+            Some("value" -> value.toJson),
+            boost.map("boost" -> _.toJson),
+            caseInsensitive.map("case_insensitive" -> _.toJson),
+            if (flags.nonEmpty) Some("flags" -> flags.mkString("|").toJson) else None,
+            maxDeterminizedStates.map("max_determinized_states" -> _.toJson),
+            queryName.map("_name" -> _.toJson),
+            rewrite.map("rewrite" -> _.toString.toJson)
+          ).flatten
+        )
+      )
+    )
 }
 
 sealed trait ScriptQuery extends ElasticQuery[Any] with HasBoost[ScriptQuery]

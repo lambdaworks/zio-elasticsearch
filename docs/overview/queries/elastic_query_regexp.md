@@ -29,5 +29,39 @@ val queryWithCaseInsensitiveFalse: RegexpQuery[Document] = regexp(field = Docume
 val queryWithCaseInsensitiveTrue: RegexpQuery[Document] = regexp(field = Document.name, value = "t.*st").caseInsensitiveTrue
 ```
 
+If you want to change the `boost`, you can use the `boost` method:
+```scala
+val queryWithBoost: RegexpQuery[Document] =
+  regexp(field = Document.name, value = "t.*st").boost(2.2)
+```
+
+If you want to change the `flags`, you can use the `flags` method, which enables only the given optional operators:
+```scala
+import zio.elasticsearch.query.RegexpFlag
+
+val queryWithFlags: RegexpQuery[Document] =
+  regexp(field = Document.name, value = "t.*st").flags(RegexpFlag.Intersection, RegexpFlag.Interval)
+```
+
+If you want to change the `max_determinized_states`, you can use the `maxDeterminizedStates` method:
+```scala
+val queryWithMaxDeterminizedStates: RegexpQuery[Document] =
+  regexp(field = Document.name, value = "t.*st").maxDeterminizedStates(5000)
+```
+
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: RegexpQuery[Document] =
+  regexp(field = Document.name, value = "t.*st").name("name")
+```
+
+If you want to change the `rewrite`, you can use the `rewrite` method:
+```scala
+import zio.elasticsearch.query.RewriteMethod
+
+val queryWithRewrite: RegexpQuery[Document] =
+  regexp(field = Document.name, value = "t.*st").rewrite(RewriteMethod.ConstantScore)
+```
+
 You can find more information about `Regexp` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-regexp-query.html).
 

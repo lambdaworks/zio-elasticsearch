@@ -35,7 +35,7 @@ import zio.test.Assertion.{equalTo, isLeft, isRight}
 import zio.test.{Spec, TestEnvironment, TestResultZIOOps, ZIOSpecDefault, assert, assertZIO, typeCheck}
 import zio.{Chunk, NonEmptyChunk}
 
-import java.time.LocalDate
+import java.time.{LocalDate, ZoneId}
 
 object ElasticQuerySpec extends ZIOSpecDefault {
   def spec: Spec[TestEnvironment, Any] =
@@ -888,6 +888,32 @@ object ElasticQuerySpec extends ZIOSpecDefault {
                 fuzziness = Some(Fuzziness.Auto),
                 maxExpansions = Some(50),
                 prefixLength = Some(3)
+              )
+            )
+          )
+        },
+        test("fuzzy with optional parameters") {
+          val query = fuzzy(TestDocument.stringField, "test")
+            .boost(2.2)
+            .fuzziness(Fuzziness.Auto)
+            .maxExpansions(20)
+            .prefixLength(1)
+            .name("name")
+            .rewrite(RewriteMethod.ConstantScore)
+            .transpositions(false)
+
+          assert(query)(
+            equalTo(
+              Fuzzy[TestDocument](
+                field = "stringField",
+                value = "test",
+                boost = Some(2.2),
+                fuzziness = Some(Fuzziness.Auto),
+                maxExpansions = Some(20),
+                prefixLength = Some(1),
+                queryName = Some("name"),
+                rewrite = Some(RewriteMethod.ConstantScore),
+                transpositions = Some(false)
               )
             )
           )
@@ -1966,6 +1992,26 @@ object ElasticQuerySpec extends ZIOSpecDefault {
             )
           )
         },
+        test("prefix with optional parameters") {
+          val query = prefix(TestDocument.stringField, "test")
+            .boost(2.2)
+            .caseInsensitive(true)
+            .name("name")
+            .rewrite(RewriteMethod.ConstantScore)
+
+          assert(query)(
+            equalTo(
+              Prefix[TestDocument](
+                field = "stringField",
+                value = "test",
+                boost = Some(2.2),
+                caseInsensitive = Some(true),
+                queryName = Some("name"),
+                rewrite = Some(RewriteMethod.ConstantScore)
+              )
+            )
+          )
+        },
         test("queryString") {
           val queryNoFields        = queryString("(new york city) OR (big apple)")
           val queryWithFields      = queryString("(new york city) OR (big apple)").fields("title", "description")
@@ -2200,6 +2246,29 @@ object ElasticQuerySpec extends ZIOSpecDefault {
             )
           )
         },
+        test("range with optional parameters") {
+          val query = range(TestDocument.intField)
+            .gte(10)
+            .boost(2.2)
+            .name("name")
+            .relation(RangeRelation.Within)
+            .timeZone(ZoneId.of("+01:00"))
+
+          assert(query)(
+            equalTo(
+              Range[TestDocument, Int, GreaterThanOrEqualTo[Int], Unbounded.type](
+                field = "intField",
+                lower = GreaterThanOrEqualTo(10),
+                upper = Unbounded,
+                format = None,
+                boost = Some(2.2),
+                queryName = Some("name"),
+                relation = Some(RangeRelation.Within),
+                timeZone = Some(ZoneId.of("+01:00"))
+              )
+            )
+          )
+        },
         test("regexp") {
           val query                    = regexp("stringField", "t.*st")
           val queryTs                  = regexp(TestDocument.stringField, "t.*st")
@@ -2215,6 +2284,30 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           ) &&
           assert(queryWithSuffix)(
             equalTo(Regexp[TestDocument](field = "stringField.raw", value = "t.*st", caseInsensitive = None))
+          )
+        },
+        test("regexp with optional parameters") {
+          val query = regexp(TestDocument.stringField, "test")
+            .boost(2.2)
+            .caseInsensitive(true)
+            .flags(RegexpFlag.Intersection, RegexpFlag.Interval)
+            .maxDeterminizedStates(5000)
+            .name("name")
+            .rewrite(RewriteMethod.ConstantScore)
+
+          assert(query)(
+            equalTo(
+              Regexp[TestDocument](
+                field = "stringField",
+                value = "test",
+                boost = Some(2.2),
+                caseInsensitive = Some(true),
+                flags = Chunk(RegexpFlag.Intersection, RegexpFlag.Interval),
+                maxDeterminizedStates = Some(5000),
+                queryName = Some("name"),
+                rewrite = Some(RewriteMethod.ConstantScore)
+              )
+            )
           )
         },
         test("script") {
@@ -3789,6 +3882,36 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryWithPrefixLength.toJson(fieldPath = None))(equalTo(expectedWithPrefixLength.toJson)) &&
           assert(queryWithAllParameters.toJson(fieldPath = None))(equalTo(expectedWithAllParameters.toJson)) &&
           assert(queryWithSuffix.toJson(fieldPath = None))(equalTo(expectedWithSuffix.toJson))
+        },
+        test("fuzzy with optional parameters") {
+          val query = fuzzy(TestDocument.stringField, "test")
+            .boost(2.2)
+            .fuzziness(Fuzziness.Auto)
+            .maxExpansions(20)
+            .prefixLength(1)
+            .name("name")
+            .rewrite(RewriteMethod.ConstantScore)
+            .transpositions(false)
+
+          val expected =
+            """
+              |{
+              |  "fuzzy": {
+              |    "stringField": {
+              |      "value": "test",
+              |      "boost": 2.2,
+              |      "fuzziness": "AUTO",
+              |      "max_expansions": 20,
+              |      "prefix_length": 1,
+              |      "_name": "name",
+              |      "rewrite": "constant_score",
+              |      "transpositions": false
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(query.toJson(fieldPath = None))(equalTo(expected.toJson))
         },
         test("geoBoundingBox") {
           val query =
@@ -5369,6 +5492,30 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(query.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
           assert(queryWithCaseInsensitive.toJson(fieldPath = None))(equalTo(expectedWithCaseInsensitive.toJson))
         },
+        test("prefix with optional parameters") {
+          val query = prefix(TestDocument.stringField, "test")
+            .boost(2.2)
+            .caseInsensitive(true)
+            .name("name")
+            .rewrite(RewriteMethod.ConstantScore)
+
+          val expected =
+            """
+              |{
+              |  "prefix": {
+              |    "stringField": {
+              |      "value": "test",
+              |      "boost": 2.2,
+              |      "case_insensitive": true,
+              |      "_name": "name",
+              |      "rewrite": "constant_score"
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(query.toJson(fieldPath = None))(equalTo(expected.toJson))
+        },
         test("queryString") {
           val queryNoFields           = queryString("(new york city) OR (big apple)")
           val queryWithFields         = queryString("(new york city) OR (big apple)").fields("title", "description")
@@ -5616,6 +5763,31 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryMixedBoundsWithBoost.toJson(fieldPath = None))(equalTo(expectedMixedBoundsWithBoost.toJson)) &&
           assert(queryWithFormat.toJson(fieldPath = None))(equalTo(expectedWithFormat.toJson))
         },
+        test("range with optional parameters") {
+          val query = range(TestDocument.intField)
+            .gte(10)
+            .boost(2.2)
+            .name("name")
+            .relation(RangeRelation.Within)
+            .timeZone(ZoneId.of("+01:00"))
+
+          val expected =
+            """
+              |{
+              |  "range": {
+              |    "intField": {
+              |      "gte": 10,
+              |      "boost": 2.2,
+              |      "_name": "name",
+              |      "relation": "WITHIN",
+              |      "time_zone": "+01:00"
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(query.toJson(fieldPath = None))(equalTo(expected.toJson))
+        },
         test("regexp") {
           val query                    = regexp("stringField", "t.*st")
           val queryTs                  = regexp(TestDocument.stringField, "t.*st")
@@ -5660,6 +5832,34 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryTs.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
           assert(queryWithCaseInsensitive.toJson(fieldPath = None))(equalTo(expectedWithCaseInsensitive.toJson)) &&
           assert(queryWithSuffix.toJson(fieldPath = None))(equalTo(expectedWithSuffix.toJson))
+        },
+        test("regexp with optional parameters") {
+          val query = regexp(TestDocument.stringField, "test")
+            .boost(2.2)
+            .caseInsensitive(true)
+            .flags(RegexpFlag.Intersection, RegexpFlag.Interval)
+            .maxDeterminizedStates(5000)
+            .name("name")
+            .rewrite(RewriteMethod.ConstantScore)
+
+          val expected =
+            """
+              |{
+              |  "regexp": {
+              |    "stringField": {
+              |      "value": "test",
+              |      "boost": 2.2,
+              |      "case_insensitive": true,
+              |      "flags": "INTERSECTION|INTERVAL",
+              |      "max_determinized_states": 5000,
+              |      "_name": "name",
+              |      "rewrite": "constant_score"
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(query.toJson(fieldPath = None))(equalTo(expected.toJson))
         },
         test("script") {
           val query =

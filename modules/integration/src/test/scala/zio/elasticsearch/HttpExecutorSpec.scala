@@ -72,6 +72,9 @@ import zio.elasticsearch.query.{
   MinimumShouldMatch,
   Operator,
   ParentIdQuery,
+  RangeRelation,
+  RegexpFlag,
+  RewriteMethod,
   ZeroTermsQuery
 }
 import zio.elasticsearch.request.UpdateConflicts.{Abort, Proceed}
@@ -136,7 +139,7 @@ import zio.test.TestAspect._
 import zio.test._
 import zio.{Chunk, Schedule, URIO, ZIO, durationInt}
 
-import java.time.{Duration, LocalDate, ZoneOffset}
+import java.time.{Duration, LocalDate, ZoneId, ZoneOffset}
 import scala.util.Random
 
 object HttpExecutorSpec extends IntegrationSpec {
@@ -3539,6 +3542,85 @@ object HttpExecutorSpec extends IntegrationSpec {
                          .execute(ElasticRequest.search(firstSearchIndex, query))
                          .documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(firstDocument))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("fuzzy, prefix, range and regexp queries with optional parameters") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
+              val first  = firstDocument.copy(stringField = "apple", dateField = LocalDate.of(2020, 1, 1))
+              val second = secondDocument.copy(stringField = "banana", dateField = LocalDate.of(2021, 1, 1))
+
+              def search[S](query: ElasticQueryType[S]) =
+                Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+
+              for {
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .bulk(
+                           ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, first),
+                           ElasticRequest.upsert[TestDocument](firstSearchIndex, secondDocumentId, second)
+                         )
+                         .refreshTrue
+                     )
+                withTranspositions <- search(
+                                        ElasticQuery
+                                          .fuzzy(TestDocument.stringField.keyword, "appel")
+                                          .fuzziness(Fuzziness.EditDistance.One)
+                                          .boost(2.0)
+                                          .name("name")
+                                          .rewrite(RewriteMethod.ConstantScore)
+                                      )
+                withoutTranspositions <- search(
+                                           ElasticQuery
+                                             .fuzzy(TestDocument.stringField.keyword, "appel")
+                                             .fuzziness(Fuzziness.EditDistance.One)
+                                             .transpositions(false)
+                                         )
+                prefixed <- search(
+                              ElasticQuery
+                                .prefix(TestDocument.stringField.keyword, "app")
+                                .boost(2.0)
+                                .name("name")
+                                .rewrite(RewriteMethod.ConstantScore)
+                            )
+                withIntersection <- search(
+                                      ElasticQuery
+                                        .regexp(TestDocument.stringField.keyword, "a.*&.*e")
+                                        .flags(RegexpFlag.Intersection)
+                                        .maxDeterminizedStates(5000)
+                                        .boost(2.0)
+                                        .name("name")
+                                        .rewrite(RewriteMethod.ConstantScore)
+                                    )
+                withoutOperators <-
+                  search(
+                    ElasticQuery.regexp(TestDocument.stringField.keyword, "a.*&.*e").flags(RegexpFlag.None)
+                  )
+                inTimeZone <- search(
+                                range(TestDocument.dateField)
+                                  .gte(LocalDate.of(2020, 1, 1))
+                                  .lt(LocalDate.of(2020, 1, 2))
+                                  .name("name")
+                                  .relation(RangeRelation.Intersects)
+                                  .timeZone(ZoneId.of("+01:00"))
+                              )
+                outsideTimeZone <- search(
+                                     range(TestDocument.dateField)
+                                       .gte(LocalDate.of(2020, 1, 1))
+                                       .lt(LocalDate.of(2020, 1, 2))
+                                       .timeZone(ZoneId.of("-01:00"))
+                                   )
+              } yield assert(withTranspositions)(equalTo(Chunk(first))) &&
+                assert(withoutTranspositions)(isEmpty) &&
+                assert(prefixed)(equalTo(Chunk(first))) &&
+                assert(withIntersection)(equalTo(Chunk(first))) &&
+                assert(withoutOperators)(isEmpty) &&
+                assert(inTimeZone)(equalTo(Chunk(first))) &&
+                assert(outsideTimeZone)(isEmpty)
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
