@@ -337,16 +337,31 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
           val aggregationWithAllParams = cardinalityAggregation("aggregation", TestDocument.stringField)
             .meta("unit", "users")
             .missing("N/A")
+            .precisionThreshold(100)
             .script(Script("_value.toLowerCase()"))
 
           assert(aggregation)(
             equalTo(
-              Cardinality(name = "aggregation", field = "testField", meta = Chunk.empty, missing = None, script = None)
+              Cardinality(
+                name = "aggregation",
+                field = "testField",
+                meta = Chunk.empty,
+                missing = None,
+                precisionThreshold = None,
+                script = None
+              )
             )
           ) &&
           assert(aggregationTs)(
             equalTo(
-              Cardinality(name = "aggregation", field = "intField", meta = Chunk.empty, missing = None, script = None)
+              Cardinality(
+                name = "aggregation",
+                field = "intField",
+                meta = Chunk.empty,
+                missing = None,
+                precisionThreshold = None,
+                script = None
+              )
             )
           ) &&
           assert(aggregationTsRaw)(
@@ -356,6 +371,7 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                 field = "intField.raw",
                 meta = Chunk.empty,
                 missing = None,
+                precisionThreshold = None,
                 script = None
               )
             )
@@ -367,6 +383,7 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                 field = "intField",
                 meta = Chunk.empty,
                 missing = Some(Num(20)),
+                precisionThreshold = None,
                 script = None
               )
             )
@@ -378,6 +395,7 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                 field = "stringField",
                 meta = Chunk("unit" -> Str("users")),
                 missing = Some(Str("N/A")),
+                precisionThreshold = Some(100),
                 script = Some(Script("_value.toLowerCase()"))
               )
             )
@@ -1340,7 +1358,14 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                     missing = Some(Num(20)),
                     script = None
                   ),
-                  Cardinality(name = "third", field = "intField", meta = Chunk.empty, missing = None, script = None)
+                  Cardinality(
+                    name = "third",
+                    field = "intField",
+                    meta = Chunk.empty,
+                    missing = None,
+                    precisionThreshold = None,
+                    script = None
+                  )
                 )
               )
             )
@@ -1409,14 +1434,25 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
             percentileRanksAggregation("aggregation", TestSubDocument.intField, 5, 6).missing(20.0)
           val aggregationWithMeta =
             percentileRanksAggregation("aggregation", TestSubDocument.intField, 5, 6).meta("unit", "ms")
+          val aggregationWithHdr =
+            percentileRanksAggregation("aggregation", TestSubDocument.intField, 5, 6)
+              .tdigest(200)
+              .hdr(3)
+              .keyed(false)
+              .script(Script("_value * 2"))
+          val aggregationWithTDigest =
+            percentileRanksAggregation("aggregation", TestSubDocument.intField, 5, 6).hdr(3).tdigest(200)
 
           assert(aggregation)(
             equalTo(
               PercentileRanks(
                 name = "aggregation",
                 field = "testField",
+                keyed = None,
                 meta = Chunk.empty,
+                method = None,
                 missing = None,
+                script = None,
                 values = Chunk(5.0, 6.0)
               )
             )
@@ -1426,8 +1462,11 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               PercentileRanks(
                 name = "aggregation",
                 field = "intField",
+                keyed = None,
                 meta = Chunk.empty,
+                method = None,
                 missing = None,
+                script = None,
                 values = Chunk(5.0, 6.0)
               )
             )
@@ -1437,8 +1476,11 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               PercentileRanks(
                 name = "aggregation",
                 field = "intField.raw",
+                keyed = None,
                 meta = Chunk.empty,
+                method = None,
                 missing = None,
+                script = None,
                 values = Chunk(5.0, 6.0)
               )
             )
@@ -1448,8 +1490,11 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               PercentileRanks(
                 name = "aggregation",
                 field = "intField",
+                keyed = None,
                 meta = Chunk.empty,
+                method = None,
                 missing = Some(Num(20.0)),
+                script = None,
                 values = Chunk(5.0, 6.0)
               )
             )
@@ -1459,8 +1504,39 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               PercentileRanks(
                 name = "aggregation",
                 field = "intField",
+                keyed = None,
                 meta = Chunk("unit" -> Str("ms")),
+                method = None,
                 missing = None,
+                script = None,
+                values = Chunk(5.0, 6.0)
+              )
+            )
+          ) &&
+          assert(aggregationWithHdr)(
+            equalTo(
+              PercentileRanks(
+                name = "aggregation",
+                field = "intField",
+                keyed = Some(false),
+                meta = Chunk.empty,
+                method = Some(PercentilesMethod.Hdr(3)),
+                missing = None,
+                script = Some(Script("_value * 2")),
+                values = Chunk(5.0, 6.0)
+              )
+            )
+          ) &&
+          assert(aggregationWithTDigest)(
+            equalTo(
+              PercentileRanks(
+                name = "aggregation",
+                field = "intField",
+                keyed = None,
+                meta = Chunk.empty,
+                method = Some(PercentilesMethod.TDigest(200)),
+                missing = None,
+                script = None,
                 values = Chunk(5.0, 6.0)
               )
             )
@@ -1476,15 +1552,26 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
           val aggregationWithAllParams =
             percentilesAggregation("aggregation", TestDocument.intField).percents(75, 90, 99).missing(20.0)
           val aggregationWithMeta = percentilesAggregation("aggregation", TestSubDocument.intField).meta("unit", "ms")
+          val aggregationWithHdr  =
+            percentilesAggregation("aggregation", TestSubDocument.intField)
+              .tdigest(200)
+              .hdr(3)
+              .keyed(false)
+              .script(Script("_value * 2"))
+          val aggregationWithTDigest =
+            percentilesAggregation("aggregation", TestSubDocument.intField).hdr(3).tdigest(200)
 
           assert(aggregation)(
             equalTo(
               Percentiles(
                 name = "aggregation",
                 field = "testField",
+                keyed = None,
                 meta = Chunk.empty,
+                method = None,
                 missing = None,
-                percents = Chunk.empty
+                percents = Chunk.empty,
+                script = None
               )
             )
           ) &&
@@ -1493,9 +1580,12 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               Percentiles(
                 name = "aggregation",
                 field = "intField",
+                keyed = None,
                 meta = Chunk.empty,
+                method = None,
                 missing = None,
-                percents = Chunk.empty
+                percents = Chunk.empty,
+                script = None
               )
             )
           ) &&
@@ -1504,9 +1594,12 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               Percentiles(
                 name = "aggregation",
                 field = "intField.raw",
+                keyed = None,
                 meta = Chunk.empty,
+                method = None,
                 missing = None,
-                percents = Chunk.empty
+                percents = Chunk.empty,
+                script = None
               )
             )
           ) &&
@@ -1515,9 +1608,12 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               Percentiles(
                 name = "aggregation",
                 field = "intField",
+                keyed = None,
                 meta = Chunk.empty,
+                method = None,
                 missing = Some(Num(20.0)),
-                percents = Chunk.empty
+                percents = Chunk.empty,
+                script = None
               )
             )
           ) &&
@@ -1526,9 +1622,12 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               Percentiles(
                 name = "aggregation",
                 field = "intField",
+                keyed = None,
                 meta = Chunk.empty,
+                method = None,
                 missing = None,
-                percents = Chunk(75, 90, 99)
+                percents = Chunk(75, 90, 99),
+                script = None
               )
             )
           ) &&
@@ -1537,9 +1636,12 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               Percentiles(
                 name = "aggregation",
                 field = "intField",
+                keyed = None,
                 meta = Chunk.empty,
+                method = None,
                 missing = Some(Num(20.0)),
-                percents = Chunk(75, 90, 99)
+                percents = Chunk(75, 90, 99),
+                script = None
               )
             )
           ) &&
@@ -1548,9 +1650,40 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               Percentiles(
                 name = "aggregation",
                 field = "intField",
+                keyed = None,
                 meta = Chunk("unit" -> Str("ms")),
+                method = None,
                 missing = None,
-                percents = Chunk.empty
+                percents = Chunk.empty,
+                script = None
+              )
+            )
+          ) &&
+          assert(aggregationWithHdr)(
+            equalTo(
+              Percentiles(
+                name = "aggregation",
+                field = "intField",
+                keyed = Some(false),
+                meta = Chunk.empty,
+                method = Some(PercentilesMethod.Hdr(3)),
+                missing = None,
+                percents = Chunk.empty,
+                script = Some(Script("_value * 2"))
+              )
+            )
+          ) &&
+          assert(aggregationWithTDigest)(
+            equalTo(
+              Percentiles(
+                name = "aggregation",
+                field = "intField",
+                keyed = None,
+                meta = Chunk.empty,
+                method = Some(PercentilesMethod.TDigest(200)),
+                missing = None,
+                percents = Chunk.empty,
+                script = None
               )
             )
           )
@@ -1976,9 +2109,12 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                   Percentiles(
                     name = "second",
                     field = "intField",
+                    keyed = None,
                     meta = Chunk.empty,
+                    method = None,
                     missing = None,
-                    percents = Chunk(75, 90, 99)
+                    percents = Chunk(75, 90, 99),
+                    script = None
                   )
                 )
               )
@@ -2704,6 +2840,7 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
           val aggregationWithAllParams = cardinalityAggregation("aggregation", TestDocument.stringField)
             .meta("unit", "users")
             .missing("N/A")
+            .precisionThreshold(100)
             .script(Script("_value.toLowerCase()"))
 
           val expected =
@@ -2747,6 +2884,7 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               |    "cardinality": {
               |      "field": "stringField",
               |      "missing": "N/A",
+              |      "precision_threshold": 100,
               |      "script": {
               |        "source": "_value.toLowerCase()"
               |      }
@@ -3845,6 +3983,14 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
           val aggregationTs          = percentileRanksAggregation("aggregation", TestSubDocument.intField, 5, 6)
           val aggregationWithMissing =
             percentileRanksAggregation("aggregation", TestSubDocument.intField, 5, 6).missing(20.0)
+          val aggregationWithHdr =
+            percentileRanksAggregation("aggregation", TestSubDocument.intField, 5, 6)
+              .tdigest(200)
+              .hdr(3)
+              .keyed(false)
+              .script(Script("_value * 2"))
+          val aggregationWithTDigest =
+            percentileRanksAggregation("aggregation", TestSubDocument.intField, 5, 6).hdr(3).tdigest(200)
 
           val expected =
             """
@@ -3883,9 +4029,45 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               |}
               |""".stripMargin
 
+          val expectedWithHdr =
+            """
+              |{
+              |  "aggregation": {
+              |    "percentile_ranks": {
+              |      "field": "intField",
+              |      "keyed": false,
+              |      "hdr": {
+              |        "number_of_significant_value_digits": 3
+              |      },
+              |      "script": {
+              |        "source": "_value * 2"
+              |      },
+              |      "values": [5, 6]
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithTDigest =
+            """
+              |{
+              |  "aggregation": {
+              |    "percentile_ranks": {
+              |      "field": "intField",
+              |      "tdigest": {
+              |        "compression": 200.0
+              |      },
+              |      "values": [5, 6]
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
           assert(aggregation.toJson)(equalTo(expected.toJson)) &&
           assert(aggregationTs.toJson)(equalTo(expectedTs.toJson)) &&
-          assert(aggregationWithMissing.toJson)(equalTo(expectedWithMissing.toJson))
+          assert(aggregationWithMissing.toJson)(equalTo(expectedWithMissing.toJson)) &&
+          assert(aggregationWithHdr.toJson)(equalTo(expectedWithHdr.toJson)) &&
+          assert(aggregationWithTDigest.toJson)(equalTo(expectedWithTDigest.toJson))
         },
         test("percentiles") {
           val aggregation             = percentilesAggregation("aggregation", "testField")
@@ -3895,6 +4077,14 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
           val aggregationWithMissing   = percentilesAggregation("aggregation", TestDocument.intField).missing(20.0)
           val aggregationWithAllParams =
             percentilesAggregation("aggregation", TestDocument.intField).percents(75, 90, 99).missing(20.0)
+          val aggregationWithHdr =
+            percentilesAggregation("aggregation", TestSubDocument.intField)
+              .tdigest(200)
+              .hdr(3)
+              .keyed(false)
+              .script(Script("_value * 2"))
+          val aggregationWithTDigest =
+            percentilesAggregation("aggregation", TestSubDocument.intField).hdr(3).tdigest(200)
 
           val expected =
             """
@@ -3955,11 +4145,45 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               |}
               |""".stripMargin
 
+          val expectedWithHdr =
+            """
+              |{
+              |  "aggregation": {
+              |    "percentiles": {
+              |      "field": "intField",
+              |      "keyed": false,
+              |      "hdr": {
+              |        "number_of_significant_value_digits": 3
+              |      },
+              |      "script": {
+              |        "source": "_value * 2"
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithTDigest =
+            """
+              |{
+              |  "aggregation": {
+              |    "percentiles": {
+              |      "field": "intField",
+              |      "tdigest": {
+              |        "compression": 200.0
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
           assert(aggregation.toJson)(equalTo(expected.toJson)) &&
           assert(aggregationTs.toJson)(equalTo(expectedTs.toJson)) &&
           assert(aggregationWithPercents.toJson)(equalTo(expectedWithPercents.toJson)) &&
           assert(aggregationWithMissing.toJson)(equalTo(expectedWithMissing.toJson)) &&
-          assert(aggregationWithAllParams.toJson)(equalTo(expectedWithAllParams.toJson))
+          assert(aggregationWithAllParams.toJson)(equalTo(expectedWithAllParams.toJson)) &&
+          assert(aggregationWithHdr.toJson)(equalTo(expectedWithHdr.toJson)) &&
+          assert(aggregationWithTDigest.toJson)(equalTo(expectedWithTDigest.toJson))
         },
         test("range") {
           val aggregation =

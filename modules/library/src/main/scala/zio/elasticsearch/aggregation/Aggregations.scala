@@ -383,13 +383,29 @@ sealed trait CardinalityAggregation
     extends MetricAggregation
     with HasMeta[CardinalityAggregation]
     with HasMissing[CardinalityAggregation]
-    with HasScript[CardinalityAggregation]
+    with HasScript[CardinalityAggregation] {
+
+  /**
+   * Sets the `precision_threshold` parameter for the [[zio.elasticsearch.aggregation.CardinalityAggregation]]. Counts
+   * below the threshold are expected to be close to accurate, while counts above it can be less accurate. A higher
+   * threshold uses more memory.
+   *
+   * @param value
+   *   a non-negative number to set the `precision_threshold` parameter. Elasticsearch supports thresholds up to
+   *   `40000`, and higher ones have the same effect as `40000`
+   * @return
+   *   an instance of the [[zio.elasticsearch.aggregation.CardinalityAggregation]] enriched with the
+   *   `precision_threshold` parameter.
+   */
+  def precisionThreshold(value: Int): CardinalityAggregation
+}
 
 private[elasticsearch] final case class Cardinality(
   name: String,
   field: String,
   meta: Chunk[(String, Json)],
   missing: Option[Json],
+  precisionThreshold: Option[Int],
   script: Option[Script]
 ) extends CardinalityAggregation { self =>
 
@@ -399,13 +415,21 @@ private[elasticsearch] final case class Cardinality(
   def missing[B: ElasticPrimitive](value: B): CardinalityAggregation =
     self.copy(missing = Some(value.toJson))
 
+  def precisionThreshold(value: Int): CardinalityAggregation =
+    self.copy(precisionThreshold = Some(value))
+
   def script(script: Script): CardinalityAggregation =
     self.copy(script = Some(script))
 
   private[elasticsearch] def aggregationType: String = "cardinality"
 
   private[elasticsearch] def params: Json =
-    Params.field(field = field, format = None, missing = missing, script = script)
+    Params(
+      Some("field" -> field.toJson),
+      missing.map("missing" -> _),
+      precisionThreshold.map("precision_threshold" -> _.toJson),
+      script.map("script" -> _.toJson)
+    )
 }
 
 /**
@@ -1489,14 +1513,25 @@ sealed trait PercentileRanksAggregation
     extends MetricAggregation
     with HasMeta[PercentileRanksAggregation]
     with HasNumericMissing[PercentileRanksAggregation]
+    with HasPercentilesOptions[PercentileRanksAggregation]
+    with HasScript[PercentileRanksAggregation]
 
 private[elasticsearch] final case class PercentileRanks(
   name: String,
   field: String,
+  keyed: Option[Boolean],
   meta: Chunk[(String, Json)],
+  method: Option[PercentilesMethod],
   missing: Option[Json],
+  script: Option[Script],
   values: Chunk[BigDecimal]
 ) extends PercentileRanksAggregation { self =>
+
+  def hdr(numberOfSignificantValueDigits: Int): PercentileRanksAggregation =
+    self.copy(method = Some(PercentilesMethod.Hdr(numberOfSignificantValueDigits)))
+
+  def keyed(value: Boolean): PercentileRanksAggregation =
+    self.copy(keyed = Some(value))
 
   def meta[B: ElasticPrimitive](key: String, value: B): PercentileRanksAggregation =
     self.copy(meta = Params.addMeta(self.meta, key, value.toJson))
@@ -1504,12 +1539,21 @@ private[elasticsearch] final case class PercentileRanks(
   def missing[B: ElasticPrimitive: Numeric](value: B): PercentileRanksAggregation =
     self.copy(missing = Some(value.toJson))
 
+  def script(script: Script): PercentileRanksAggregation =
+    self.copy(script = Some(script))
+
+  def tdigest(compression: Double): PercentileRanksAggregation =
+    self.copy(method = Some(PercentilesMethod.TDigest(compression)))
+
   private[elasticsearch] def aggregationType: String = "percentile_ranks"
 
   private[elasticsearch] def params: Json =
     Params(
       Some("field" -> field.toJson),
+      keyed.map("keyed" -> Json.Bool(_)),
+      method.map(_.toJsonPair),
       missing.map("missing" -> _),
+      script.map("script" -> _.toJson),
       Some("values" -> Arr(values.map(_.toJson)))
     )
 }
@@ -1517,7 +1561,9 @@ private[elasticsearch] final case class PercentileRanks(
 sealed trait PercentilesAggregation
     extends MetricAggregation
     with HasMeta[PercentilesAggregation]
-    with HasNumericMissing[PercentilesAggregation] {
+    with HasNumericMissing[PercentilesAggregation]
+    with HasPercentilesOptions[PercentilesAggregation]
+    with HasScript[PercentilesAggregation] {
 
   /**
    * Sets the `percents` parameter for the [[zio.elasticsearch.aggregation.PercentilesAggregation]].
@@ -1534,10 +1580,19 @@ sealed trait PercentilesAggregation
 private[elasticsearch] final case class Percentiles(
   name: String,
   field: String,
+  keyed: Option[Boolean],
   meta: Chunk[(String, Json)],
+  method: Option[PercentilesMethod],
   missing: Option[Json],
-  percents: Chunk[Double]
+  percents: Chunk[Double],
+  script: Option[Script]
 ) extends PercentilesAggregation { self =>
+
+  def hdr(numberOfSignificantValueDigits: Int): PercentilesAggregation =
+    self.copy(method = Some(PercentilesMethod.Hdr(numberOfSignificantValueDigits)))
+
+  def keyed(value: Boolean): PercentilesAggregation =
+    self.copy(keyed = Some(value))
 
   def meta[B: ElasticPrimitive](key: String, value: B): PercentilesAggregation =
     self.copy(meta = Params.addMeta(self.meta, key, value.toJson))
@@ -1548,13 +1603,22 @@ private[elasticsearch] final case class Percentiles(
   def percents(percent: Double, percents: Double*): PercentilesAggregation =
     self.copy(percents = percent +: Chunk.fromIterable(percents))
 
+  def script(script: Script): PercentilesAggregation =
+    self.copy(script = Some(script))
+
+  def tdigest(compression: Double): PercentilesAggregation =
+    self.copy(method = Some(PercentilesMethod.TDigest(compression)))
+
   private[elasticsearch] def aggregationType: String = "percentiles"
 
   private[elasticsearch] def params: Json =
     Params(
       Some("field" -> field.toJson),
+      keyed.map("keyed" -> Json.Bool(_)),
+      method.map(_.toJsonPair),
       missing.map("missing" -> _),
-      if (percents.nonEmpty) Some("percents" -> Arr(percents.map(_.toJson))) else None
+      if (percents.nonEmpty) Some("percents" -> Arr(percents.map(_.toJson))) else None,
+      script.map("script" -> _.toJson)
     )
 }
 

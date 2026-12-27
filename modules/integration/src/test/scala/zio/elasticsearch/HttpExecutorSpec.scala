@@ -1117,6 +1117,64 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
+        test("percentiles, percentile ranks and cardinality aggregations with optional parameters") {
+          checkOnce(genTestDocument) { document =>
+            val aggregation =
+              percentilesAggregation(name = "percentiles", field = TestDocument.intField)
+                .percents(50, 100)
+                .tdigest(200)
+                .keyed(false)
+                .withAgg(
+                  percentilesAggregation(name = "hdrPercentiles", field = TestDocument.intField)
+                    .percents(100)
+                    .hdr(3)
+                    .script(Script("_value * 2"))
+                )
+                .withAgg(
+                  percentileRanksAggregation(name = "hdrRanks", field = TestDocument.intField, value = 1000)
+                    .hdr(3)
+                    .keyed(false)
+                )
+                .withAgg(
+                  percentileRanksAggregation(name = "tdigestRanks", field = TestDocument.intField, value = 1000)
+                    .tdigest(200)
+                    .script(Script("_value * 1000"))
+                )
+                .withAgg(
+                  cardinalityAggregation(name = "cardinality", field = TestDocument.intField)
+                    .precisionThreshold(100)
+                    .script(Script("_value % 10"))
+                )
+
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
+                     ElasticRequest
+                       .bulk(
+                         Chunk(10, 20, 30).map(value =>
+                           ElasticRequest.create[TestDocument](firstSearchIndex, document.copy(intField = value))
+                         ): _*
+                       )
+                       .refreshTrue
+                   )
+              result       <- Elasticsearch.execute(ElasticRequest.aggregate(firstSearchIndex, aggregation))
+              tdigest      <- result.asPercentilesAggregation("percentiles")
+              hdr          <- result.asPercentilesAggregation("hdrPercentiles")
+              hdrRanks     <- result.asPercentileRanksAggregation("hdrRanks")
+              tdigestRanks <- result.asPercentileRanksAggregation("tdigestRanks")
+              cardinality  <- result.asCardinalityAggregation("cardinality")
+            } yield assert(tdigest.map(_.values))(
+              isSome(equalTo(Map("50.0" -> Some(20.0), "100.0" -> Some(30.0))))
+            ) &&
+              assert(hdr.flatMap(_.values.get("100.0").flatten))(isSome(approximatelyEquals(60.0, 0.1))) &&
+              assert(hdrRanks.map(_.values))(isSome(equalTo(Map("1000.0" -> Some(100.0))))) &&
+              assert(tdigestRanks.map(_.values))(isSome(equalTo(Map("1000.0" -> Some(0.0))))) &&
+              assert(cardinality.map(_.value))(isSome(equalTo(1L)))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
         test("percentiles aggregation with multi index") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>

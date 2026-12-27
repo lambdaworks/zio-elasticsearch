@@ -33,6 +33,11 @@ If you want to add aggregation (on the same level), you can use `withAgg` method
 val multipleAggregations: MultipleAggregations = cardinalityAggregation(name = "cardinalityAggregation", field = Document.intField).withAgg(maxAggregation(name = "maxAggregation", field = Document.doubleField))
 ```
 
+If you want to change the count below which results are expected to be close to accurate, you can use `precisionThreshold` method. A higher threshold uses more memory, and the maximum supported value is `40000`:
+```scala
+val aggregationWithPrecisionThreshold: CardinalityAggregation = cardinalityAggregation(name = "cardinalityAggregation", field = Document.intField).precisionThreshold(100)
+```
+
 If you want to transform the field values before they are aggregated, you can use `script` method (the field value is available as `_value`):
 ```scala
 import zio.elasticsearch.script.Script

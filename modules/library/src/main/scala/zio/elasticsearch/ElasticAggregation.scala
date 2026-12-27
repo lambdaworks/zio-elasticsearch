@@ -142,7 +142,14 @@ object ElasticAggregation {
    *   to be performed.
    */
   final def cardinalityAggregation(name: String, field: Field[_, Any]): CardinalityAggregation =
-    Cardinality(name = name, field = field.toString, meta = Chunk.empty, missing = None, script = None)
+    Cardinality(
+      name = name,
+      field = field.toString,
+      meta = Chunk.empty,
+      missing = None,
+      precisionThreshold = None,
+      script = None
+    )
 
   /**
    * Constructs an instance of [[zio.elasticsearch.aggregation.CardinalityAggregation]] using the specified parameters.
@@ -157,7 +164,14 @@ object ElasticAggregation {
    *   to be performed.
    */
   final def cardinalityAggregation(name: String, field: String): CardinalityAggregation =
-    Cardinality(name = name, field = field, meta = Chunk.empty, missing = None, script = None)
+    Cardinality(
+      name = name,
+      field = field,
+      meta = Chunk.empty,
+      missing = None,
+      precisionThreshold = None,
+      script = None
+    )
 
   /**
    * Constructs an instance of [[zio.elasticsearch.aggregation.CompositeAggregation]] using the specified parameters. It
@@ -751,8 +765,11 @@ object ElasticAggregation {
     PercentileRanks(
       name = name,
       field = field.toString,
+      keyed = None,
       meta = Chunk.empty,
+      method = None,
       missing = None,
+      script = None,
       values = value +: Chunk.fromIterable(values)
     )
 
@@ -781,8 +798,11 @@ object ElasticAggregation {
     PercentileRanks(
       name = name,
       field = field,
+      keyed = None,
       meta = Chunk.empty,
+      method = None,
       missing = None,
+      script = None,
       values = value +: Chunk.fromIterable(values)
     )
 
@@ -801,7 +821,16 @@ object ElasticAggregation {
    *   to be performed.
    */
   final def percentilesAggregation[A: Numeric](name: String, field: Field[_, A]): PercentilesAggregation =
-    Percentiles(name = name, field = field.toString, meta = Chunk.empty, missing = None, percents = Chunk.empty)
+    Percentiles(
+      name = name,
+      field = field.toString,
+      keyed = None,
+      meta = Chunk.empty,
+      method = None,
+      missing = None,
+      percents = Chunk.empty,
+      script = None
+    )
 
   /**
    * Constructs an instance of [[zio.elasticsearch.aggregation.PercentilesAggregation]] using the specified parameters.
@@ -815,7 +844,16 @@ object ElasticAggregation {
    *   to be performed.
    */
   final def percentilesAggregation(name: String, field: String): PercentilesAggregation =
-    Percentiles(name = name, field = field, meta = Chunk.empty, missing = None, percents = Chunk.empty)
+    Percentiles(
+      name = name,
+      field = field,
+      keyed = None,
+      meta = Chunk.empty,
+      method = None,
+      missing = None,
+      percents = Chunk.empty,
+      script = None
+    )
 
   /**
    * Constructs a type-safe instance of [[zio.elasticsearch.aggregation.RangeAggregation]] using the specified

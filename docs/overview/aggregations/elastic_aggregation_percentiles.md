@@ -38,6 +38,28 @@ If you want to add aggregation (on the same level), you can use `withAgg` method
 val multipleAggregations: MultipleAggregations = percentilesAggregation(name = "percentilesAggregation1", field = Document.intField).withAgg(percentilesAggregation(name = "percentilesAggregation2", field = Document.doubleField))
 ```
 
+If you want to change the `compression` of the default TDigest algorithm, which balances memory usage and accuracy, you can use `tdigest` method:
+```scala
+val aggregationWithTDigest: PercentilesAggregation = percentilesAggregation(name = "percentilesAggregation", field = Document.intField).tdigest(200)
+```
+
+If you want to use the HDR Histogram algorithm instead, you can use `hdr` method with the number of significant value digits (between `0` and `5`). It supports only non-negative values. Elasticsearch accepts only one algorithm, so the last one that is set is used:
+```scala
+val aggregationWithHdr: PercentilesAggregation = percentilesAggregation(name = "percentilesAggregation", field = Document.intField).hdr(3)
+```
+
+If you want Elasticsearch to return the values as an array instead of an object, you can use `keyed` method. The decoded result is the same in both cases:
+```scala
+val aggregationWithKeyed: PercentilesAggregation = percentilesAggregation(name = "percentilesAggregation", field = Document.intField).keyed(false)
+```
+
+If you want to transform the field values before they are aggregated, you can use `script` method (the field value is available as `_value`):
+```scala
+import zio.elasticsearch.script.Script
+
+val aggregationWithScript: PercentilesAggregation = percentilesAggregation(name = "percentilesAggregation", field = Document.intField).script(Script("_value * 2"))
+```
+
 If you want to add custom metadata, which Elasticsearch returns together with the aggregation result, you can use `meta` method:
 ```scala
 val aggregationWithMeta: PercentilesAggregation = percentilesAggregation(name = "percentilesAggregation", field = Document.intField).meta("color", "blue")
