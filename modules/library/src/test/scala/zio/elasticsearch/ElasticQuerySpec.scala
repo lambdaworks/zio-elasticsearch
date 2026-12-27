@@ -4963,6 +4963,7 @@ object ElasticQuerySpec extends ZIOSpecDefault {
             s"""{ "match": { "stringField": { "query": "test", "fuzzy_rewrite": "$method" } } }""".toJson
 
           assert(rewriteJson(RewriteMethod.ConstantScore))(equalTo(expected("constant_score"))) &&
+          assert(rewriteJson(RewriteMethod.ConstantScoreBlended))(equalTo(expected("constant_score_blended"))) &&
           assert(rewriteJson(RewriteMethod.ConstantScoreBoolean))(equalTo(expected("constant_score_boolean"))) &&
           assert(rewriteJson(RewriteMethod.ScoringBoolean))(equalTo(expected("scoring_boolean"))) &&
           assert(rewriteJson(RewriteMethod.TopTerms(5)))(equalTo(expected("top_terms_5"))) &&
