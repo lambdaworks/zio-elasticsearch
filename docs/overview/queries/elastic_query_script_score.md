@@ -36,4 +36,10 @@ val queryWithMinScore: ScriptScoreQuery[Document] =
   scriptScore(matches(Document.stringField, "test"), Script("doc['intField'].value * 2")).minScore(5.0)
 ```
 
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: ScriptScoreQuery[Any] =
+  scriptScore(matchAll, Script("doc['intField'].value * 2")).name("name")
+```
+
 You can find more information about `ScriptScore` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-script-score-query.html).

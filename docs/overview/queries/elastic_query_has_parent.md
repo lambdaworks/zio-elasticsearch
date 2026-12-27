@@ -38,4 +38,10 @@ val queryWithScoreFalse: HasParentQuery[Document] = hasParent(parentType = "pare
 val queryWithScoreTrue: HasParentQuery[Document] = hasParent(parentType = "parent", query = matches(Document.stringField, "test")).withScoreTrue
 ```
 
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: HasParentQuery[Document] =
+  hasParent(parentType = "parent", query = matches(Document.stringField, "test")).name("name")
+```
+
 You can find more information about `HasParent` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-has-parent-query.html).

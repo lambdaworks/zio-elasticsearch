@@ -34,4 +34,10 @@ val queryWithCaseInsensitiveFalse: TermQuery[Document] = term(field = Document.n
 val queryWithCaseInsensitiveTrue: TermQuery[Document] = term(field = Document.name, value = "test").caseInsensitiveTrue
 ```
 
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: TermQuery[Document] =
+  term(field = Document.name, value = "test").name("name")
+```
+
 You can find more information about `Term` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-term-query.html).

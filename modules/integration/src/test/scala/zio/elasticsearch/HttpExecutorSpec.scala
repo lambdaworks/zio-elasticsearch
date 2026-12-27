@@ -3873,6 +3873,48 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
+        test("queries with a name") {
+          checkOnce(genTestDocument) { document =>
+            val queries =
+              Chunk[ElasticQueryType[_]](
+                filter(matchAll).name("name"),
+                boosting(0.5f, matchNone, matchAll).name("name"),
+                constantScore(matchAll).name("name"),
+                disjunctionMax(matchAll).name("name"),
+                ElasticQuery.exists(TestDocument.stringField).name("name"),
+                functionScore(weightFunction(2.0)).name("name"),
+                ids("1").name("name"),
+                intervals("stringField", intervalPrefix("te")).name("name"),
+                matchAll.name("name"),
+                nested("subDocumentList", matchAll).name("name"),
+                ElasticQuery.script(Script("true")).name("name"),
+                scriptScore(matchAll, Script("1")).name("name"),
+                term("stringField", "test").name("name"),
+                terms("stringField", "test", "other").name("name"),
+                termsSetScript("stringField", Script("1"), "test", "other").name("name"),
+                wildcard("stringField", "te*").name("name")
+              )
+
+            def search(query: ElasticQueryType[_]) =
+              Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+
+            for {
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.createIndex(
+                       firstSearchIndex,
+                       """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
+                     )
+                   )
+              _ <- Elasticsearch.execute(
+                     ElasticRequest
+                       .upsert[TestDocument](firstSearchIndex, DocumentId("1"), document.copy(stringField = "test"))
+                       .refreshTrue
+                   )
+              results <- ZIO.foreach(queries)(search)
+              none    <- search(matchNone.name("name"))
+            } yield assert(results.map(_.size))(forall(equalTo(1))) && assert(none)(isEmpty)
+          }
+        } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie),
         test("match none query") {
           checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
             for {

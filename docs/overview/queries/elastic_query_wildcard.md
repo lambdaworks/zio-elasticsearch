@@ -44,4 +44,10 @@ val queryWithCaseInsensitiveFalse: WildcardQuery[Document] = contains(field = Do
 val queryWithCaseInsensitiveTrue: WildcardQuery[Document] = contains(field = Document.name, value = "a").caseInsensitiveTrue
 ```
 
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: WildcardQuery[Document] =
+  contains(field = Document.name, value = "a").name("name")
+```
+
 You can find more information about `Wildcard` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-wildcard-query.html#query-dsl-wildcard-query).

@@ -28,7 +28,7 @@ import zio.elasticsearch.query.GeoShapeRelation.{Disjoint, Within}
 import zio.elasticsearch.query.MultiMatchType._
 import zio.elasticsearch.query.MultiValueMode.Max
 import zio.elasticsearch.query.ValidationMethod.IgnoreMalformed
-import zio.elasticsearch.query._
+import zio.elasticsearch.query.{ElasticQuery => ElasticQueryType, _}
 import zio.elasticsearch.script.{Painless, Script}
 import zio.elasticsearch.utils._
 import zio.test.Assertion.{equalTo, isLeft, isRight}
@@ -1673,7 +1673,9 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           )
         },
         test("matchNone") {
-          assert(matchNone)(equalTo(MatchNone))
+          assert(matchNone)(equalTo(MatchNone())) && assert(matchNone.name("name"))(
+            equalTo(MatchNone(queryName = Some("name")))
+          )
         },
         test("matchPhrase") {
           val query           = matchPhrase("stringField", "this is a test")
@@ -4857,6 +4859,51 @@ object ElasticQuerySpec extends ZIOSpecDefault {
 
           assert(matchNone.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
           assert(matchNone.toJson(fieldPath = Some("nested")))(equalTo(expected.toJson))
+        },
+        test("queries with a name") {
+          val queries =
+            Chunk[(ElasticQueryType[_], String)](
+              filter(matchAll).name("name") ->
+                """{ "bool": { "filter": [ { "match_all": {} } ], "_name": "name" } }""",
+              boosting(0.5f, matchAll, matchNone).name("name") ->
+                """{ "boosting": { "negative_boost": 0.5, "negative": { "match_all": {} }, "positive": { "match_none": {} }, "_name": "name" } }""",
+              constantScore(matchAll).name("name") ->
+                """{ "constant_score": { "filter": { "match_all": {} }, "_name": "name" } }""",
+              disjunctionMax(matchAll).name("name") ->
+                """{ "dis_max": { "queries": [ { "match_all": {} } ], "_name": "name" } }""",
+              exists("stringField").name("name") ->
+                """{ "exists": { "field": "stringField", "_name": "name" } }""",
+              functionScore(weightFunction(2.0)).name("name") ->
+                """{ "function_score": { "functions": [ { "weight": 2.0 } ], "_name": "name" } }""",
+              hasParent("parent", matchAll).name("name") ->
+                """{ "has_parent": { "parent_type": "parent", "query": { "match_all": {} }, "_name": "name" } }""",
+              ids("1").name("name") ->
+                """{ "ids": { "values": [ "1" ], "_name": "name" } }""",
+              intervals("stringField", ElasticIntervalRule.intervalPrefix("te")).name("name") ->
+                """{ "intervals": { "stringField": { "prefix": { "prefix": "te" }, "_name": "name" } } }""",
+              matchAll.name("name") ->
+                """{ "match_all": { "_name": "name" } }""",
+              matchNone.name("name") ->
+                """{ "match_none": { "_name": "name" } }""",
+              nested("subDocumentList", matchAll).name("name") ->
+                """{ "nested": { "path": "subDocumentList", "query": { "match_all": {} }, "_name": "name" } }""",
+              parentId("child", "1").name("name") ->
+                """{ "parent_id": { "type": "child", "id": "1", "_name": "name" } }""",
+              ElasticQuery.script(Script("true")).name("name") ->
+                """{ "script": { "script": { "source": "true" }, "_name": "name" } }""",
+              scriptScore(matchAll, Script("1")).name("name") ->
+                """{ "script_score": { "query": { "match_all": {} }, "script": { "source": "1" }, "_name": "name" } }""",
+              term("stringField", "test").name("name") ->
+                """{ "term": { "stringField": { "value": "test", "_name": "name" } } }""",
+              terms("stringField", "a", "b").name("name") ->
+                """{ "terms": { "stringField": [ "a", "b" ], "_name": "name" } }""",
+              termsSet("stringField", "intField", "a", "b").name("name") ->
+                """{ "terms_set": { "stringField": { "terms": [ "a", "b" ], "minimum_should_match_field": "intField", "_name": "name" } } }""",
+              wildcard("stringField", "a*").name("name") ->
+                """{ "wildcard": { "stringField": { "value": "a*", "_name": "name" } } }"""
+            )
+
+          assert(queries.map(_._1.toJson(fieldPath = None)))(equalTo(queries.map(_._2.toJson)))
         },
         test("matchPhrase") {
           val querySimple            = matchPhrase("stringField", "this is a test")
