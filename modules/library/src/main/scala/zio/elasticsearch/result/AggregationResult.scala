@@ -1024,8 +1024,17 @@ object ValueCountAggregationResult extends AggregationResultDecoder[ValueCountAg
     )
 }
 
+/**
+ * The result of a `weighted_avg` aggregation.
+ *
+ * @param value
+ *   the weighted average, or `None` if there were no values to aggregate
+ * @param valueAsString
+ *   the weighted average formatted with the `format` of the aggregation, if one is set
+ */
 final case class WeightedAvgAggregationResult private[elasticsearch] (
   value: Option[Double],
+  valueAsString: Option[String] = None,
   meta: Map[String, Json] = Map.empty
 ) extends AggregationResult
 
@@ -1033,9 +1042,10 @@ object WeightedAvgAggregationResult extends AggregationResultDecoder[WeightedAvg
   private[elasticsearch] implicit val decoder: JsonDecoder[WeightedAvgAggregationResult] =
     ResultFields.decoder(fields =>
       for {
-        value <- fields.optional[Double]("value")
-        meta  <- fields.meta
-      } yield WeightedAvgAggregationResult(value = value, meta = meta)
+        value         <- fields.optional[Double]("value")
+        valueAsString <- fields.optional[String]("value_as_string")
+        meta          <- fields.meta
+      } yield WeightedAvgAggregationResult(value = value, valueAsString = valueAsString, meta = meta)
     )
 }
 

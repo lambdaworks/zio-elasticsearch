@@ -42,6 +42,25 @@ If you want to change the `weightMissing` and `valueMissing`, you can use `weigh
 val aggregationWithValueAndWeightMissing: WeightedAvgAggregation = weightedAvgAggregation(name = "weightedAvgAggregation", valueField = Document.intField, weightField = Document.doubleField).valueMissing(5.0).weightMissing(10.0)
 ```
 
+If you want to format the result, you can use `format` method with a decimal pattern. The formatted value is returned as `valueAsString`:
+```scala
+val aggregationWithFormat: WeightedAvgAggregation = weightedAvgAggregation(name = "weightedAvgAggregation", valueField = Document.intField, weightField = Document.doubleField).format("0.00")
+```
+
+If you want to calculate the value or the weight of each document with a script, you can use `valueScript` and `weightScript` methods. Elasticsearch does not allow a field together with a script, so the script is used instead of the field:
+```scala
+import zio.elasticsearch.script.Script
+
+val aggregationWithScripts: WeightedAvgAggregation = weightedAvgAggregation(name = "weightedAvgAggregation", valueField = Document.intField, weightField = Document.doubleField).valueScript(Script("doc['intField'].value * 2")).weightScript(Script("doc['doubleField'].value + 1"))
+```
+
+If you want to set the type of values that are provided by a script or by an unmapped field, you can use `valueType` method with `ValueType.Double`, `ValueType.Long` or `ValueType.Number`. Elasticsearch ignores `format` when the value type is set:
+```scala
+import zio.elasticsearch.aggregation.ValueType
+
+val aggregationWithValueType: WeightedAvgAggregation = weightedAvgAggregation(name = "weightedAvgAggregation", valueField = Document.intField, weightField = Document.doubleField).valueScript(Script("doc['intField'].value * 2")).valueType(ValueType.Double)
+```
+
 If you want to add custom metadata, which Elasticsearch returns together with the aggregation result, you can use `meta` method:
 ```scala
 val aggregationWithMeta: WeightedAvgAggregation = weightedAvgAggregation(name = "weightedAvgAggregation", valueField = Document.intField, weightField = Document.doubleField).meta("color", "blue")
