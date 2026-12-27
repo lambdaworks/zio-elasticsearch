@@ -27,6 +27,8 @@ import zio.json.ast.Json
 import zio.json.ast.Json.{Arr, Obj}
 import zio.schema.Schema
 
+import java.time.ZoneId
+
 sealed trait ElasticQuery[-S] { self =>
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json
 }
@@ -1278,9 +1280,46 @@ private[elasticsearch] final case class Prefix[S](
 
 sealed trait QueryStringQuery[S]
     extends ElasticQuery[S]
-    with HasFields[QueryStringQuery, S]
+    with HasAnalyzer[QueryStringQuery[S]]
     with HasBoost[QueryStringQuery[S]]
-    with HasMinimumShouldMatch[QueryStringQuery[S]] {
+    with HasFields[QueryStringQuery, S]
+    with HasMinimumShouldMatch[QueryStringQuery[S]]
+    with HasQueryName[QueryStringQuery[S]] {
+
+  /**
+   * Sets the `allow_leading_wildcard` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. If `true`, `*`
+   * and `?` are allowed as the first character of a term. Defaults to `true`.
+   *
+   * @param value
+   *   whether to allow a wildcard as the first character
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `allow_leading_wildcard`
+   *   parameter.
+   */
+  def allowLeadingWildcard(value: Boolean): QueryStringQuery[S]
+
+  /**
+   * Sets the `analyze_wildcard` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. If `true`, terms that
+   * contain wildcards are analyzed as well. Defaults to `false`.
+   *
+   * @param value
+   *   whether to analyze terms that contain wildcards
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `analyze_wildcard` parameter.
+   */
+  def analyzeWildcard(value: Boolean): QueryStringQuery[S]
+
+  /**
+   * Sets the `auto_generate_synonyms_phrase_query` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. If
+   * `true`, match phrase queries are automatically created for multi-term synonyms. Defaults to `true`.
+   *
+   * @param value
+   *   whether to create match phrase queries for multi-term synonyms
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the
+   *   `auto_generate_synonyms_phrase_query` parameter.
+   */
+  def autoGenerateSynonymsPhraseQuery(value: Boolean): QueryStringQuery[S]
 
   /**
    * Sets the `default_field` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. It is the field searched
@@ -1295,6 +1334,193 @@ sealed trait QueryStringQuery[S]
    *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `default_field` parameter.
    */
   def defaultField(value: String): QueryStringQuery[S]
+
+  /**
+   * Sets the `default_operator` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. It is used between the
+   * terms for which the query string does not specify an operator. Defaults to `Operator.Or`.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.query.Operator]] to use
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `default_operator` parameter.
+   */
+  def defaultOperator(value: Operator): QueryStringQuery[S]
+
+  /**
+   * Sets the `enable_position_increments` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. If `true`,
+   * positions of the terms removed by the analyzer (e.g. stop words) are taken into account in phrases. Defaults to
+   * `true`.
+   *
+   * @param value
+   *   whether to enable position increments
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `enable_position_increments`
+   *   parameter.
+   */
+  def enablePositionIncrements(value: Boolean): QueryStringQuery[S]
+
+  /**
+   * Sets the `fuzziness` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. It defines how different a
+   * term can be from the searched one and still match, for the terms that are marked as fuzzy without an edit distance
+   * (e.g. `test~`). Defaults to `Fuzziness.Auto`.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.query.Fuzziness]] to use
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `fuzziness` parameter.
+   */
+  def fuzziness(value: Fuzziness): QueryStringQuery[S]
+
+  /**
+   * Sets the `fuzzy_max_expansions` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. It defines the
+   * maximum number of terms to which fuzzy matching expands each searched term. Defaults to `50`.
+   *
+   * @param value
+   *   a positive number to set the `fuzzy_max_expansions` parameter
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `fuzzy_max_expansions`
+   *   parameter.
+   */
+  def fuzzyMaxExpansions(value: Int): QueryStringQuery[S]
+
+  /**
+   * Sets the `fuzzy_prefix_length` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. It defines the
+   * number of beginning characters that fuzzy matching leaves unchanged. Defaults to `0`.
+   *
+   * @param value
+   *   a non-negative number to set the `fuzzy_prefix_length` parameter
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `fuzzy_prefix_length`
+   *   parameter.
+   */
+  def fuzzyPrefixLength(value: Int): QueryStringQuery[S]
+
+  /**
+   * Sets the `fuzzy_rewrite` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. It defines how the terms
+   * found by fuzzy matching are scored.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.query.RewriteMethod]] to use
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `fuzzy_rewrite` parameter.
+   */
+  def fuzzyRewrite(value: RewriteMethod): QueryStringQuery[S]
+
+  /**
+   * Sets the `fuzzy_transpositions` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. If `true`, swapping
+   * two adjacent characters (e.g. `ab` and `ba`) counts as one edit in fuzzy matching, otherwise as two. Defaults to
+   * `true`.
+   *
+   * @param value
+   *   whether a transposition counts as one edit
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `fuzzy_transpositions`
+   *   parameter.
+   */
+  def fuzzyTranspositions(value: Boolean): QueryStringQuery[S]
+
+  /**
+   * Sets the `lenient` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. If `true`, errors caused by a
+   * value that does not match the type of the field (e.g. a text for a numeric field) are ignored. Defaults to `false`.
+   *
+   * @param value
+   *   whether to ignore format-based errors
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `lenient` parameter.
+   */
+  def lenient(value: Boolean): QueryStringQuery[S]
+
+  /**
+   * Sets the `type` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. It defines how the query matches
+   * and scores documents when it searches multiple fields. Defaults to `MultiMatchType.BestFields`.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.query.MultiMatchType]] to use
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `type` parameter.
+   */
+  def matchingType(value: MultiMatchType): QueryStringQuery[S]
+
+  /**
+   * Sets the `max_determinized_states` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. It limits the
+   * number of automaton states that a regular expression can require, which protects Elasticsearch from too expensive
+   * expressions. Defaults to `10000`.
+   *
+   * @param value
+   *   a positive number to set the `max_determinized_states` parameter
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `max_determinized_states`
+   *   parameter.
+   */
+  def maxDeterminizedStates(value: Int): QueryStringQuery[S]
+
+  /**
+   * Sets the `phrase_slop` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. It defines the maximum
+   * number of positions allowed between the matching terms of a phrase. Defaults to `0`.
+   *
+   * @param value
+   *   a non-negative number to set the `phrase_slop` parameter
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `phrase_slop` parameter.
+   */
+  def phraseSlop(value: Int): QueryStringQuery[S]
+
+  /**
+   * Sets the `quote_analyzer` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. It defines how quoted
+   * text is converted to terms, and overrides the `analyzer` for it.
+   *
+   * @param value
+   *   the name of the analyzer to use for quoted text
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `quote_analyzer` parameter.
+   */
+  def quoteAnalyzer(value: String): QueryStringQuery[S]
+
+  /**
+   * Sets the `quote_field_suffix` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. It is appended to the
+   * names of the searched fields for quoted text, so that it can be searched in a differently analyzed field (e.g.
+   * `.exact`).
+   *
+   * @param value
+   *   the suffix to append
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `quote_field_suffix` parameter.
+   */
+  def quoteFieldSuffix(value: String): QueryStringQuery[S]
+
+  /**
+   * Sets the `rewrite` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. It defines how the terms to
+   * which the query expands are scored.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.query.RewriteMethod]] to use
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `rewrite` parameter.
+   */
+  def rewrite(value: RewriteMethod): QueryStringQuery[S]
+
+  /**
+   * Sets the `tie_breaker` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. It is a number between `0`
+   * and `1` by which the scores of the fields other than the best matching one are multiplied before they are added to
+   * its score.
+   *
+   * @param value
+   *   a number to set the `tie_breaker` parameter
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `tie_breaker` parameter.
+   */
+  def tieBreaker(value: Double): QueryStringQuery[S]
+
+  /**
+   * Sets the `time_zone` parameter for the [[zio.elasticsearch.query.QueryStringQuery]]. It is used to convert dates
+   * without a time zone in the query string to UTC, and it does not affect `now`.
+   *
+   * @param value
+   *   the time zone, or an offset from UTC
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.QueryStringQuery]] enriched with the `time_zone` parameter.
+   */
+  def timeZone(value: ZoneId): QueryStringQuery[S]
 }
 
 private[elasticsearch] final case class QueryString[S](
@@ -1302,14 +1528,53 @@ private[elasticsearch] final case class QueryString[S](
   fields: Chunk[String],
   query: String,
   boost: Option[Double],
-  minimumShouldMatch: Option[MinimumShouldMatch]
+  minimumShouldMatch: Option[MinimumShouldMatch],
+  allowLeadingWildcard: Option[Boolean] = None,
+  analyzeWildcard: Option[Boolean] = None,
+  analyzer: Option[String] = None,
+  autoGenerateSynonymsPhraseQuery: Option[Boolean] = None,
+  defaultOperator: Option[Operator] = None,
+  enablePositionIncrements: Option[Boolean] = None,
+  fuzziness: Option[Fuzziness] = None,
+  fuzzyMaxExpansions: Option[Int] = None,
+  fuzzyPrefixLength: Option[Int] = None,
+  fuzzyRewrite: Option[RewriteMethod] = None,
+  fuzzyTranspositions: Option[Boolean] = None,
+  lenient: Option[Boolean] = None,
+  matchingType: Option[MultiMatchType] = None,
+  maxDeterminizedStates: Option[Int] = None,
+  phraseSlop: Option[Int] = None,
+  queryName: Option[String] = None,
+  quoteAnalyzer: Option[String] = None,
+  quoteFieldSuffix: Option[String] = None,
+  rewrite: Option[RewriteMethod] = None,
+  tieBreaker: Option[Double] = None,
+  timeZone: Option[ZoneId] = None
 ) extends QueryStringQuery[S] { self =>
+
+  def allowLeadingWildcard(value: Boolean): QueryStringQuery[S] =
+    self.copy(allowLeadingWildcard = Some(value))
+
+  def analyzer(value: String): QueryStringQuery[S] =
+    self.copy(analyzer = Some(value))
+
+  def analyzeWildcard(value: Boolean): QueryStringQuery[S] =
+    self.copy(analyzeWildcard = Some(value))
+
+  def autoGenerateSynonymsPhraseQuery(value: Boolean): QueryStringQuery[S] =
+    self.copy(autoGenerateSynonymsPhraseQuery = Some(value))
 
   def boost(value: Double): QueryStringQuery[S] =
     self.copy(boost = Some(value))
 
   def defaultField(value: String): QueryStringQuery[S] =
     self.copy(defaultField = Some(value), fields = Chunk.empty)
+
+  def defaultOperator(value: Operator): QueryStringQuery[S] =
+    self.copy(defaultOperator = Some(value))
+
+  def enablePositionIncrements(value: Boolean): QueryStringQuery[S] =
+    self.copy(enablePositionIncrements = Some(value))
 
   def fields(field: String, fields: String*): QueryStringQuery[S] =
     self.copy(defaultField = None, fields = Chunk.fromIterable(field +: fields))
@@ -1320,8 +1585,53 @@ private[elasticsearch] final case class QueryString[S](
   def fields[S1 <: S: Schema](field: Field[S1, _], fields: Field[S1, _]*): QueryStringQuery[S1] =
     self.copy(defaultField = None, fields = Chunk.fromIterable((field +: fields).map(_.toString)))
 
+  def fuzziness(value: Fuzziness): QueryStringQuery[S] =
+    self.copy(fuzziness = Some(value))
+
+  def fuzzyMaxExpansions(value: Int): QueryStringQuery[S] =
+    self.copy(fuzzyMaxExpansions = Some(value))
+
+  def fuzzyPrefixLength(value: Int): QueryStringQuery[S] =
+    self.copy(fuzzyPrefixLength = Some(value))
+
+  def fuzzyRewrite(value: RewriteMethod): QueryStringQuery[S] =
+    self.copy(fuzzyRewrite = Some(value))
+
+  def fuzzyTranspositions(value: Boolean): QueryStringQuery[S] =
+    self.copy(fuzzyTranspositions = Some(value))
+
+  def lenient(value: Boolean): QueryStringQuery[S] =
+    self.copy(lenient = Some(value))
+
+  def matchingType(value: MultiMatchType): QueryStringQuery[S] =
+    self.copy(matchingType = Some(value))
+
+  def maxDeterminizedStates(value: Int): QueryStringQuery[S] =
+    self.copy(maxDeterminizedStates = Some(value))
+
   def minimumShouldMatch(value: MinimumShouldMatch): QueryStringQuery[S] =
     self.copy(minimumShouldMatch = Some(value))
+
+  def name(value: String): QueryStringQuery[S] =
+    self.copy(queryName = Some(value))
+
+  def phraseSlop(value: Int): QueryStringQuery[S] =
+    self.copy(phraseSlop = Some(value))
+
+  def quoteAnalyzer(value: String): QueryStringQuery[S] =
+    self.copy(quoteAnalyzer = Some(value))
+
+  def quoteFieldSuffix(value: String): QueryStringQuery[S] =
+    self.copy(quoteFieldSuffix = Some(value))
+
+  def rewrite(value: RewriteMethod): QueryStringQuery[S] =
+    self.copy(rewrite = Some(value))
+
+  def tieBreaker(value: Double): QueryStringQuery[S] =
+    self.copy(tieBreaker = Some(value))
+
+  def timeZone(value: ZoneId): QueryStringQuery[S] =
+    self.copy(timeZone = Some(value))
 
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json = {
     val fieldsJson =
@@ -1333,12 +1643,32 @@ private[elasticsearch] final case class QueryString[S](
       defaultField.map(field => "default_field" -> withPath(fieldPath, field).toJson),
       fieldsJson,
       boost.map("boost" -> _.toJson),
-      minimumShouldMatch.map("minimum_should_match" -> _.toJson)
+      minimumShouldMatch.map("minimum_should_match" -> _.toJson),
+      allowLeadingWildcard.map("allow_leading_wildcard" -> _.toJson),
+      analyzeWildcard.map("analyze_wildcard" -> _.toJson),
+      analyzer.map("analyzer" -> _.toJson),
+      autoGenerateSynonymsPhraseQuery.map("auto_generate_synonyms_phrase_query" -> _.toJson),
+      defaultOperator.map("default_operator" -> _.toString.toJson),
+      enablePositionIncrements.map("enable_position_increments" -> _.toJson),
+      fuzziness.map("fuzziness" -> _.toString.toJson),
+      fuzzyMaxExpansions.map("fuzzy_max_expansions" -> _.toJson),
+      fuzzyPrefixLength.map("fuzzy_prefix_length" -> _.toJson),
+      fuzzyRewrite.map("fuzzy_rewrite" -> _.toString.toJson),
+      fuzzyTranspositions.map("fuzzy_transpositions" -> _.toJson),
+      lenient.map("lenient" -> _.toJson),
+      matchingType.map("type" -> _.toString.toJson),
+      maxDeterminizedStates.map("max_determinized_states" -> _.toJson),
+      phraseSlop.map("phrase_slop" -> _.toJson),
+      queryName.map("_name" -> _.toJson),
+      quoteAnalyzer.map("quote_analyzer" -> _.toJson),
+      quoteFieldSuffix.map("quote_field_suffix" -> _.toJson),
+      rewrite.map("rewrite" -> _.toString.toJson),
+      tieBreaker.map("tie_breaker" -> _.toJson),
+      timeZone.map("time_zone" -> _.getId.toJson)
     ).flatten
 
     Obj("query_string" -> Obj(params))
   }
-
 }
 
 sealed trait RangeQuery[S, A, LB <: LowerBound, UB <: UpperBound]
@@ -1535,14 +1865,157 @@ private[elasticsearch] final case class ScriptScore[S](
 
 sealed trait SimpleQueryStringQuery[S]
     extends ElasticQuery[S]
+    with HasAnalyzer[SimpleQueryStringQuery[S]]
+    with HasBoost[SimpleQueryStringQuery[S]]
     with HasFields[SimpleQueryStringQuery, S]
     with HasMinimumShouldMatch[SimpleQueryStringQuery[S]]
+    with HasQueryName[SimpleQueryStringQuery[S]] {
+
+  /**
+   * Sets the `analyze_wildcard` parameter for the [[zio.elasticsearch.query.SimpleQueryStringQuery]]. If `true`, terms
+   * that contain wildcards are analyzed as well. Defaults to `false`.
+   *
+   * @param value
+   *   whether to analyze terms that contain wildcards
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.SimpleQueryStringQuery]] enriched with the `analyze_wildcard`
+   *   parameter.
+   */
+  def analyzeWildcard(value: Boolean): SimpleQueryStringQuery[S]
+
+  /**
+   * Sets the `auto_generate_synonyms_phrase_query` parameter for the
+   * [[zio.elasticsearch.query.SimpleQueryStringQuery]]. If `true`, match phrase queries are automatically created for
+   * multi-term synonyms. Defaults to `true`.
+   *
+   * @param value
+   *   whether to create match phrase queries for multi-term synonyms
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.SimpleQueryStringQuery]] enriched with the
+   *   `auto_generate_synonyms_phrase_query` parameter.
+   */
+  def autoGenerateSynonymsPhraseQuery(value: Boolean): SimpleQueryStringQuery[S]
+
+  /**
+   * Sets the `default_operator` parameter for the [[zio.elasticsearch.query.SimpleQueryStringQuery]]. It is used
+   * between the terms for which the query string does not specify an operator. Defaults to `Operator.Or`.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.query.Operator]] to use
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.SimpleQueryStringQuery]] enriched with the `default_operator`
+   *   parameter.
+   */
+  def defaultOperator(value: Operator): SimpleQueryStringQuery[S]
+
+  /**
+   * Sets the `flags` parameter for the [[zio.elasticsearch.query.SimpleQueryStringQuery]]. It enables only the given
+   * operators of the query string. By default, all of them are enabled.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.query.SimpleQueryStringFlag]] to enable
+   * @param values
+   *   the rest of the flags to enable
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.SimpleQueryStringQuery]] enriched with the `flags` parameter.
+   */
+  def flags(value: SimpleQueryStringFlag, values: SimpleQueryStringFlag*): SimpleQueryStringQuery[S]
+
+  /**
+   * Sets the `fuzzy_max_expansions` parameter for the [[zio.elasticsearch.query.SimpleQueryStringQuery]]. It defines
+   * the maximum number of terms to which fuzzy matching expands each searched term. Defaults to `50`.
+   *
+   * @param value
+   *   a positive number to set the `fuzzy_max_expansions` parameter
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.SimpleQueryStringQuery]] enriched with the `fuzzy_max_expansions`
+   *   parameter.
+   */
+  def fuzzyMaxExpansions(value: Int): SimpleQueryStringQuery[S]
+
+  /**
+   * Sets the `fuzzy_prefix_length` parameter for the [[zio.elasticsearch.query.SimpleQueryStringQuery]]. It defines the
+   * number of beginning characters that fuzzy matching leaves unchanged. Defaults to `0`.
+   *
+   * @param value
+   *   a non-negative number to set the `fuzzy_prefix_length` parameter
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.SimpleQueryStringQuery]] enriched with the `fuzzy_prefix_length`
+   *   parameter.
+   */
+  def fuzzyPrefixLength(value: Int): SimpleQueryStringQuery[S]
+
+  /**
+   * Sets the `fuzzy_transpositions` parameter for the [[zio.elasticsearch.query.SimpleQueryStringQuery]]. If `true`,
+   * swapping two adjacent characters (e.g. `ab` and `ba`) counts as one edit in fuzzy matching, otherwise as two.
+   * Defaults to `true`.
+   *
+   * @param value
+   *   whether a transposition counts as one edit
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.SimpleQueryStringQuery]] enriched with the `fuzzy_transpositions`
+   *   parameter.
+   */
+  def fuzzyTranspositions(value: Boolean): SimpleQueryStringQuery[S]
+
+  /**
+   * Sets the `lenient` parameter for the [[zio.elasticsearch.query.SimpleQueryStringQuery]]. If `true`, errors caused
+   * by a value that does not match the type of the field (e.g. a text for a numeric field) are ignored. Defaults to
+   * `false`.
+   *
+   * @param value
+   *   whether to ignore format-based errors
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.SimpleQueryStringQuery]] enriched with the `lenient` parameter.
+   */
+  def lenient(value: Boolean): SimpleQueryStringQuery[S]
+
+  /**
+   * Sets the `quote_field_suffix` parameter for the [[zio.elasticsearch.query.SimpleQueryStringQuery]]. It is appended
+   * to the names of the searched fields for quoted text, so that it can be searched in a differently analyzed field
+   * (e.g. `.exact`).
+   *
+   * @param value
+   *   the suffix to append
+   * @return
+   *   an instance of the [[zio.elasticsearch.query.SimpleQueryStringQuery]] enriched with the `quote_field_suffix`
+   *   parameter.
+   */
+  def quoteFieldSuffix(value: String): SimpleQueryStringQuery[S]
+}
 
 private[elasticsearch] final case class SimpleQueryString[S](
   query: String,
   fields: Chunk[String],
-  minimumShouldMatch: Option[MinimumShouldMatch]
+  minimumShouldMatch: Option[MinimumShouldMatch],
+  analyzeWildcard: Option[Boolean] = None,
+  analyzer: Option[String] = None,
+  autoGenerateSynonymsPhraseQuery: Option[Boolean] = None,
+  boost: Option[Double] = None,
+  defaultOperator: Option[Operator] = None,
+  flags: Chunk[SimpleQueryStringFlag] = Chunk.empty,
+  fuzzyMaxExpansions: Option[Int] = None,
+  fuzzyPrefixLength: Option[Int] = None,
+  fuzzyTranspositions: Option[Boolean] = None,
+  lenient: Option[Boolean] = None,
+  queryName: Option[String] = None,
+  quoteFieldSuffix: Option[String] = None
 ) extends SimpleQueryStringQuery[S] { self =>
+
+  def analyzer(value: String): SimpleQueryStringQuery[S] =
+    self.copy(analyzer = Some(value))
+
+  def analyzeWildcard(value: Boolean): SimpleQueryStringQuery[S] =
+    self.copy(analyzeWildcard = Some(value))
+
+  def autoGenerateSynonymsPhraseQuery(value: Boolean): SimpleQueryStringQuery[S] =
+    self.copy(autoGenerateSynonymsPhraseQuery = Some(value))
+
+  def boost(value: Double): SimpleQueryStringQuery[S] =
+    self.copy(boost = Some(value))
+
+  def defaultOperator(value: Operator): SimpleQueryStringQuery[S] =
+    self.copy(defaultOperator = Some(value))
 
   def fields(field: String, fields: String*): SimpleQueryStringQuery[S] =
     copy(fields = Chunk.fromIterable(field +: fields))
@@ -1553,8 +2026,29 @@ private[elasticsearch] final case class SimpleQueryString[S](
   def fields[S1 <: S: Schema](field: Field[S1, _], fields: Field[S1, _]*): SimpleQueryStringQuery[S1] =
     self.copy(fields = Chunk.fromIterable((field +: fields).map(_.toString)))
 
+  def flags(value: SimpleQueryStringFlag, values: SimpleQueryStringFlag*): SimpleQueryStringQuery[S] =
+    self.copy(flags = value +: Chunk.fromIterable(values))
+
+  def fuzzyMaxExpansions(value: Int): SimpleQueryStringQuery[S] =
+    self.copy(fuzzyMaxExpansions = Some(value))
+
+  def fuzzyPrefixLength(value: Int): SimpleQueryStringQuery[S] =
+    self.copy(fuzzyPrefixLength = Some(value))
+
+  def fuzzyTranspositions(value: Boolean): SimpleQueryStringQuery[S] =
+    self.copy(fuzzyTranspositions = Some(value))
+
+  def lenient(value: Boolean): SimpleQueryStringQuery[S] =
+    self.copy(lenient = Some(value))
+
   def minimumShouldMatch(value: MinimumShouldMatch): SimpleQueryStringQuery[S] =
     copy(minimumShouldMatch = Some(value))
+
+  def name(value: String): SimpleQueryStringQuery[S] =
+    self.copy(queryName = Some(value))
+
+  def quoteFieldSuffix(value: String): SimpleQueryStringQuery[S] =
+    self.copy(quoteFieldSuffix = Some(value))
 
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json = {
     val fieldsJson =
@@ -1564,7 +2058,19 @@ private[elasticsearch] final case class SimpleQueryString[S](
     val params = Chunk(
       Some("query" -> query.toJson),
       fieldsJson,
-      minimumShouldMatch.map("minimum_should_match" -> _.toJson)
+      minimumShouldMatch.map("minimum_should_match" -> _.toJson),
+      analyzeWildcard.map("analyze_wildcard" -> _.toJson),
+      analyzer.map("analyzer" -> _.toJson),
+      autoGenerateSynonymsPhraseQuery.map("auto_generate_synonyms_phrase_query" -> _.toJson),
+      boost.map("boost" -> _.toJson),
+      defaultOperator.map("default_operator" -> _.toString.toJson),
+      if (flags.nonEmpty) Some("flags" -> flags.mkString("|").toJson) else None,
+      fuzzyMaxExpansions.map("fuzzy_max_expansions" -> _.toJson),
+      fuzzyPrefixLength.map("fuzzy_prefix_length" -> _.toJson),
+      fuzzyTranspositions.map("fuzzy_transpositions" -> _.toJson),
+      lenient.map("lenient" -> _.toJson),
+      queryName.map("_name" -> _.toJson),
+      quoteFieldSuffix.map("quote_field_suffix" -> _.toJson)
     ).flatten
 
     Obj("simple_query_string" -> Obj(params))

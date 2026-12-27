@@ -35,7 +35,7 @@ import zio.test.Assertion.{equalTo, isLeft, isRight}
 import zio.test.{Spec, TestEnvironment, TestResultZIOOps, ZIOSpecDefault, assert, assertZIO, typeCheck}
 import zio.{Chunk, NonEmptyChunk}
 
-import java.time.LocalDate
+import java.time.{LocalDate, ZoneId}
 
 object ElasticQuerySpec extends ZIOSpecDefault {
   def spec: Spec[TestEnvironment, Any] =
@@ -2065,6 +2065,66 @@ object ElasticQuerySpec extends ZIOSpecDefault {
             )
           )
         },
+        test("queryString with optional parameters") {
+          val query = queryString("test")
+            .fields(TestDocument.stringField)
+            .allowLeadingWildcard(false)
+            .analyzer("standard")
+            .analyzeWildcard(true)
+            .autoGenerateSynonymsPhraseQuery(false)
+            .boost(2.2)
+            .defaultOperator(Operator.And)
+            .enablePositionIncrements(false)
+            .fuzziness(Fuzziness.Auto)
+            .fuzzyMaxExpansions(20)
+            .fuzzyPrefixLength(1)
+            .fuzzyRewrite(RewriteMethod.TopTerms(10))
+            .fuzzyTranspositions(false)
+            .lenient(true)
+            .matchingType(MultiMatchType.MostFields)
+            .maxDeterminizedStates(5000)
+            .minimumShouldMatch(2)
+            .phraseSlop(1)
+            .name("name")
+            .quoteAnalyzer("simple")
+            .quoteFieldSuffix(".exact")
+            .rewrite(RewriteMethod.ConstantScore)
+            .tieBreaker(0.3)
+            .timeZone(ZoneId.of("+01:00"))
+
+          assert(query)(
+            equalTo(
+              QueryString[TestDocument](
+                defaultField = None,
+                fields = Chunk("stringField"),
+                query = "test",
+                allowLeadingWildcard = Some(false),
+                analyzer = Some("standard"),
+                analyzeWildcard = Some(true),
+                autoGenerateSynonymsPhraseQuery = Some(false),
+                boost = Some(2.2),
+                defaultOperator = Some(Operator.And),
+                enablePositionIncrements = Some(false),
+                fuzziness = Some(Fuzziness.Auto),
+                fuzzyMaxExpansions = Some(20),
+                fuzzyPrefixLength = Some(1),
+                fuzzyRewrite = Some(RewriteMethod.TopTerms(10)),
+                fuzzyTranspositions = Some(false),
+                lenient = Some(true),
+                matchingType = Some(MultiMatchType.MostFields),
+                maxDeterminizedStates = Some(5000),
+                minimumShouldMatch = Some(MinimumShouldMatch.Count(2)),
+                phraseSlop = Some(1),
+                queryName = Some("name"),
+                quoteAnalyzer = Some("simple"),
+                quoteFieldSuffix = Some(".exact"),
+                rewrite = Some(RewriteMethod.ConstantScore),
+                tieBreaker = Some(0.3),
+                timeZone = Some(ZoneId.of("+01:00"))
+              )
+            )
+          )
+        },
         test("range") {
           val query                    = range("testField")
           val queryString              = range(TestDocument.stringField)
@@ -2350,6 +2410,44 @@ object ElasticQuerySpec extends ZIOSpecDefault {
                 query = "test",
                 fields = Chunk.empty,
                 minimumShouldMatch = Some(MinimumShouldMatch.Count(1))
+              )
+            )
+          )
+        },
+        test("simpleQueryString with optional parameters") {
+          val query = simpleQueryString("test", TestDocument.stringField)
+            .analyzer("standard")
+            .analyzeWildcard(true)
+            .autoGenerateSynonymsPhraseQuery(false)
+            .boost(2.2)
+            .defaultOperator(Operator.And)
+            .flags(SimpleQueryStringFlag.And, SimpleQueryStringFlag.Prefix)
+            .fuzzyMaxExpansions(20)
+            .fuzzyPrefixLength(1)
+            .fuzzyTranspositions(false)
+            .lenient(true)
+            .minimumShouldMatch(2)
+            .name("name")
+            .quoteFieldSuffix(".exact")
+
+          assert(query)(
+            equalTo(
+              SimpleQueryString[TestDocument](
+                fields = Chunk("stringField"),
+                query = "test",
+                analyzer = Some("standard"),
+                analyzeWildcard = Some(true),
+                autoGenerateSynonymsPhraseQuery = Some(false),
+                boost = Some(2.2),
+                defaultOperator = Some(Operator.And),
+                flags = Chunk(SimpleQueryStringFlag.And, SimpleQueryStringFlag.Prefix),
+                fuzzyMaxExpansions = Some(20),
+                fuzzyPrefixLength = Some(1),
+                fuzzyTranspositions = Some(false),
+                lenient = Some(true),
+                minimumShouldMatch = Some(MinimumShouldMatch.Count(2)),
+                queryName = Some("name"),
+                quoteFieldSuffix = Some(".exact")
               )
             )
           )
@@ -5493,6 +5591,68 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryWithFields.toJson(Some("nested")))(equalTo(expectedWithFieldsAndFieldPath.toJson)) &&
           assert(queryWithDefaultField.toJson(Some("nested")))(equalTo(expectedWithDefaultFieldAndFieldPath.toJson))
         },
+        test("queryString with optional parameters") {
+          val query = queryString("test")
+            .fields(TestDocument.stringField)
+            .allowLeadingWildcard(false)
+            .analyzer("standard")
+            .analyzeWildcard(true)
+            .autoGenerateSynonymsPhraseQuery(false)
+            .boost(2.2)
+            .defaultOperator(Operator.And)
+            .enablePositionIncrements(false)
+            .fuzziness(Fuzziness.Auto)
+            .fuzzyMaxExpansions(20)
+            .fuzzyPrefixLength(1)
+            .fuzzyRewrite(RewriteMethod.TopTerms(10))
+            .fuzzyTranspositions(false)
+            .lenient(true)
+            .matchingType(MultiMatchType.MostFields)
+            .maxDeterminizedStates(5000)
+            .minimumShouldMatch(2)
+            .phraseSlop(1)
+            .name("name")
+            .quoteAnalyzer("simple")
+            .quoteFieldSuffix(".exact")
+            .rewrite(RewriteMethod.ConstantScore)
+            .tieBreaker(0.3)
+            .timeZone(ZoneId.of("+01:00"))
+
+          val expected =
+            """
+              |{
+              |  "query_string": {
+              |    "query": "test",
+              |    "fields": [ "stringField" ],
+              |    "allow_leading_wildcard": false,
+              |    "analyzer": "standard",
+              |    "analyze_wildcard": true,
+              |    "auto_generate_synonyms_phrase_query": false,
+              |    "boost": 2.2,
+              |    "default_operator": "and",
+              |    "enable_position_increments": false,
+              |    "fuzziness": "AUTO",
+              |    "fuzzy_max_expansions": 20,
+              |    "fuzzy_prefix_length": 1,
+              |    "fuzzy_rewrite": "top_terms_10",
+              |    "fuzzy_transpositions": false,
+              |    "lenient": true,
+              |    "type": "most_fields",
+              |    "max_determinized_states": 5000,
+              |    "minimum_should_match": 2,
+              |    "phrase_slop": 1,
+              |    "_name": "name",
+              |    "quote_analyzer": "simple",
+              |    "quote_field_suffix": ".exact",
+              |    "rewrite": "constant_score",
+              |    "tie_breaker": 0.3,
+              |    "time_zone": "+01:00"
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(query.toJson(fieldPath = None))(equalTo(expected.toJson))
+        },
         test("range") {
           val queryEmpty                = range(TestDocument.intField)
           val queryEmptyWithBoost       = range(TestDocument.intField).boost(3.14)
@@ -5873,6 +6033,47 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryAllParams.toJson(None))(equalTo(expectedAllParams.toJson)) &&
           assert(queryWithFields.toJson(Some("nested")))(equalTo(expectedWithFieldsAndFieldPath.toJson))
 
+        },
+        test("simpleQueryString with optional parameters") {
+          val query = simpleQueryString("test", TestDocument.stringField)
+            .analyzer("standard")
+            .analyzeWildcard(true)
+            .autoGenerateSynonymsPhraseQuery(false)
+            .boost(2.2)
+            .defaultOperator(Operator.And)
+            .flags(SimpleQueryStringFlag.And, SimpleQueryStringFlag.Prefix)
+            .fuzzyMaxExpansions(20)
+            .fuzzyPrefixLength(1)
+            .fuzzyTranspositions(false)
+            .lenient(true)
+            .minimumShouldMatch(2)
+            .name("name")
+            .quoteFieldSuffix(".exact")
+
+          val expected =
+            """
+              |{
+              |  "simple_query_string": {
+              |    "query": "test",
+              |    "fields": [ "stringField" ],
+              |    "analyzer": "standard",
+              |    "analyze_wildcard": true,
+              |    "auto_generate_synonyms_phrase_query": false,
+              |    "boost": 2.2,
+              |    "default_operator": "and",
+              |    "flags": "AND|PREFIX",
+              |    "fuzzy_max_expansions": 20,
+              |    "fuzzy_prefix_length": 1,
+              |    "fuzzy_transpositions": false,
+              |    "lenient": true,
+              |    "minimum_should_match": 2,
+              |    "_name": "name",
+              |    "quote_field_suffix": ".exact"
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(query.toJson(fieldPath = None))(equalTo(expected.toJson))
         },
         test("startsWith") {
           val query                    = startsWith(TestDocument.stringField, "test")

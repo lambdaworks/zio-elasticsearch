@@ -70,8 +70,11 @@ import zio.elasticsearch.query.{
   InnerHits,
   IntervalRule,
   MinimumShouldMatch,
+  MultiMatchType,
   Operator,
   ParentIdQuery,
+  RewriteMethod,
+  SimpleQueryStringFlag,
   ZeroTermsQuery
 }
 import zio.elasticsearch.request.UpdateConflicts.{Abort, Proceed}
@@ -136,7 +139,7 @@ import zio.test.TestAspect._
 import zio.test._
 import zio.{Chunk, Schedule, URIO, ZIO, durationInt}
 
-import java.time.{Duration, LocalDate, ZoneOffset}
+import java.time.{Duration, LocalDate, ZoneId, ZoneOffset}
 import scala.util.Random
 
 object HttpExecutorSpec extends IntegrationSpec {
@@ -3672,6 +3675,107 @@ object HttpExecutorSpec extends IntegrationSpec {
                 query      = queryString(searchTerm).fields(Chunk(TestDocument.stringField))
                 res       <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(firstDoc))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("query string and simple query string queries with optional parameters") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
+              val first  = firstDocument.copy(stringField = "quick brown fox", dateField = LocalDate.of(2020, 1, 1))
+              val second = secondDocument.copy(stringField = "quick red dog", dateField = LocalDate.of(2021, 1, 1))
+
+              def search[S](query: ElasticQueryType[S]) =
+                Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+
+              for {
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .bulk(
+                           ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, first),
+                           ElasticRequest.upsert[TestDocument](firstSearchIndex, secondDocumentId, second)
+                         )
+                         .refreshTrue
+                     )
+                queryStringParams <- search(
+                                       queryString("quikc~ AND bro*")
+                                         .fields(TestDocument.stringField)
+                                         .allowLeadingWildcard(false)
+                                         .analyzeWildcard(true)
+                                         .analyzer("standard")
+                                         .autoGenerateSynonymsPhraseQuery(false)
+                                         .boost(2.0)
+                                         .defaultOperator(Operator.And)
+                                         .enablePositionIncrements(true)
+                                         .fuzziness(Fuzziness.Auto)
+                                         .fuzzyMaxExpansions(10)
+                                         .fuzzyPrefixLength(1)
+                                         .fuzzyRewrite(RewriteMethod.TopTerms(10))
+                                         .fuzzyTranspositions(true)
+                                         .lenient(true)
+                                         .matchingType(MultiMatchType.BestFields)
+                                         .maxDeterminizedStates(5000)
+                                         .name("name")
+                                         .phraseSlop(1)
+                                         .quoteAnalyzer("standard")
+                                         .quoteFieldSuffix(".exact")
+                                         .rewrite(RewriteMethod.ConstantScore)
+                                         .tieBreaker(0.3)
+                                         .timeZone(ZoneId.of("+01:00"))
+                                     )
+                anyTerm <- search(
+                             queryString("quick fox").fields(TestDocument.stringField)
+                           )
+                allTerms <- search(
+                              queryString("quick fox").fields(TestDocument.stringField).defaultOperator(Operator.And)
+                            )
+                phraseSlop <- search(
+                                queryString("\"quick fox\"").fields(TestDocument.stringField).phraseSlop(1)
+                              )
+                inTimeZone <- search(
+                                queryString("dateField:[2020-01-01 TO 2020-01-01]").timeZone(ZoneId.of("+01:00"))
+                              )
+                outsideTimeZone <- search(
+                                     queryString("dateField:[2020-01-01 TO 2020-01-01]").timeZone(ZoneId.of("-01:00"))
+                                   )
+                simpleParams <- search(
+                                  simpleQueryString("quikc~1 bro*", TestDocument.stringField)
+                                    .analyzeWildcard(true)
+                                    .analyzer("standard")
+                                    .autoGenerateSynonymsPhraseQuery(false)
+                                    .boost(2.0)
+                                    .defaultOperator(Operator.And)
+                                    .flags(
+                                      SimpleQueryStringFlag.Fuzzy,
+                                      SimpleQueryStringFlag.Prefix,
+                                      SimpleQueryStringFlag.Whitespace
+                                    )
+                                    .fuzzyMaxExpansions(10)
+                                    .fuzzyPrefixLength(1)
+                                    .fuzzyTranspositions(true)
+                                    .lenient(true)
+                                    .name("name")
+                                    .quoteFieldSuffix(".exact")
+                                )
+                withPrefixOperator <-
+                  search(
+                    simpleQueryString("bro*", TestDocument.stringField).flags(SimpleQueryStringFlag.Prefix)
+                  )
+                withoutOperators <-
+                  search(
+                    simpleQueryString("bro*", TestDocument.stringField).flags(SimpleQueryStringFlag.None)
+                  )
+              } yield assert(queryStringParams)(equalTo(Chunk(first))) &&
+                assert(anyTerm)(hasSameElements(List(first, second))) &&
+                assert(allTerms)(equalTo(Chunk(first))) &&
+                assert(phraseSlop)(equalTo(Chunk(first))) &&
+                assert(inTimeZone)(equalTo(Chunk(first))) &&
+                assert(outsideTimeZone)(isEmpty) &&
+                assert(simpleParams)(equalTo(Chunk(first))) &&
+                assert(withPrefixOperator)(equalTo(Chunk(first))) &&
+                assert(withoutOperators)(isEmpty)
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),

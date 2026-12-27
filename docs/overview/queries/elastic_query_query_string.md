@@ -83,3 +83,141 @@ Earlier versions ignored the nested path for `QueryString`, so the only way to u
 :::
 
 Field names written in the query text itself (e.g. `name:apple AND color:red`) are sent as they are. Inside a `Nested` query, use the full path for them (e.g. `subDocumentList.name:apple`).
+
+If you want to change the `allow_leading_wildcard`, you can use the `allowLeadingWildcard` method:
+```scala
+val queryWithAllowLeadingWildcard: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).allowLeadingWildcard(false)
+```
+
+If you want to change the `analyze_wildcard`, you can use the `analyzeWildcard` method:
+```scala
+val queryWithAnalyzeWildcard: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).analyzeWildcard(true)
+```
+
+If you want to change the `analyzer`, you can use the `analyzer` method:
+```scala
+val queryWithAnalyzer: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).analyzer("standard")
+```
+
+If you want to change the `auto_generate_synonyms_phrase_query`, you can use the `autoGenerateSynonymsPhraseQuery` method:
+```scala
+val queryWithAutoGenerateSynonymsPhraseQuery: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).autoGenerateSynonymsPhraseQuery(false)
+```
+
+If you want to change the `default_operator`, you can use the `defaultOperator` method:
+```scala
+import zio.elasticsearch.query.Operator
+
+val queryWithDefaultOperator: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).defaultOperator(Operator.And)
+```
+
+If you want to change the `enable_position_increments`, you can use the `enablePositionIncrements` method:
+```scala
+val queryWithEnablePositionIncrements: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).enablePositionIncrements(false)
+```
+
+If you want to change the `fuzziness`, you can use the `fuzziness` method, which is used for terms marked as fuzzy without an edit distance (e.g. `test~`):
+```scala
+import zio.elasticsearch.query.Fuzziness
+
+val queryWithFuzziness: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).fuzziness(Fuzziness.Auto)
+```
+
+If you want to change the `fuzzy_max_expansions`, you can use the `fuzzyMaxExpansions` method:
+```scala
+val queryWithFuzzyMaxExpansions: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).fuzzyMaxExpansions(20)
+```
+
+If you want to change the `fuzzy_prefix_length`, you can use the `fuzzyPrefixLength` method:
+```scala
+val queryWithFuzzyPrefixLength: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).fuzzyPrefixLength(1)
+```
+
+If you want to change the `fuzzy_rewrite`, you can use the `fuzzyRewrite` method:
+```scala
+import zio.elasticsearch.query.RewriteMethod
+
+val queryWithFuzzyRewrite: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).fuzzyRewrite(RewriteMethod.TopTerms(10))
+```
+
+If you want to change the `fuzzy_transpositions`, you can use the `fuzzyTranspositions` method:
+```scala
+val queryWithFuzzyTranspositions: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).fuzzyTranspositions(false)
+```
+
+If you want to change the `lenient`, you can use the `lenient` method:
+```scala
+val queryWithLenient: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).lenient(true)
+```
+
+If you want to change the `type`, you can use the `matchingType` method:
+```scala
+import zio.elasticsearch.query.MultiMatchType
+
+val queryWithMatchingType: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).matchingType(MultiMatchType.MostFields)
+```
+
+If you want to change the `max_determinized_states`, you can use the `maxDeterminizedStates` method:
+```scala
+val queryWithMaxDeterminizedStates: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).maxDeterminizedStates(5000)
+```
+
+If you want to change the `phrase_slop`, you can use the `phraseSlop` method:
+```scala
+val queryWithPhraseSlop: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).phraseSlop(1)
+```
+
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).name("name")
+```
+
+If you want to change the `quote_analyzer`, you can use the `quoteAnalyzer` method:
+```scala
+val queryWithQuoteAnalyzer: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).quoteAnalyzer("simple")
+```
+
+If you want to change the `quote_field_suffix`, you can use the `quoteFieldSuffix` method:
+```scala
+val queryWithQuoteFieldSuffix: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).quoteFieldSuffix(".exact")
+```
+
+If you want to change the `rewrite`, you can use the `rewrite` method:
+```scala
+import zio.elasticsearch.query.RewriteMethod
+
+val queryWithRewrite: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).rewrite(RewriteMethod.ConstantScore)
+```
+
+If you want to change the `tie_breaker`, you can use the `tieBreaker` method:
+```scala
+val queryWithTieBreaker: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).tieBreaker(0.3)
+```
+
+If you want to change the `time_zone`, you can use the `timeZone` method:
+```scala
+import java.time.ZoneId
+
+val queryWithTimeZone: QueryStringQuery[Document] =
+  queryString(query = "test").fields(Document.stringField).timeZone(ZoneId.of("+01:00"))
+```
