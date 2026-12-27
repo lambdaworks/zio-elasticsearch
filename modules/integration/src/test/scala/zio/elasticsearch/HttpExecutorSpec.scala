@@ -71,7 +71,6 @@ import zio.elasticsearch.query.{
   IntervalRule,
   MinimumShouldMatch,
   Operator,
-  ParentIdQuery,
   ZeroTermsQuery
 }
 import zio.elasticsearch.request.UpdateConflicts.{Abort, Proceed}
@@ -6824,7 +6823,7 @@ object HttpExecutorSpec extends IntegrationSpec {
         )
       ),
       suite("parent-id")(
-        test("parent id query returns only children of the given parent") {
+        test("parent id and has parent queries return only children of the matching parents") {
           val indexDefinition =
             """
               |{
@@ -6853,7 +6852,7 @@ object HttpExecutorSpec extends IntegrationSpec {
           def createAnswer(id: DocumentId, routing: Routing, answer: ChildJoinDocument) =
             Elasticsearch.execute(ElasticRequest.create[ChildJoinDocument](joinIndex, id, answer).routing(routing))
 
-          def search(query: ParentIdQuery) =
+          def search[S](query: ElasticQueryType[S]) =
             Elasticsearch.execute(ElasticRequest.search(joinIndex, query)).documentAs[ChildJoinDocument]
 
           def searchParents[S](query: HasChildQuery[S]) =
@@ -6870,10 +6869,14 @@ object HttpExecutorSpec extends IntegrationSpec {
             firstAnswers    <- search(parentId("answer", "first-question"))
             secondAnswers   <- search(parentId("answer", "second-question"))
             unmappedAnswers <- search(parentId("comment", "first-question").ignoreUnmappedTrue)
+            namedAnswers    <- search(parentId("answer", "first-question").name("name"))
+            allAnswers      <- search(hasParent("question", matchAll).name("name"))
             questions       <- searchParents(hasChild("answer", matchAll).boost(2.0).name("name"))
           } yield assert(firstAnswers)(hasSameElements(Chunk(firstAnswer, secondAnswer))) &&
             assert(secondAnswers)(equalTo(Chunk(otherAnswer))) &&
             assert(unmappedAnswers)(isEmpty) &&
+            assert(namedAnswers)(hasSameElements(Chunk(firstAnswer, secondAnswer))) &&
+            assert(allAnswers)(hasSameElements(Chunk(firstAnswer, secondAnswer, otherAnswer))) &&
             assert(questions)(hasSize(equalTo(2)))
         } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(joinIndex)).orDie)
       ),
