@@ -61,10 +61,12 @@ import zio.elasticsearch.query.sort.SortOrder._
 import zio.elasticsearch.query.sort.SourceType.NumberType
 import zio.elasticsearch.query.{
   Distance,
+  ElasticQuery => ElasticQueryType,
   FunctionScoreBoostMode,
   FunctionScoreFunction,
   Fuzziness,
   GeoShapeQuery,
+  HasChildQuery,
   InnerHits,
   IntervalRule,
   MatchQuery,
@@ -3323,7 +3325,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                          .refreshTrue
                      )
                 query = boosting(
-                          negativeBoost = 0.1f,
+                          negativeBoost = 0.1,
                           negativeQuery =
                             term(field = TestDocument.stringField, value = firstDocument.stringField.toLowerCase),
                           positiveQuery = matchPhrase(
@@ -6595,6 +6597,9 @@ object HttpExecutorSpec extends IntegrationSpec {
                 |}
                 |""".stripMargin
 
+            def search[S](query: ElasticQueryType[S]) =
+              Elasticsearch.execute(ElasticRequest.search(geoDistanceIndex, query)).documentAs[TestDocument]
+
             for {
               _ <- Elasticsearch.execute(ElasticRequest.createIndex(geoDistanceIndex, indexDefinition))
               _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(geoDistanceIndex, matchAll))
@@ -6614,7 +6619,29 @@ object HttpExecutorSpec extends IntegrationSpec {
                             )
                           )
                           .documentAs[TestDocument]
-            } yield assert(result)(equalTo(Chunk(document)))
+              mapped <- search(
+                          ElasticQuery
+                            .geoDistance(
+                              "geoPointField",
+                              GeoPoint(document.geoPointField.lat, document.geoPointField.lon),
+                              Distance(300, Kilometers)
+                            )
+                            .boost(2.0)
+                            .ignoreUnmappedTrue
+                            .name("name")
+                        )
+              unmapped <- search(
+                            ElasticQuery
+                              .geoDistance(
+                                "unmappedField",
+                                GeoPoint(document.geoPointField.lat, document.geoPointField.lon),
+                                Distance(300, Kilometers)
+                              )
+                              .ignoreUnmappedTrue
+                          )
+            } yield assert(result)(equalTo(Chunk(document))) && assert(mapped)(equalTo(Chunk(document))) && assert(
+              unmapped
+            )(isEmpty)
           }
         } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(geoDistanceIndex)).orDie)
       ),
@@ -6634,6 +6661,9 @@ object HttpExecutorSpec extends IntegrationSpec {
                 |}
                 |""".stripMargin
 
+            def search[S](query: ElasticQueryType[S]) =
+              Elasticsearch.execute(ElasticRequest.search(geoPolygonIndex, query)).documentAs[TestDocument]
+
             for {
               _ <- Elasticsearch.execute(ElasticRequest.createIndex(geoPolygonIndex, indexDefinition))
               _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(geoPolygonIndex, matchAll))
@@ -6650,7 +6680,20 @@ object HttpExecutorSpec extends IntegrationSpec {
                         )
                       )
                       .documentAs[TestDocument]
-            } yield assert(r1)(equalTo(Chunk(document)))
+              mapped <- search(
+                          ElasticQuery
+                            .geoPolygon("geoPointField", Chunk("0, 0", "0, 90", "90, 90", "90, 0"))
+                            .boost(2.0)
+                            .ignoreUnmappedTrue
+                            .name("name")
+                        )
+              unmapped <-
+                search(
+                  ElasticQuery.geoPolygon("unmappedField", Chunk("0, 0", "0, 90", "90, 90", "90, 0")).ignoreUnmappedTrue
+                )
+            } yield assert(r1)(equalTo(Chunk(document))) && assert(mapped)(equalTo(Chunk(document))) && assert(
+              unmapped
+            )(isEmpty)
           }
         } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(geoPolygonIndex)).orDie)
       ),
@@ -6829,6 +6872,9 @@ object HttpExecutorSpec extends IntegrationSpec {
           def search(query: ParentIdQuery) =
             Elasticsearch.execute(ElasticRequest.search(joinIndex, query)).documentAs[ChildJoinDocument]
 
+          def searchParents[S](query: HasChildQuery[S]) =
+            Elasticsearch.execute(ElasticRequest.search(joinIndex, query)).documentAs[ParentJoinDocument]
+
           for {
             _               <- Elasticsearch.execute(ElasticRequest.createIndex(joinIndex, indexDefinition))
             _               <- createQuestion(DocumentId("first-question"))
@@ -6840,9 +6886,11 @@ object HttpExecutorSpec extends IntegrationSpec {
             firstAnswers    <- search(parentId("answer", "first-question"))
             secondAnswers   <- search(parentId("answer", "second-question"))
             unmappedAnswers <- search(parentId("comment", "first-question").ignoreUnmappedTrue)
+            questions       <- searchParents(hasChild("answer", matchAll).boost(2.0).name("name"))
           } yield assert(firstAnswers)(hasSameElements(Chunk(firstAnswer, secondAnswer))) &&
             assert(secondAnswers)(equalTo(Chunk(otherAnswer))) &&
-            assert(unmappedAnswers)(isEmpty)
+            assert(unmappedAnswers)(isEmpty) &&
+            assert(questions)(hasSize(equalTo(2)))
         } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(joinIndex)).orDie)
       ),
       suite("intervals query")(

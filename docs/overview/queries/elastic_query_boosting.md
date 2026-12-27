@@ -14,12 +14,12 @@ import zio.elasticsearch.ElasticQuery._
 
 You can create a `Boosting` query using the `boosting` method this way:
 ```scala
-val query: BoostingQuery[Any] = boosting(negativeBoost = 0.5f, negativeQuery = contains(field = "testField", value = "a"), positiveQuery = startsWith(field = "testId", value = "b"))
+val query: BoostingQuery[Any] = boosting(negativeBoost = 0.5, negativeQuery = contains(field = "testField", value = "a"), positiveQuery = startsWith(field = "testId", value = "b"))
 ```
 
 You can create a [type-safe](https://lambdaworks.github.io/zio-elasticsearch/overview/overview_zio_prelude_schema) `Boosting` query using the `boosting` method this way:
 ```scala
-val query: BoostingQuery[Document] = boosting(negativeBoost = 0.5f, negativeQuery = contains(field = Document.stringField, value = "a"), positiveQuery = startsWith(field = Document.id, value = "b"))
+val query: BoostingQuery[Document] = boosting(negativeBoost = 0.5, negativeQuery = contains(field = Document.stringField, value = "a"), positiveQuery = startsWith(field = Document.id, value = "b"))
 ```
 
 You can find more information about `Boosting` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-boosting-query.html#boosting-query-ex-request).

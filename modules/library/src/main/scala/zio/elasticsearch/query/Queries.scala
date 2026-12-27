@@ -187,7 +187,7 @@ private[elasticsearch] final case class Bool[S](
 sealed trait BoostingQuery[S] extends ElasticQuery[S]
 
 private[elasticsearch] final case class Boosting[S](
-  negativeBoost: Float,
+  negativeBoost: Double,
   negativeQuery: ElasticQuery[S],
   positiveQuery: ElasticQuery[S]
 ) extends BoostingQuery[S] { self =>
@@ -305,15 +305,15 @@ sealed trait DisjunctionMaxQuery[S] extends ElasticQuery[S] {
    * @return
    *   an instance of the [[zio.elasticsearch.query.DisjunctionMaxQuery]] enriched with the `tieBreaker` parameter.
    */
-  def tieBreaker(value: Float): DisjunctionMaxQuery[S]
+  def tieBreaker(value: Double): DisjunctionMaxQuery[S]
 }
 
 private[elasticsearch] final case class DisjunctionMax[S](
   queries: Chunk[ElasticQuery[S]],
-  tieBreaker: Option[Float]
+  tieBreaker: Option[Double]
 ) extends DisjunctionMaxQuery[S] { self =>
 
-  def tieBreaker(value: Float): DisjunctionMaxQuery[S] =
+  def tieBreaker(value: Double): DisjunctionMaxQuery[S] =
     self.copy(tieBreaker = Some(value))
 
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json = {
@@ -630,6 +630,8 @@ private[elasticsearch] final case class GeoBoundingBox[S](
 
 sealed trait GeoDistanceQuery[S]
     extends ElasticQuery[S]
+    with HasBoost[GeoDistanceQuery[S]]
+    with HasIgnoreUnmapped[GeoDistanceQuery[S]]
     with HasQueryName[GeoDistanceQuery[S]]
     with HasValidationMethod[GeoDistanceQuery[S]] {
 
@@ -653,11 +655,19 @@ private[elasticsearch] final case class GeoDistance[S](
   distance: Distance,
   distanceType: Option[DistanceType],
   queryName: Option[String],
-  validationMethod: Option[ValidationMethod]
+  validationMethod: Option[ValidationMethod],
+  boost: Option[Double] = None,
+  ignoreUnmapped: Option[Boolean] = None
 ) extends GeoDistanceQuery[S] { self =>
+
+  def boost(value: Double): GeoDistanceQuery[S] =
+    self.copy(boost = Some(value))
 
   def distanceType(value: DistanceType): GeoDistanceQuery[S] =
     self.copy(distanceType = Some(value))
+
+  def ignoreUnmapped(value: Boolean): GeoDistanceQuery[S] =
+    self.copy(ignoreUnmapped = Some(value))
 
   def name(value: String): GeoDistanceQuery[S] =
     self.copy(queryName = Some(value))
@@ -673,7 +683,9 @@ private[elasticsearch] final case class GeoDistance[S](
           Some("distance"                 -> distance.toString.toJson),
           distanceType.map("distance_type" -> _.toString.toJson),
           queryName.map("_name" -> _.toJson),
-          validationMethod.map("validation_method" -> _.toString.toJson)
+          validationMethod.map("validation_method" -> _.toString.toJson),
+          boost.map("boost" -> _.toJson),
+          ignoreUnmapped.map("ignore_unmapped" -> _.toJson)
         ).flatten: _*
       )
     )
@@ -681,6 +693,8 @@ private[elasticsearch] final case class GeoDistance[S](
 
 sealed trait GeoPolygonQuery[S]
     extends ElasticQuery[S]
+    with HasBoost[GeoPolygonQuery[S]]
+    with HasIgnoreUnmapped[GeoPolygonQuery[S]]
     with HasQueryName[GeoPolygonQuery[S]]
     with HasValidationMethod[GeoPolygonQuery[S]]
 
@@ -688,8 +702,16 @@ private[elasticsearch] final case class GeoPolygon[S](
   field: String,
   points: Chunk[String],
   queryName: Option[String],
-  validationMethod: Option[ValidationMethod]
+  validationMethod: Option[ValidationMethod],
+  boost: Option[Double] = None,
+  ignoreUnmapped: Option[Boolean] = None
 ) extends GeoPolygonQuery[S] { self =>
+
+  def boost(value: Double): GeoPolygonQuery[S] =
+    self.copy(boost = Some(value))
+
+  def ignoreUnmapped(value: Boolean): GeoPolygonQuery[S] =
+    self.copy(ignoreUnmapped = Some(value))
 
   def name(value: String): GeoPolygonQuery[S] =
     self.copy(queryName = Some(value))
@@ -703,7 +725,9 @@ private[elasticsearch] final case class GeoPolygon[S](
         Chunk(
           Some(withPath(fieldPath, field) -> Obj("points" -> Arr(points.map(Json.Str(_)): _*))),
           queryName.map("_name" -> _.toJson),
-          validationMethod.map("validation_method" -> _.toString.toJson)
+          validationMethod.map("validation_method" -> _.toString.toJson),
+          boost.map("boost" -> _.toJson),
+          ignoreUnmapped.map("ignore_unmapped" -> _.toJson)
         ).flatten: _*
       )
     )
@@ -776,8 +800,10 @@ private[elasticsearch] final case class GeoShapeMatch[S](
 
 sealed trait HasChildQuery[S]
     extends ElasticQuery[S]
+    with HasBoost[HasChildQuery[S]]
     with HasIgnoreUnmapped[HasChildQuery[S]]
     with HasInnerHits[HasChildQuery[S]]
+    with HasQueryName[HasChildQuery[S]]
     with HasScoreMode[HasChildQuery[S]] {
 
   /**
@@ -812,8 +838,13 @@ private[elasticsearch] final case class HasChild[S](
   innerHitsField: Option[InnerHits],
   maxChildren: Option[Int],
   minChildren: Option[Int],
-  scoreMode: Option[ScoreMode]
+  scoreMode: Option[ScoreMode],
+  boost: Option[Double] = None,
+  queryName: Option[String] = None
 ) extends HasChildQuery[S] { self =>
+
+  def boost(value: Double): HasChildQuery[S] =
+    self.copy(boost = Some(value))
 
   def ignoreUnmapped(value: Boolean): HasChildQuery[S] =
     self.copy(ignoreUnmapped = Some(value))
@@ -826,6 +857,9 @@ private[elasticsearch] final case class HasChild[S](
 
   def minChildren(value: Int): HasChildQuery[S] =
     self.copy(minChildren = Some(value))
+
+  def name(value: String): HasChildQuery[S] =
+    self.copy(queryName = Some(value))
 
   def scoreMode(value: ScoreMode): HasChildQuery[S] =
     self.copy(scoreMode = Some(value))
@@ -840,7 +874,9 @@ private[elasticsearch] final case class HasChild[S](
           innerHitsField.map(_.toStringJsonPair(None)),
           maxChildren.map("max_children" -> _.toJson),
           minChildren.map("min_children" -> _.toJson),
-          scoreMode.map("score_mode" -> _.toString.toJson)
+          scoreMode.map("score_mode" -> _.toString.toJson),
+          boost.map("boost" -> _.toJson),
+          queryName.map("_name" -> _.toJson)
         ).flatten
       )
     )

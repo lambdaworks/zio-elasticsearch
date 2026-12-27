@@ -43,4 +43,16 @@ import zio.elasticsearch.query.ScoreMode
 val queryWithScoreMode: HasChildQuery[Document] = hasChild(childType = "child", query = matches(Document.stringField, "test")).scoreMode(ScoreMode.Max)
 ```
 
+If you want to change the `boost`, you can use the `boost` method:
+```scala
+val queryWithBoost: HasChildQuery[Document] =
+  hasChild(childType = "child", query = matches(Document.stringField, "test")).boost(2.2)
+```
+
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: HasChildQuery[Document] =
+  hasChild(childType = "child", query = matches(Document.stringField, "test")).name("name")
+```
+
 You can find more information about `HasChild` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-has-child-query.html).
