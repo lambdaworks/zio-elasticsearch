@@ -2420,6 +2420,14 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
           val aggregationWithMeta =
             weightedAvgAggregation(name = "aggregation", valueField = "valueField", weightField = "weightField")
               .meta("unit", "ms")
+          val aggregationWithAllParams =
+            weightedAvgAggregation("aggregation", TestDocument.doubleField, TestDocument.intField)
+              .format("0.00")
+              .valueMissing(4.0)
+              .valueScript(Script("doc['doubleField'].value * 2"))
+              .valueType(ValueType.Double)
+              .weightMissing(5.0)
+              .weightScript(Script("doc['intField'].value + 1"))
 
           assert(aggregation)(
             equalTo(
@@ -2427,9 +2435,13 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                 name = "aggregation",
                 valueField = "valueField",
                 weightField = "weightField",
+                format = None,
                 meta = Chunk.empty,
                 valueMissing = None,
-                weightMissing = None
+                valueScript = None,
+                valueType = None,
+                weightMissing = None,
+                weightScript = None
               )
             )
           ) &&
@@ -2439,9 +2451,13 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                 name = "aggregation",
                 valueField = "stringField",
                 weightField = "intField",
+                format = None,
                 meta = Chunk.empty,
                 valueMissing = None,
-                weightMissing = None
+                valueScript = None,
+                valueType = None,
+                weightMissing = None,
+                weightScript = None
               )
             )
           ) &&
@@ -2451,9 +2467,13 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                 name = "aggregation",
                 valueField = "stringField.raw",
                 weightField = "intField.raw",
+                format = None,
                 meta = Chunk.empty,
                 valueMissing = None,
-                weightMissing = None
+                valueScript = None,
+                valueType = None,
+                weightMissing = None,
+                weightScript = None
               )
             )
           ) &&
@@ -2463,9 +2483,13 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                 name = "aggregation",
                 valueField = "stringField",
                 weightField = "intField",
+                format = None,
                 meta = Chunk.empty,
                 valueMissing = Some(2.0),
-                weightMissing = None
+                valueScript = None,
+                valueType = None,
+                weightMissing = None,
+                weightScript = None
               )
             )
           ) &&
@@ -2475,9 +2499,13 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                 name = "aggregation",
                 valueField = "stringField",
                 weightField = "intField",
+                format = None,
                 meta = Chunk.empty,
                 valueMissing = None,
-                weightMissing = Some(3.0)
+                valueScript = None,
+                valueType = None,
+                weightMissing = Some(3.0),
+                weightScript = None
               )
             )
           ) &&
@@ -2487,9 +2515,13 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                 name = "aggregation",
                 valueField = "stringField",
                 weightField = "intField",
+                format = None,
                 meta = Chunk.empty,
                 valueMissing = Some(4.0),
-                weightMissing = Some(5.0)
+                valueScript = None,
+                valueType = None,
+                weightMissing = Some(5.0),
+                weightScript = None
               )
             )
           ) &&
@@ -2499,9 +2531,29 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                 name = "aggregation",
                 valueField = "valueField",
                 weightField = "weightField",
+                format = None,
                 meta = Chunk("unit" -> Str("ms")),
                 valueMissing = None,
-                weightMissing = None
+                valueScript = None,
+                valueType = None,
+                weightMissing = None,
+                weightScript = None
+              )
+            )
+          ) &&
+          assert(aggregationWithAllParams)(
+            equalTo(
+              WeightedAvg(
+                name = "aggregation",
+                valueField = "doubleField",
+                weightField = "intField",
+                format = Some("0.00"),
+                meta = Chunk.empty,
+                valueMissing = Some(4.0),
+                valueScript = Some(Script("doc['doubleField'].value * 2")),
+                valueType = Some(ValueType.Double),
+                weightMissing = Some(5.0),
+                weightScript = Some(Script("doc['intField'].value + 1"))
               )
             )
           )
@@ -4789,6 +4841,17 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
             TestDocument.stringField,
             TestDocument.intField
           ).valueMissing(4.0).weightMissing(5.0)
+          val aggregationWithAllParams =
+            weightedAvgAggregation("aggregation", TestDocument.doubleField, TestDocument.intField)
+              .format("0.00")
+              .valueMissing(4.0)
+              .valueScript(Script("doc['doubleField'].value * 2"))
+              .valueType(ValueType.Double)
+              .weightMissing(5.0)
+              .weightScript(Script("doc['intField'].value + 1"))
+          val aggregationWithWeightScript =
+            weightedAvgAggregation("aggregation", TestDocument.doubleField, TestDocument.intField)
+              .weightScript(Script("2"))
 
           val expected =
             """
@@ -4874,11 +4937,55 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               |}
               |""".stripMargin
 
+          val expectedWithAllParams =
+            """
+              |{
+              |  "aggregation": {
+              |    "weighted_avg": {
+              |      "format": "0.00",
+              |      "value": {
+              |        "script": {
+              |          "source": "doc['doubleField'].value * 2"
+              |        },
+              |        "missing": 4.0
+              |      },
+              |      "value_type": "double",
+              |      "weight": {
+              |        "script": {
+              |          "source": "doc['intField'].value + 1"
+              |        },
+              |        "missing": 5.0
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithWeightScript =
+            """
+              |{
+              |  "aggregation": {
+              |    "weighted_avg": {
+              |      "value": {
+              |        "field": "doubleField"
+              |      },
+              |      "weight": {
+              |        "script": {
+              |          "source": "2"
+              |        }
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
           assert(aggregation.toJson)(equalTo(expected.toJson)) &&
           assert(aggregationTs.toJson)(equalTo(expectedTs.toJson)) &&
           assert(aggregationWithValueMissing.toJson)(equalTo(expectedWithValueMissing.toJson)) &&
           assert(aggregationWithWeightMissing.toJson)(equalTo(expectedWithWeightMissing.toJson)) &&
-          assert(aggregationWithValueAndWeightMissing.toJson)(equalTo(expectedWithValueAndWeightMissing.toJson))
+          assert(aggregationWithValueAndWeightMissing.toJson)(equalTo(expectedWithValueAndWeightMissing.toJson)) &&
+          assert(aggregationWithAllParams.toJson)(equalTo(expectedWithAllParams.toJson)) &&
+          assert(aggregationWithWeightScript.toJson)(equalTo(expectedWithWeightScript.toJson))
         },
         test("single bucket aggregations with multiple aggregations as sub-aggregations") {
           val aggregations = maxAggregation("max", "intField").withAgg(minAggregation("min", "intField"))

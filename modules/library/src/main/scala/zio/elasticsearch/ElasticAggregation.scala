@@ -1180,9 +1180,13 @@ object ElasticAggregation {
       name = name,
       valueField = valueField.toString,
       weightField = weightField.toString,
+      format = None,
       meta = Chunk.empty,
       valueMissing = None,
-      weightMissing = None
+      valueScript = None,
+      valueType = None,
+      weightMissing = None,
+      weightScript = None
     )
 
   /**
@@ -1203,9 +1207,13 @@ object ElasticAggregation {
       name = name,
       valueField = valueField,
       weightField = weightField,
+      format = None,
       meta = Chunk.empty,
       valueMissing = None,
-      weightMissing = None
+      valueScript = None,
+      valueType = None,
+      weightMissing = None,
+      weightScript = None
     )
 
 }

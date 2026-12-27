@@ -35,6 +35,23 @@ object AggregationResponseSpec extends ZIOSpecDefault {
             )
           )
         },
+        test("weighted avg with a formatted value") {
+          val aggregations =
+            """{ "weighted_avg#weightedAvgAggregation": { "value": 8.75, "value_as_string": "8.750" } }"""
+
+          assert(results(aggregations))(
+            isRight(
+              equalTo(
+                Map(
+                  "weightedAvgAggregation" -> WeightedAvgAggregationResult(
+                    value = Some(8.75),
+                    valueAsString = Some("8.750")
+                  )
+                )
+              )
+            )
+          )
+        },
         test("stats") {
           val aggregations =
             """{

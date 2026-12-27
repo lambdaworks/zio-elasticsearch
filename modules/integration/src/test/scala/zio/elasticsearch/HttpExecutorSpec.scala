@@ -34,7 +34,8 @@ import zio.elasticsearch.aggregation.{
   GapPolicy,
   HistogramBounds,
   IpRangeBound,
-  RangeBound
+  RangeBound,
+  ValueType
 }
 import zio.elasticsearch.data.GeoShape.{Circle, Envelope, Polygon}
 import zio.elasticsearch.data.{GeoPoint, IndexedShape}
@@ -1886,6 +1887,46 @@ object HttpExecutorSpec extends IntegrationSpec {
                     .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                     .asWeightedAvgAggregation("weightedAggregation")
               } yield assert(aggsRes.head.value)(isSome(equalTo(8.0)))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("weighted avg aggregation with format, value type and scripts") {
+          checkOnce(genTestDocument) { document =>
+            val withFormat =
+              weightedAvgAggregation(
+                name = "withFormat",
+                valueField = TestDocument.doubleField,
+                weightField = TestDocument.intField
+              ).format("0.00")
+            val withScripts =
+              weightedAvgAggregation(
+                name = "withScripts",
+                valueField = TestDocument.doubleField,
+                weightField = TestDocument.intField
+              ).valueScript(Script("doc['doubleField'].value * 2"))
+                .weightScript(Script("doc['intField'].value - 1"))
+                .valueType(ValueType.Double)
+
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
+                     ElasticRequest
+                       .bulk(
+                         ElasticRequest
+                           .create[TestDocument](firstSearchIndex, document.copy(doubleField = 5, intField = 2)),
+                         ElasticRequest
+                           .create[TestDocument](firstSearchIndex, document.copy(doubleField = 10, intField = 3))
+                       )
+                       .refreshTrue
+                   )
+              result <-
+                Elasticsearch.execute(ElasticRequest.aggregate(firstSearchIndex, withFormat.withAgg(withScripts)))
+              formatted <- result.asWeightedAvgAggregation("withFormat")
+              scripted  <- result.asWeightedAvgAggregation("withScripts")
+            } yield assert(formatted.flatMap(_.valueAsString))(isSome(equalTo("8.00"))) &&
+              assert(scripted.flatMap(_.value))(isSome(approximatelyEquals(50.0 / 3, 0.0001)))
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),

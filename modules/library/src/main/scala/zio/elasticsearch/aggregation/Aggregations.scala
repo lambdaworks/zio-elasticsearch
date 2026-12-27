@@ -1945,7 +1945,22 @@ private[elasticsearch] final case class ValueCount(
     Params.field(field = field, format = None, missing = None, script = script)
 }
 
-sealed trait WeightedAvgAggregation extends MetricAggregation with HasMeta[WeightedAvgAggregation] {
+sealed trait WeightedAvgAggregation
+    extends MetricAggregation
+    with HasFormat[WeightedAvgAggregation]
+    with HasMeta[WeightedAvgAggregation] {
+
+  /**
+   * Sets the `format` parameter for the [[zio.elasticsearch.aggregation.WeightedAvgAggregation]], which defines how
+   * `valueAsString` of the result is formatted. Elasticsearch supports only decimal patterns here, even for `date`
+   * fields, and ignores the format when `valueType` is also set.
+   *
+   * @param value
+   *   the decimal pattern (e.g. `0.00`)
+   * @return
+   *   an instance of the [[zio.elasticsearch.aggregation.WeightedAvgAggregation]] enriched with the `format` parameter.
+   */
+  def format(value: String): WeightedAvgAggregation
 
   /**
    * Sets the `valueMissing` parameter for the [[zio.elasticsearch.aggregation.WeightedAvgAggregation]].
@@ -1961,6 +1976,33 @@ sealed trait WeightedAvgAggregation extends MetricAggregation with HasMeta[Weigh
   def valueMissing(value: Double): WeightedAvgAggregation
 
   /**
+   * Sets a script that provides the value of each document for the
+   * [[zio.elasticsearch.aggregation.WeightedAvgAggregation]]. Elasticsearch does not allow a field together with a
+   * script, so the script is used instead of the value field, whose value the script can read from the document (e.g.
+   * `doc['intField'].value`).
+   *
+   * @param script
+   *   the [[zio.elasticsearch.script.Script]] that returns the value
+   * @return
+   *   an instance of the [[zio.elasticsearch.aggregation.WeightedAvgAggregation]] enriched with the `script` parameter
+   *   of the value.
+   */
+  def valueScript(script: Script): WeightedAvgAggregation
+
+  /**
+   * Sets the `value_type` parameter for the [[zio.elasticsearch.aggregation.WeightedAvgAggregation]], which defines the
+   * type of the values and weights that are provided by a script or by an unmapped field. Elasticsearch ignores the
+   * `format` of the aggregation when the value type is set.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.aggregation.NumericValueType]] of the values and weights
+   * @return
+   *   an instance of the [[zio.elasticsearch.aggregation.WeightedAvgAggregation]] enriched with the `value_type`
+   *   parameter.
+   */
+  def valueType(value: NumericValueType): WeightedAvgAggregation
+
+  /**
    * Sets the `weightMissing` parameter for the [[zio.elasticsearch.aggregation.WeightedAvgAggregation]].
    * The`weightMissing` parameter provides a value to use when a document is missing the weight field that the
    * aggregation is running on.
@@ -1972,16 +2014,37 @@ sealed trait WeightedAvgAggregation extends MetricAggregation with HasMeta[Weigh
    *   parameter.
    */
   def weightMissing(value: Double): WeightedAvgAggregation
+
+  /**
+   * Sets a script that provides the weight of each document for the
+   * [[zio.elasticsearch.aggregation.WeightedAvgAggregation]]. Elasticsearch does not allow a field together with a
+   * script, so the script is used instead of the weight field, whose value the script can read from the document (e.g.
+   * `doc['intField'].value`).
+   *
+   * @param script
+   *   the [[zio.elasticsearch.script.Script]] that returns the weight
+   * @return
+   *   an instance of the [[zio.elasticsearch.aggregation.WeightedAvgAggregation]] enriched with the `script` parameter
+   *   of the weight.
+   */
+  def weightScript(script: Script): WeightedAvgAggregation
 }
 
 private[elasticsearch] final case class WeightedAvg(
   name: String,
   valueField: String,
   weightField: String,
+  format: Option[String],
   meta: Chunk[(String, Json)],
   valueMissing: Option[Double],
-  weightMissing: Option[Double]
+  valueScript: Option[Script],
+  valueType: Option[NumericValueType],
+  weightMissing: Option[Double],
+  weightScript: Option[Script]
 ) extends WeightedAvgAggregation { self =>
+
+  def format(value: String): WeightedAvgAggregation =
+    self.copy(format = Some(value))
 
   def meta[B: ElasticPrimitive](key: String, value: B): WeightedAvgAggregation =
     self.copy(meta = Params.addMeta(self.meta, key, value.toJson))
@@ -1989,15 +2052,32 @@ private[elasticsearch] final case class WeightedAvg(
   def valueMissing(value: Double): WeightedAvgAggregation =
     self.copy(valueMissing = Some(value))
 
+  def valueScript(script: Script): WeightedAvgAggregation =
+    self.copy(valueScript = Some(script))
+
+  def valueType(value: NumericValueType): WeightedAvgAggregation =
+    self.copy(valueType = Some(value))
+
   def weightMissing(value: Double): WeightedAvgAggregation =
     self.copy(weightMissing = Some(value))
+
+  def weightScript(script: Script): WeightedAvgAggregation =
+    self.copy(weightScript = Some(script))
 
   private[elasticsearch] def aggregationType: String = "weighted_avg"
 
   private[elasticsearch] def params: Json =
-    Obj(
-      "value"  -> Params(Some("field" -> valueField.toJson), valueMissing.map("missing" -> _.toJson)),
-      "weight" -> Params(Some("field" -> weightField.toJson), weightMissing.map("missing" -> _.toJson))
+    Params(
+      format.map("format" -> _.toJson),
+      Some("value" -> source(field = valueField, missing = valueMissing, script = valueScript)),
+      valueType.map("value_type" -> _.toString.toJson),
+      Some("weight" -> source(field = weightField, missing = weightMissing, script = weightScript))
+    )
+
+  private def source(field: String, missing: Option[Double], script: Option[Script]): Json =
+    Params(
+      Some(script.fold[(String, Json)]("field" -> field.toJson)("script" -> _.toJson)),
+      missing.map("missing" -> _.toJson)
     )
 }
 
