@@ -213,6 +213,18 @@ val ids: RIO[Elasticsearch, Chunk[DocumentId]] = items.map(_.map(_.id))
 val requestWithVersioning: SearchRequest = search(index = IndexName("index"), query = matchAll).seqNoPrimaryTerm(true).version(true)
 ```
 
+If you give names to queries with the `name` method, `matchedQueries` of each `Item` contains the names of those that the document matched:
+```scala
+val queryWithNames =
+  should(
+    combinedFields(value = "database", field = Document.title).name("title"),
+    combinedFields(value = "database", field = Document.body).name("body")
+  )
+
+val matchedQueries: RIO[Elasticsearch, Chunk[Chunk[String]]] =
+  Elasticsearch.execute(search(index = IndexName("index"), query = queryWithNames)).flatMap(_.items).map(_.map(_.matchedQueries))
+```
+
 Inner hits (`item.innerHit(name)`) contain the same metadata, so a nested inner hit has the `id` of its parent document.
 
 You can find more information about `Search` and `SearchAndAggregate` requests [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/search-search.html).

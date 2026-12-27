@@ -50,6 +50,8 @@ import zio.schema.codec.JsonCodec.{Configuration => JsonCodecConfig, JsonDecoder
  *   the custom routing value of the document, if it was indexed with one
  * @param explanation
  *   the explanation of how the score of the document was computed, if the search was executed with `explain`
+ * @param matchedQueries
+ *   the names of the named queries that the document matched, or empty if it did not match any
  */
 final case class Item(
   raw: Json,
@@ -63,7 +65,8 @@ final case class Item(
   seqNo: Option[Long] = None,
   primaryTerm: Option[Long] = None,
   routing: Option[Routing] = None,
-  explanation: Option[Json] = None
+  explanation: Option[Json] = None,
+  matchedQueries: Chunk[String] = Chunk.empty
 ) {
 
   def documentAs[A](implicit schema: Schema[A]): Either[DecodingException, A] =
@@ -113,7 +116,8 @@ object Item {
       seqNo = hit.seqNo,
       primaryTerm = hit.primaryTerm,
       routing = toRouting(hit.routing),
-      explanation = hit.explanation
+      explanation = hit.explanation,
+      matchedQueries = hit.matchedQueries.getOrElse(Chunk.empty)
     )
 
   private[elasticsearch] def toRouting(value: Option[String]): Option[Routing] =

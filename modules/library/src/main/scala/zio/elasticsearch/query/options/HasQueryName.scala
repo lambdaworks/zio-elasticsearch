@@ -20,7 +20,8 @@ private[elasticsearch] trait HasQueryName[Q <: HasQueryName[Q]] {
 
   /**
    * Sets the `queryName` parameter for this [[zio.elasticsearch.query.ElasticQuery]]. Represents the optional name used
-   * to identify the query.
+   * to identify the query. The names of the queries that a document matched are then available as `matchedQueries` of
+   * each [[zio.elasticsearch.result.Item]].
    *
    * @param value
    *   the [[String]] value to represent the name field
