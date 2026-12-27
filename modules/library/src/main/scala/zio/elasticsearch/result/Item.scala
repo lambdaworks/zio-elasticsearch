@@ -51,7 +51,8 @@ import zio.schema.codec.JsonCodec.{Configuration => JsonCodecConfig, JsonDecoder
  * @param explanation
  *   the explanation of how the score of the document was computed, if the search was executed with `explain`
  * @param matchedQueries
- *   the names of the named queries that the document matched, or empty if it did not match any
+ *   the names of the named queries that the document matched, or empty if it did not match any. The names of queries
+ *   inside a `nested` query are not included, they are available only on its inner hits.
  */
 final case class Item(
   raw: Json,

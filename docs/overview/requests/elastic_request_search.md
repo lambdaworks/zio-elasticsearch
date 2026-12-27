@@ -225,6 +225,8 @@ val matchedQueries: RIO[Elasticsearch, Chunk[Chunk[String]]] =
   Elasticsearch.execute(search(index = IndexName("index"), query = queryWithNames)).flatMap(_.items).map(_.map(_.matchedQueries))
 ```
 
+The name of a query inside a `Nested` query is not in `matchedQueries` of the `Item`, even if the nested query matched. It is only in `matchedQueries` of the inner hits, so it is available only if you use `innerHits`.
+
 Inner hits (`item.innerHit(name)`) contain the same metadata, so a nested inner hit has the `id` of its parent document.
 
 You can find more information about `Search` and `SearchAndAggregate` requests [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/search-search.html).
