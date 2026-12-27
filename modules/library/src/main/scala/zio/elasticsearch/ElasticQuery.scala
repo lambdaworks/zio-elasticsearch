@@ -43,7 +43,7 @@ object ElasticQuery {
    *   an instance of [[zio.elasticsearch.query.BoostingQuery]] that represents the boost query to be performed.
    */
   final def boosting[S: Schema](
-    negativeBoost: Float,
+    negativeBoost: Double,
     negativeQuery: ElasticQuery[S],
     positiveQuery: ElasticQuery[S]
   ): BoostingQuery[S] =
@@ -65,7 +65,7 @@ object ElasticQuery {
    *   an instance of [[zio.elasticsearch.query.BoostingQuery]] that represents the boost query to be performed.
    */
   final def boosting(
-    negativeBoost: Float,
+    negativeBoost: Double,
     negativeQuery: ElasticQuery[Any],
     positiveQuery: ElasticQuery[Any]
   ): BoostingQuery[Any] =

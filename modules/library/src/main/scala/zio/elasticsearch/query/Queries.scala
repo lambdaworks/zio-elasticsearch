@@ -187,7 +187,7 @@ private[elasticsearch] final case class Bool[S](
 sealed trait BoostingQuery[S] extends ElasticQuery[S]
 
 private[elasticsearch] final case class Boosting[S](
-  negativeBoost: Float,
+  negativeBoost: Double,
   negativeQuery: ElasticQuery[S],
   positiveQuery: ElasticQuery[S]
 ) extends BoostingQuery[S] { self =>
@@ -305,15 +305,15 @@ sealed trait DisjunctionMaxQuery[S] extends ElasticQuery[S] {
    * @return
    *   an instance of the [[zio.elasticsearch.query.DisjunctionMaxQuery]] enriched with the `tieBreaker` parameter.
    */
-  def tieBreaker(value: Float): DisjunctionMaxQuery[S]
+  def tieBreaker(value: Double): DisjunctionMaxQuery[S]
 }
 
 private[elasticsearch] final case class DisjunctionMax[S](
   queries: Chunk[ElasticQuery[S]],
-  tieBreaker: Option[Float]
+  tieBreaker: Option[Double]
 ) extends DisjunctionMaxQuery[S] { self =>
 
-  def tieBreaker(value: Float): DisjunctionMaxQuery[S] =
+  def tieBreaker(value: Double): DisjunctionMaxQuery[S] =
     self.copy(tieBreaker = Some(value))
 
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json = {
