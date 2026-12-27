@@ -72,6 +72,7 @@ import zio.elasticsearch.query.{
   MinimumShouldMatch,
   Operator,
   ParentIdQuery,
+  RewriteMethod,
   ZeroTermsQuery
 }
 import zio.elasticsearch.request.UpdateConflicts.{Abort, Proceed}
@@ -4074,6 +4075,94 @@ object HttpExecutorSpec extends IntegrationSpec {
                                  .documentAs[TestSubDocument]
               } yield assert(anyTermRes)(hasSameElements(List(allTermsDocument, oneTermDocument))) &&
                 assert(allTermsRes)(equalTo(Chunk(allTermsDocument)))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test(
+          "match boolean prefix, match phrase, match phrase prefix and multi match queries with optional parameters"
+        ) {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
+              val first  = firstDocument.copy(stringField = "quick brown fox")
+              val second = secondDocument.copy(stringField = "quick red dog")
+
+              def search[S](query: ElasticQueryType[S]) =
+                Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+
+              for {
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .bulk(
+                           ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, first),
+                           ElasticRequest.upsert[TestDocument](firstSearchIndex, secondDocumentId, second)
+                         )
+                         .refreshTrue
+                     )
+                booleanPrefix <- search(
+                                   matchBooleanPrefix(TestDocument.stringField, "quikc bro")
+                                     .analyzer("standard")
+                                     .boost(2.0)
+                                     .name("name")
+                                     .fuzziness(Fuzziness.Auto)
+                                     .fuzzyRewrite(RewriteMethod.TopTerms(10))
+                                     .fuzzyTranspositions(true)
+                                     .maxExpansions(10)
+                                     .operator(Operator.And)
+                                     .prefixLength(1)
+                                 )
+                phrase <- search(
+                            matchPhrase(TestDocument.stringField, "quick fox")
+                              .analyzer("standard")
+                              .boost(2.0)
+                              .name("name")
+                              .slop(1)
+                          )
+                phrasePrefix <- search(
+                                  matchPhrasePrefix(TestDocument.stringField, "quick fo")
+                                    .analyzer("standard")
+                                    .boost(2.0)
+                                    .name("name")
+                                    .maxExpansions(10)
+                                    .slop(1)
+                                )
+                phrasePrefixWithoutSlop <- search(
+                                             matchPhrasePrefix(TestDocument.stringField, "quick fo")
+                                           )
+                phrasePrefixZeroTerms <- search(
+                                           matchPhrasePrefix(TestDocument.stringField, "the")
+                                             .analyzer("stop")
+                                             .zeroTermsQuery(ZeroTermsQuery.All)
+                                         )
+                multi <- search(
+                           multiMatch("quikc borwn")
+                             .fields(TestDocument.stringField)
+                             .analyzer("standard")
+                             .boost(2.0)
+                             .name("name")
+                             .fuzziness(Fuzziness.Auto)
+                             .fuzzyRewrite(RewriteMethod.TopTerms(10))
+                             .fuzzyTranspositions(true)
+                             .maxExpansions(10)
+                             .operator(Operator.And)
+                             .prefixLength(1)
+                             .autoGenerateSynonymsPhraseQuery(false)
+                             .lenient(true)
+                             .tieBreaker(0.3)
+                             .zeroTermsQuery(ZeroTermsQuery.None)
+                         )
+                multiPhrase <- search(
+                                 multiMatch("quick fox").fields(TestDocument.stringField).matchingType(Phrase).slop(1)
+                               )
+              } yield assert(booleanPrefix)(equalTo(Chunk(first))) &&
+                assert(phrase)(equalTo(Chunk(first))) &&
+                assert(phrasePrefix)(equalTo(Chunk(first))) &&
+                assert(phrasePrefixWithoutSlop)(isEmpty) &&
+                assert(phrasePrefixZeroTerms)(hasSameElements(List(first, second))) &&
+                assert(multi)(equalTo(Chunk(first))) &&
+                assert(multiPhrase)(equalTo(Chunk(first)))
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
