@@ -985,7 +985,9 @@ object TermsAggregationResult
  *   the formatted term (e.g. `"true"` for a `boolean` field, or the formatted date for a `date` field), if
  *   Elasticsearch returned one
  * @param docCountErrorUpperBound
- *   the worst case error of the document count of the bucket, if the aggregation is set to `showTermDocCountError`
+ *   the worst case error of the document count of the bucket, if the aggregation is set to `showTermDocCountError`. It
+ *   is `-1` when Elasticsearch can't calculate the error, e.g. when buckets are ordered by ascending `_count` or by a
+ *   sub-aggregation.
  */
 final case class TermsAggregationBucketResult private[elasticsearch] (
   key: String,

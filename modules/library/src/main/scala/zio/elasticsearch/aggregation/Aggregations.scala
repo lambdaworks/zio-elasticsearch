@@ -1944,7 +1944,8 @@ sealed trait TermsAggregation
   /**
    * Sets the `show_term_doc_count_error` parameter to `true` for the
    * [[zio.elasticsearch.aggregation.TermsAggregation]]. The worst case error of the document count is then returned as
-   * `docCountErrorUpperBound` of each bucket.
+   * `docCountErrorUpperBound` of each bucket. It is `-1` when Elasticsearch can't calculate the error, e.g. when
+   * buckets are ordered by ascending `_count` or by a sub-aggregation.
    *
    * @return
    *   an instance of the [[zio.elasticsearch.aggregation.TermsAggregation]] enriched with the

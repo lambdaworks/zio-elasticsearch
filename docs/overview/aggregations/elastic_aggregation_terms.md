@@ -80,7 +80,7 @@ val aggregationWithShardSize: TermsAggregation = termsAggregation(name = "termsA
 val aggregationWithShardMinDocCount: TermsAggregation = termsAggregation(name = "termsAggregation", field = Document.stringField).shardMinDocCount(2)
 ```
 
-If you want to get the worst case error of the document count of each bucket, you can use `showTermDocCountError` method. The error is returned as `docCountErrorUpperBound` of the bucket:
+If you want to get the worst case error of the document count of each bucket, you can use `showTermDocCountError` method. The error is returned as `docCountErrorUpperBound` of the bucket. It is `-1` when Elasticsearch can't calculate the error, e.g. when buckets are ordered by ascending `_count` or by a sub-aggregation:
 ```scala
 val aggregationWithDocCountError: TermsAggregation = termsAggregation(name = "termsAggregation", field = Document.stringField).showTermDocCountError
 ```
