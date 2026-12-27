@@ -214,6 +214,38 @@ object AggregationResponseSpec extends ZIOSpecDefault {
             )
           )
         },
+        test("terms with document count error of each bucket") {
+          val aggregations =
+            """{
+              |  "sterms#termsAggregation": {
+              |    "doc_count_error_upper_bound": 5,
+              |    "sum_other_doc_count": 0,
+              |    "buckets": [{ "key": "name", "doc_count": 10, "doc_count_error_upper_bound": 3 }]
+              |  }
+              |}""".stripMargin
+
+          assert(results(aggregations))(
+            isRight(
+              equalTo(
+                Map(
+                  "termsAggregation" -> TermsAggregationResult(
+                    docErrorCount = 5,
+                    sumOtherDocCount = 0,
+                    buckets = Chunk(
+                      TermsAggregationBucketResult(
+                        key = "name",
+                        keyAsString = None,
+                        docCount = 10,
+                        subAggregations = Map.empty,
+                        docCountErrorUpperBound = Some(3)
+                      )
+                    )
+                  )
+                )
+              )
+            )
+          )
+        },
         test("ip range") {
           val aggregations =
             s"""{
@@ -364,7 +396,8 @@ object AggregationResponseSpec extends ZIOSpecDefault {
                         docCount = 2,
                         key = "1",
                         keyAsString = Some("true"),
-                        subAggregations = Map.empty
+                        subAggregations = Map.empty,
+                        docCountErrorUpperBound = Some(0)
                       )
                     )
                   )

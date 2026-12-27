@@ -10,7 +10,7 @@ import zio.elasticsearch.query.sort.{Missing => SortMissing, SortByFieldOptions,
 import zio.elasticsearch.script.Script
 import zio.elasticsearch.utils._
 import zio.json.ast.Json
-import zio.json.ast.Json.{Num, Obj, Str}
+import zio.json.ast.Json.{Arr, Num, Obj, Str}
 import zio.test.Assertion.{equalTo, isLeft, isRight}
 import zio.test._
 import zio.{Chunk, NonEmptyChunk}
@@ -1326,11 +1326,21 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                   Terms(
                     name = "first",
                     field = "stringField",
+                    collectMode = None,
+                    exclude = None,
+                    executionHint = None,
+                    include = None,
                     meta = Chunk.empty,
                     minDocCount = None,
+                    missing = None,
                     order = Chunk(AggregationOrder(value = "_key", order = Desc)),
+                    script = None,
+                    shardMinDocCount = None,
+                    shardSize = None,
+                    isTermDocCountErrorShown = false,
                     size = None,
-                    subAggregations = Chunk.empty
+                    subAggregations = Chunk.empty,
+                    valueType = None
                   ),
                   Max(
                     name = "second",
@@ -1352,9 +1362,18 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                   Terms(
                     name = "first",
                     field = "testField",
+                    collectMode = None,
+                    exclude = None,
+                    executionHint = None,
+                    include = None,
                     meta = Chunk.empty,
                     minDocCount = None,
+                    missing = None,
                     order = Chunk.empty,
+                    script = None,
+                    shardMinDocCount = None,
+                    shardSize = None,
+                    isTermDocCountErrorShown = false,
                     size = None,
                     subAggregations = Chunk(
                       Max(
@@ -1365,16 +1384,27 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                         missing = None,
                         script = None
                       )
-                    )
+                    ),
+                    valueType = None
                   ),
                   Terms(
                     name = "third",
                     field = "stringField",
+                    collectMode = None,
+                    exclude = None,
+                    executionHint = None,
+                    include = None,
                     meta = Chunk.empty,
                     minDocCount = None,
+                    missing = None,
                     order = Chunk.empty,
+                    script = None,
+                    shardMinDocCount = None,
+                    shardSize = None,
+                    isTermDocCountErrorShown = false,
                     size = None,
-                    subAggregations = Chunk.empty
+                    subAggregations = Chunk.empty,
+                    valueType = None
                   )
                 )
               )
@@ -1718,11 +1748,21 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                   Terms(
                     name = "keywords",
                     field = "text",
+                    collectMode = None,
+                    exclude = None,
+                    executionHint = None,
+                    include = None,
                     meta = Chunk.empty,
                     minDocCount = None,
+                    missing = None,
                     order = Chunk.empty,
+                    script = None,
+                    shardMinDocCount = None,
+                    shardSize = None,
+                    isTermDocCountErrorShown = false,
                     size = None,
-                    subAggregations = Chunk.empty
+                    subAggregations = Chunk.empty,
+                    valueType = None
                   )
                 )
               )
@@ -1738,11 +1778,21 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                   Terms(
                     name = "keywords",
                     field = "text",
+                    collectMode = None,
+                    exclude = None,
+                    executionHint = None,
+                    include = None,
                     meta = Chunk.empty,
                     minDocCount = None,
+                    missing = None,
                     order = Chunk.empty,
+                    script = None,
+                    shardMinDocCount = None,
+                    shardSize = None,
+                    isTermDocCountErrorShown = false,
                     size = None,
-                    subAggregations = Chunk.empty
+                    subAggregations = Chunk.empty,
+                    valueType = None
                   ),
                   Avg(
                     name = "avg_length",
@@ -1911,21 +1961,41 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               Terms(
                 name = "first",
                 field = "stringField",
+                collectMode = None,
+                exclude = None,
+                executionHint = None,
+                include = None,
                 meta = Chunk.empty,
                 minDocCount = None,
+                missing = None,
                 order = Chunk.empty,
+                script = None,
+                shardMinDocCount = None,
+                shardSize = None,
+                isTermDocCountErrorShown = false,
                 size = None,
                 subAggregations = Chunk(
                   Terms(
                     name = "second",
                     field = "stringField.raw",
+                    collectMode = None,
+                    exclude = None,
+                    executionHint = None,
+                    include = None,
                     meta = Chunk.empty,
                     minDocCount = None,
+                    missing = None,
                     order = Chunk.empty,
+                    script = None,
+                    shardMinDocCount = None,
+                    shardSize = None,
+                    isTermDocCountErrorShown = false,
                     size = None,
-                    subAggregations = Chunk.empty
+                    subAggregations = Chunk.empty,
+                    valueType = None
                   )
-                )
+                ),
+                valueType = None
               )
             )
           ) && assert(aggregation2)(
@@ -1935,18 +2005,37 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                   Terms(
                     name = "first",
                     field = "stringField",
+                    collectMode = None,
+                    exclude = None,
+                    executionHint = None,
+                    include = None,
                     meta = Chunk.empty,
                     minDocCount = None,
+                    missing = None,
                     order = Chunk.empty,
+                    script = None,
+                    shardMinDocCount = None,
+                    shardSize = None,
+                    isTermDocCountErrorShown = false,
                     size = None,
-                    subAggregations = Chunk.empty
+                    subAggregations = Chunk.empty,
+                    valueType = None
                   ),
                   Terms(
                     name = "second",
                     field = "testField",
+                    collectMode = None,
+                    exclude = None,
+                    executionHint = None,
+                    include = None,
                     meta = Chunk.empty,
                     minDocCount = None,
+                    missing = None,
                     order = Chunk.empty,
+                    script = None,
+                    shardMinDocCount = None,
+                    shardSize = None,
+                    isTermDocCountErrorShown = false,
                     size = None,
                     subAggregations = Chunk(
                       Max(
@@ -1957,7 +2046,8 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                         missing = None,
                         script = None
                       )
-                    )
+                    ),
+                    valueType = None
                   )
                 )
               )
@@ -1968,9 +2058,18 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               Terms(
                 name = "first",
                 field = "stringField",
+                collectMode = None,
+                exclude = None,
+                executionHint = None,
+                include = None,
                 meta = Chunk.empty,
                 minDocCount = None,
+                missing = None,
                 order = Chunk.empty,
+                script = None,
+                shardMinDocCount = None,
+                shardSize = None,
+                isTermDocCountErrorShown = false,
                 size = None,
                 subAggregations = Chunk(
                   Percentiles(
@@ -1980,7 +2079,8 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
                     missing = None,
                     percents = Chunk(75, 90, 99)
                   )
-                )
+                ),
+                valueType = None
               )
             )
           )
@@ -2117,17 +2217,48 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
           val aggregationTsBoolean              = termsAggregation("aggregation", TestDocument.booleanField)
           val aggregationWithMinDocCountAndMeta =
             termsAggregation("aggregation", TestDocument.stringField).minDocCount(2).meta("unit", "docs")
+          val aggregationWithOptionalParams =
+            termsAggregation("aggregation", TestDocument.stringField)
+              .collectMode(CollectMode.BreadthFirst)
+              .exclude("a", "b")
+              .executionHint(ExecutionHint.Map)
+              .includeRegex("a.*")
+              .missing("N/A")
+              .script(Script("_value.toLowerCase()"))
+              .shardMinDocCount(1)
+              .shardSize(50)
+              .showTermDocCountError
+              .valueType(ValueType.String)
+          val aggregationWithPartition =
+            termsAggregation("aggregation", TestDocument.intField).include(1, 2).includePartition(0, 10)
+          val aggregationWithNumbers =
+            termsAggregation("aggregation", TestDocument.intField)
+              .collectMode(CollectMode.DepthFirst)
+              .excludeRegex("1.*")
+              .exclude(3)
+              .executionHint(ExecutionHint.GlobalOrdinals)
+              .include(1, 2)
 
           assert(aggregation)(
             equalTo(
               Terms(
                 name = "aggregation",
                 field = "testField",
+                collectMode = None,
+                exclude = None,
+                executionHint = None,
+                include = None,
                 meta = Chunk.empty,
                 minDocCount = None,
+                missing = None,
                 order = Chunk.empty,
+                script = None,
+                shardMinDocCount = None,
+                shardSize = None,
+                isTermDocCountErrorShown = false,
                 size = None,
-                subAggregations = Chunk.empty
+                subAggregations = Chunk.empty,
+                valueType = None
               )
             )
           ) &&
@@ -2136,11 +2267,21 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               Terms(
                 name = "aggregation",
                 field = "stringField",
+                collectMode = None,
+                exclude = None,
+                executionHint = None,
+                include = None,
                 meta = Chunk.empty,
                 minDocCount = None,
+                missing = None,
                 order = Chunk.empty,
+                script = None,
+                shardMinDocCount = None,
+                shardSize = None,
+                isTermDocCountErrorShown = false,
                 size = None,
-                subAggregations = Chunk.empty
+                subAggregations = Chunk.empty,
+                valueType = None
               )
             )
           ) &&
@@ -2149,11 +2290,21 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               Terms(
                 name = "aggregation",
                 field = "stringField.raw",
+                collectMode = None,
+                exclude = None,
+                executionHint = None,
+                include = None,
                 meta = Chunk.empty,
                 minDocCount = None,
+                missing = None,
                 order = Chunk.empty,
+                script = None,
+                shardMinDocCount = None,
+                shardSize = None,
+                isTermDocCountErrorShown = false,
                 size = None,
-                subAggregations = Chunk.empty
+                subAggregations = Chunk.empty,
+                valueType = None
               )
             )
           ) &&
@@ -2162,15 +2313,25 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               Terms(
                 name = "aggregation",
                 field = "stringField",
+                collectMode = None,
+                exclude = None,
+                executionHint = None,
+                include = None,
                 meta = Chunk.empty,
                 minDocCount = None,
+                missing = None,
                 order = Chunk(
                   AggregationOrder("_key", Desc),
                   AggregationOrder("test", Desc),
                   AggregationOrder("_count", Asc)
                 ),
+                script = None,
+                shardMinDocCount = None,
+                shardSize = None,
+                isTermDocCountErrorShown = false,
                 size = None,
-                subAggregations = Chunk.empty
+                subAggregations = Chunk.empty,
+                valueType = None
               )
             )
           ) &&
@@ -2179,11 +2340,21 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               Terms(
                 name = "aggregation",
                 field = "stringField",
+                collectMode = None,
+                exclude = None,
+                executionHint = None,
+                include = None,
                 meta = Chunk.empty,
                 minDocCount = None,
+                missing = None,
                 order = Chunk.empty,
+                script = None,
+                shardMinDocCount = None,
+                shardSize = None,
+                isTermDocCountErrorShown = false,
                 size = Some(10),
-                subAggregations = Chunk.empty
+                subAggregations = Chunk.empty,
+                valueType = None
               )
             )
           ) &&
@@ -2192,11 +2363,21 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               Terms(
                 name = "aggregation",
                 field = "stringField.test",
+                collectMode = None,
+                exclude = None,
+                executionHint = None,
+                include = None,
                 meta = Chunk.empty,
                 minDocCount = None,
+                missing = None,
                 order = Chunk(AggregationOrder("_count", Desc), AggregationOrder("_key", Asc)),
+                script = None,
+                shardMinDocCount = None,
+                shardSize = None,
+                isTermDocCountErrorShown = false,
                 size = Some(5),
-                subAggregations = Chunk.empty
+                subAggregations = Chunk.empty,
+                valueType = None
               )
             )
           ) &&
@@ -2205,11 +2386,21 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               Terms(
                 name = "aggregation",
                 field = "intField",
+                collectMode = None,
+                exclude = None,
+                executionHint = None,
+                include = None,
                 meta = Chunk.empty,
                 minDocCount = None,
+                missing = None,
                 order = Chunk.empty,
+                script = None,
+                shardMinDocCount = None,
+                shardSize = None,
+                isTermDocCountErrorShown = false,
                 size = None,
-                subAggregations = Chunk.empty
+                subAggregations = Chunk.empty,
+                valueType = None
               )
             )
           ) &&
@@ -2218,11 +2409,21 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               Terms(
                 name = "aggregation",
                 field = "booleanField",
+                collectMode = None,
+                exclude = None,
+                executionHint = None,
+                include = None,
                 meta = Chunk.empty,
                 minDocCount = None,
+                missing = None,
                 order = Chunk.empty,
+                script = None,
+                shardMinDocCount = None,
+                shardSize = None,
+                isTermDocCountErrorShown = false,
                 size = None,
-                subAggregations = Chunk.empty
+                subAggregations = Chunk.empty,
+                valueType = None
               )
             )
           ) &&
@@ -2231,11 +2432,90 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               Terms(
                 name = "aggregation",
                 field = "stringField",
+                collectMode = None,
+                exclude = None,
+                executionHint = None,
+                include = None,
                 meta = Chunk("unit" -> Str("docs")),
                 minDocCount = Some(2),
+                missing = None,
                 order = Chunk.empty,
+                script = None,
+                shardMinDocCount = None,
+                shardSize = None,
+                isTermDocCountErrorShown = false,
                 size = None,
-                subAggregations = Chunk.empty
+                subAggregations = Chunk.empty,
+                valueType = None
+              )
+            )
+          ) &&
+          assert(aggregationWithOptionalParams)(
+            equalTo(
+              Terms(
+                name = "aggregation",
+                field = "stringField",
+                collectMode = Some(CollectMode.BreadthFirst),
+                exclude = Some(Arr(Str("a"), Str("b"))),
+                executionHint = Some(ExecutionHint.Map),
+                include = Some(Str("a.*")),
+                meta = Chunk.empty,
+                minDocCount = None,
+                missing = Some(Str("N/A")),
+                order = Chunk.empty,
+                script = Some(Script("_value.toLowerCase()")),
+                shardMinDocCount = Some(1),
+                shardSize = Some(50),
+                isTermDocCountErrorShown = true,
+                size = None,
+                subAggregations = Chunk.empty,
+                valueType = Some(ValueType.String)
+              )
+            )
+          ) &&
+          assert(aggregationWithPartition)(
+            equalTo(
+              Terms(
+                name = "aggregation",
+                field = "intField",
+                collectMode = None,
+                exclude = None,
+                executionHint = None,
+                include = Some(Obj("partition" -> Num(0), "num_partitions" -> Num(10))),
+                meta = Chunk.empty,
+                minDocCount = None,
+                missing = None,
+                order = Chunk.empty,
+                script = None,
+                shardMinDocCount = None,
+                shardSize = None,
+                isTermDocCountErrorShown = false,
+                size = None,
+                subAggregations = Chunk.empty,
+                valueType = None
+              )
+            )
+          ) &&
+          assert(aggregationWithNumbers)(
+            equalTo(
+              Terms(
+                name = "aggregation",
+                field = "intField",
+                collectMode = Some(CollectMode.DepthFirst),
+                exclude = Some(Arr(Num(3))),
+                executionHint = Some(ExecutionHint.GlobalOrdinals),
+                include = Some(Arr(Num(1), Num(2))),
+                meta = Chunk.empty,
+                minDocCount = None,
+                missing = None,
+                order = Chunk.empty,
+                script = None,
+                shardMinDocCount = None,
+                shardSize = None,
+                isTermDocCountErrorShown = false,
+                size = None,
+                subAggregations = Chunk.empty,
+                valueType = None
               )
             )
           )
@@ -4423,6 +4703,27 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
             .size(20)
           val aggregationWithMinDocCountAndMeta =
             termsAggregation("aggregation", TestDocument.intField).minDocCount(2).meta("unit", "docs")
+          val aggregationWithOptionalParams =
+            termsAggregation("aggregation", TestDocument.stringField)
+              .collectMode(CollectMode.BreadthFirst)
+              .exclude("a", "b")
+              .executionHint(ExecutionHint.Map)
+              .includeRegex("a.*")
+              .missing("N/A")
+              .script(Script("_value.toLowerCase()"))
+              .shardMinDocCount(1)
+              .shardSize(50)
+              .showTermDocCountError
+              .valueType(ValueType.String)
+          val aggregationWithPartition =
+            termsAggregation("aggregation", TestDocument.intField).include(1, 2).includePartition(0, 10)
+          val aggregationWithNumbers =
+            termsAggregation("aggregation", TestDocument.intField)
+              .collectMode(CollectMode.DepthFirst)
+              .excludeRegex("1.*")
+              .exclude(3)
+              .executionHint(ExecutionHint.GlobalOrdinals)
+              .include(1, 2)
 
           val expected =
             """
@@ -4501,12 +4802,69 @@ object ElasticAggregationSpec extends ZIOSpecDefault {
               |  }
               |}
               |""".stripMargin
+
+          val expectedWithOptionalParams =
+            """
+              |{
+              |  "aggregation": {
+              |    "terms": {
+              |      "field": "stringField",
+              |      "collect_mode": "breadth_first",
+              |      "exclude": ["a", "b"],
+              |      "execution_hint": "map",
+              |      "include": "a.*",
+              |      "missing": "N/A",
+              |      "script": {
+              |        "source": "_value.toLowerCase()"
+              |      },
+              |      "shard_min_doc_count": 1,
+              |      "shard_size": 50,
+              |      "show_term_doc_count_error": true,
+              |      "value_type": "string"
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithPartition =
+            """
+              |{
+              |  "aggregation": {
+              |    "terms": {
+              |      "field": "intField",
+              |      "include": {
+              |        "partition": 0,
+              |        "num_partitions": 10
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithNumbers =
+            """
+              |{
+              |  "aggregation": {
+              |    "terms": {
+              |      "field": "intField",
+              |      "collect_mode": "depth_first",
+              |      "exclude": [3],
+              |      "execution_hint": "global_ordinals",
+              |      "include": [1, 2]
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
           assert(aggregation.toJson)(equalTo(expected.toJson)) &&
           assert(aggregationTs.toJson)(equalTo(expectedTs.toJson)) &&
           assert(aggregationWithOrder.toJson)(equalTo(expectedWithOrder.toJson)) &&
           assert(aggregationWithSize.toJson)(equalTo(expectedWithSize.toJson)) &&
           assert(aggregationWithAllParams.toJson)(equalTo(expectedWithAllParams.toJson)) &&
-          assert(aggregationWithMinDocCountAndMeta.toJson)(equalTo(expectedAggregationWithMinDocCountAndMeta.toJson))
+          assert(aggregationWithMinDocCountAndMeta.toJson)(equalTo(expectedAggregationWithMinDocCountAndMeta.toJson)) &&
+          assert(aggregationWithOptionalParams.toJson)(equalTo(expectedWithOptionalParams.toJson)) &&
+          assert(aggregationWithPartition.toJson)(equalTo(expectedWithPartition.toJson)) &&
+          assert(aggregationWithNumbers.toJson)(equalTo(expectedWithNumbers.toJson))
         },
         test("valueCount") {
           val aggregation           = valueCountAggregation("aggregation", "testField")
