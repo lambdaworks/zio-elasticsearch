@@ -56,4 +56,16 @@ val queryWithValidationMethod: GeoDistanceQuery[Any] =
   geoDistance(field = "location", point = GeoHash("drm3btev3e86"), distance = Distance(200, Kilometers))
 ```
 
+If you want to change the `boost`, you can use the `boost` method:
+```scala
+val queryWithBoost: GeoDistanceQuery[Document] =
+  geoDistance(field = Document.location, point = GeoPoint(20.0, 21.1), distance = Distance(200, Kilometers)).boost(2.2)
+```
+
+If you want to change the `ignore_unmapped`, you can use the `ignoreUnmapped` method:
+```scala
+val queryWithIgnoreUnmapped: GeoDistanceQuery[Document] =
+  geoDistance(field = Document.location, point = GeoPoint(20.0, 21.1), distance = Distance(200, Kilometers)).ignoreUnmapped(true)
+```
+
 You can find more information about `GeoDistance` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-geo-distance-query.html#query-dsl-geo-distance-query).

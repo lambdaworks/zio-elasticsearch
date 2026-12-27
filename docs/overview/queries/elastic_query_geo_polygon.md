@@ -39,4 +39,16 @@ import zio.elasticsearch.query.ValidationMethod
 val queryWithValidationMethod: GeoPolygonQuery[Any] = geoPolygon(field = "location", coordinates = Chunk("0, 0", "0, 90", "90, 90", "90, 0")).validationMethod(value = ValidationMethod.IgnoreMalformed)
 ```
 
+If you want to change the `boost`, you can use the `boost` method:
+```scala
+val queryWithBoost: GeoPolygonQuery[Document] =
+  geoPolygon(field = Document.location, coordinates = Chunk("0, 0", "0, 90", "90, 90", "90, 0")).boost(2.2)
+```
+
+If you want to change the `ignore_unmapped`, you can use the `ignoreUnmapped` method:
+```scala
+val queryWithIgnoreUnmapped: GeoPolygonQuery[Document] =
+  geoPolygon(field = Document.location, coordinates = Chunk("0, 0", "0, 90", "90, 90", "90, 0")).ignoreUnmapped(true)
+```
+
 You can find more information about `GeoPolygon` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-geo-polygon-query.html).

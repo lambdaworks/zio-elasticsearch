@@ -1109,6 +1109,27 @@ object ElasticQuerySpec extends ZIOSpecDefault {
             )
           )
         },
+        test("geoDistance with optional parameters") {
+          val query = geoDistance(TestDocument.geoPointField, GeoPoint(20.0, 21.1), Distance(200, Kilometers))
+            .boost(2.2)
+            .ignoreUnmapped(true)
+            .name("name")
+
+          assert(query)(
+            equalTo(
+              GeoDistance[TestDocument](
+                field = "geoPointField",
+                point = "20.0,21.1",
+                distance = Distance(200, Kilometers),
+                distanceType = None,
+                validationMethod = None,
+                boost = Some(2.2),
+                ignoreUnmapped = Some(true),
+                queryName = Some("name")
+              )
+            )
+          )
+        },
         test("geoPolygon") {
           val query =
             geoPolygon("testField", Chunk("40, -70", "30, -80", "20, -90"))
@@ -1167,6 +1188,25 @@ object ElasticQuerySpec extends ZIOSpecDefault {
                 points = Chunk("40, -70", "30, -80", "20, -90"),
                 queryName = Some("name"),
                 validationMethod = Some(IgnoreMalformed)
+              )
+            )
+          )
+        },
+        test("geoPolygon with optional parameters") {
+          val query = geoPolygon(TestDocument.geoPointField, Chunk("0, 0", "0, 90", "90, 90", "90, 0"))
+            .boost(2.2)
+            .ignoreUnmapped(true)
+            .name("name")
+
+          assert(query)(
+            equalTo(
+              GeoPolygon[TestDocument](
+                field = "geoPointField",
+                points = Chunk("0, 0", "0, 90", "90, 90", "90, 0"),
+                validationMethod = None,
+                boost = Some(2.2),
+                ignoreUnmapped = Some(true),
+                queryName = Some("name")
               )
             )
           )
@@ -1334,6 +1374,28 @@ object ElasticQuerySpec extends ZIOSpecDefault {
                 maxChildren = Some(5),
                 minChildren = Some(1),
                 scoreMode = Some(ScoreMode.Avg)
+              )
+            )
+          )
+        },
+        test("hasChild with optional parameters") {
+          val query = hasChild("child", matches(TestDocument.stringField, "test"))
+            .boost(2.2)
+            .ignoreUnmapped(true)
+            .name("name")
+
+          assert(query)(
+            equalTo(
+              HasChild[TestDocument](
+                childType = "child",
+                query = Match[TestDocument, String](field = "stringField", value = "test"),
+                innerHitsField = None,
+                maxChildren = None,
+                minChildren = None,
+                scoreMode = None,
+                boost = Some(2.2),
+                ignoreUnmapped = Some(true),
+                queryName = Some("name")
               )
             )
           )
@@ -3999,6 +4061,27 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryWithAllParams.toJson(fieldPath = None))(equalTo(expectedWithAllParams.toJson)) &&
           assert(queryWithPoint.toJson(fieldPath = Some("nested")))(equalTo(expectedWithFieldPath.toJson))
         },
+        test("geoDistance with optional parameters") {
+          val query = geoDistance(TestDocument.geoPointField, GeoPoint(20.0, 21.1), Distance(200, Kilometers))
+            .boost(2.2)
+            .ignoreUnmapped(true)
+            .name("name")
+
+          val expected =
+            """
+              |{
+              |  "geo_distance": {
+              |    "geoPointField": "20.0,21.1",
+              |    "distance": "200.0km",
+              |    "boost": 2.2,
+              |    "ignore_unmapped": true,
+              |    "_name": "name"
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(query.toJson(fieldPath = None))(equalTo(expected.toJson))
+        },
         test("geoPolygon") {
           val query =
             geoPolygon("testField", Chunk("40, -70", "30, -80", "20, -90"))
@@ -4091,6 +4174,28 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryWithValidationMethod.toJson(fieldPath = None))(equalTo(expectedWithValidationMethod.toJson)) &&
           assert(queryWithAllParams.toJson(fieldPath = None))(equalTo(expectedWithAllParams.toJson)) &&
           assert(queryTs.toJson(fieldPath = Some("nested")))(equalTo(expectedWithFieldPath.toJson))
+        },
+        test("geoPolygon with optional parameters") {
+          val query = geoPolygon(TestDocument.geoPointField, Chunk("0, 0", "0, 90", "90, 90", "90, 0"))
+            .boost(2.2)
+            .ignoreUnmapped(true)
+            .name("name")
+
+          val expected =
+            """
+              |{
+              |  "geo_polygon": {
+              |    "geoPointField": {
+              |      "points": [ "0, 0", "0, 90", "90, 90", "90, 0" ]
+              |    },
+              |    "boost": 2.2,
+              |    "ignore_unmapped": true,
+              |    "_name": "name"
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(query.toJson(fieldPath = None))(equalTo(expected.toJson))
         },
         test("geoShape") {
           val point    = geoShape("testField", Point(GeoPoint(40.5, -70.25)))
@@ -4390,6 +4495,31 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryWithMinChildren.toJson(fieldPath = None))(equalTo(expectedWithMinChildren.toJson)) &&
           assert(queryWithScoreMode.toJson(fieldPath = None))(equalTo(expectedWithScoreMode.toJson)) &&
           assert(queryWithAllParams.toJson(fieldPath = None))(equalTo(expectedWithAllParams.toJson))
+        },
+        test("hasChild with optional parameters") {
+          val query = hasChild("child", matches(TestDocument.stringField, "test"))
+            .boost(2.2)
+            .ignoreUnmapped(true)
+            .name("name")
+
+          val expected =
+            """
+              |{
+              |  "has_child": {
+              |    "type": "child",
+              |    "query": {
+              |      "match": {
+              |        "stringField": "test"
+              |      }
+              |    },
+              |    "boost": 2.2,
+              |    "ignore_unmapped": true,
+              |    "_name": "name"
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(query.toJson(fieldPath = None))(equalTo(expected.toJson))
         },
         test("hasParent") {
           val query                           = hasParent("parent", matches(TestDocument.stringField, "test"))
