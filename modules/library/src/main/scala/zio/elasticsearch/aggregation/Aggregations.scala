@@ -1881,19 +1881,194 @@ sealed trait TermsAggregation
     extends MultiBucketAggregation
     with HasMeta[TermsAggregation]
     with HasMinDocCount[TermsAggregation]
+    with HasMissing[TermsAggregation]
     with HasOrder[TermsAggregation]
+    with HasScript[TermsAggregation]
     with HasSize[TermsAggregation]
-    with WithSubAgg[TermsAggregation, MultiBucketSubAggregation]
+    with WithSubAgg[TermsAggregation, MultiBucketSubAggregation] {
+
+  /**
+   * Sets the `collect_mode` parameter for the [[zio.elasticsearch.aggregation.TermsAggregation]], which defines when
+   * sub-aggregations are calculated.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.aggregation.CollectMode]] to use
+   * @return
+   *   an instance of the [[zio.elasticsearch.aggregation.TermsAggregation]] enriched with the `collect_mode` parameter.
+   */
+  def collectMode(value: CollectMode): TermsAggregation
+
+  /**
+   * Omits buckets of the given terms. Setting `exclude` again, in any form, replaces the previous one. Elasticsearch
+   * does not allow it together with `includePartition`.
+   *
+   * Elasticsearch compares terms of a `float` field as doubles, so they have to be given as the returned bucket keys
+   * (e.g. `0.10000000149011612` instead of `0.1`).
+   *
+   * @param value
+   *   the term to exclude
+   * @param values
+   *   the rest of the terms to exclude
+   * @tparam A
+   *   the type of the terms, for which an implicit [[zio.elasticsearch.ElasticPrimitive.ElasticPrimitive]] is in scope
+   * @return
+   *   an instance of the [[zio.elasticsearch.aggregation.TermsAggregation]] enriched with the `exclude` parameter.
+   */
+  def exclude[A: ElasticPrimitive](value: A, values: A*): TermsAggregation
+
+  /**
+   * Omits buckets of the terms that match the given regular expression. It can be used only on string fields. Setting
+   * `exclude` again, in any form, replaces the previous one.
+   *
+   * @param pattern
+   *   the regular expression, in the Lucene syntax, that has to match the whole term
+   * @return
+   *   an instance of the [[zio.elasticsearch.aggregation.TermsAggregation]] enriched with the `exclude` parameter.
+   */
+  def excludeRegex(pattern: String): TermsAggregation
+
+  /**
+   * Sets the `execution_hint` parameter for the [[zio.elasticsearch.aggregation.TermsAggregation]], which defines how
+   * terms are collected. Elasticsearch ignores the hint when it cannot be applied.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.aggregation.ExecutionHint]] to use
+   * @return
+   *   an instance of the [[zio.elasticsearch.aggregation.TermsAggregation]] enriched with the `execution_hint`
+   *   parameter.
+   */
+  def executionHint(value: ExecutionHint): TermsAggregation
+
+  /**
+   * Returns buckets only for the given terms. Setting `include` again, in any form, replaces the previous one.
+   *
+   * Elasticsearch compares terms of a `float` field as doubles, so they have to be given as the returned bucket keys
+   * (e.g. `0.10000000149011612` instead of `0.1`).
+   *
+   * @param value
+   *   the term to include
+   * @param values
+   *   the rest of the terms to include
+   * @tparam A
+   *   the type of the terms, for which an implicit [[zio.elasticsearch.ElasticPrimitive.ElasticPrimitive]] is in scope
+   * @return
+   *   an instance of the [[zio.elasticsearch.aggregation.TermsAggregation]] enriched with the `include` parameter.
+   */
+  def include[A: ElasticPrimitive](value: A, values: A*): TermsAggregation
+
+  /**
+   * Splits the terms into the given number of partitions, and returns buckets only for the terms of one of them, so
+   * that all terms can be processed with multiple requests. Elasticsearch does not allow it together with `exclude`.
+   * Setting `include` again, in any form, replaces the previous one.
+   *
+   * @param partition
+   *   the partition to return, from `0` to `numPartitions - 1`
+   * @param numPartitions
+   *   the number of partitions
+   * @return
+   *   an instance of the [[zio.elasticsearch.aggregation.TermsAggregation]] enriched with the `include` parameter.
+   */
+  def includePartition(partition: Int, numPartitions: Int): TermsAggregation
+
+  /**
+   * Returns buckets only for the terms that match the given regular expression. It can be used only on string fields.
+   * Setting `include` again, in any form, replaces the previous one.
+   *
+   * @param pattern
+   *   the regular expression, in the Lucene syntax, that has to match the whole term
+   * @return
+   *   an instance of the [[zio.elasticsearch.aggregation.TermsAggregation]] enriched with the `include` parameter.
+   */
+  def includeRegex(pattern: String): TermsAggregation
+
+  /**
+   * Sets the `shard_min_doc_count` parameter for the [[zio.elasticsearch.aggregation.TermsAggregation]], which defines
+   * how many documents a term must have on a shard to be returned by that shard.
+   *
+   * @param value
+   *   a non-negative number to set the `shard_min_doc_count` parameter
+   * @return
+   *   an instance of the [[zio.elasticsearch.aggregation.TermsAggregation]] enriched with the `shard_min_doc_count`
+   *   parameter.
+   */
+  def shardMinDocCount(value: Int): TermsAggregation
+
+  /**
+   * Sets the `shard_size` parameter for the [[zio.elasticsearch.aggregation.TermsAggregation]], which defines how many
+   * terms each shard returns. A higher value makes the counts more accurate, but the request more expensive.
+   * Elasticsearch does not use a value lower than `size`.
+   *
+   * @param value
+   *   a positive number to set the `shard_size` parameter
+   * @return
+   *   an instance of the [[zio.elasticsearch.aggregation.TermsAggregation]] enriched with the `shard_size` parameter.
+   */
+  def shardSize(value: Int): TermsAggregation
+
+  /**
+   * Sets the `show_term_doc_count_error` parameter to `true` for the
+   * [[zio.elasticsearch.aggregation.TermsAggregation]]. The worst case error of the document count is then returned as
+   * `docCountErrorUpperBound` of each bucket. It is `-1` when Elasticsearch can't calculate the error, e.g. when
+   * buckets are ordered by ascending `_count` or by a sub-aggregation.
+   *
+   * @return
+   *   an instance of the [[zio.elasticsearch.aggregation.TermsAggregation]] enriched with the
+   *   `show_term_doc_count_error` parameter.
+   */
+  def showTermDocCountError: TermsAggregation
+
+  /**
+   * Sets the `value_type` parameter for the [[zio.elasticsearch.aggregation.TermsAggregation]], which defines the type
+   * of the values of an unmapped field.
+   *
+   * @param value
+   *   the [[zio.elasticsearch.aggregation.ValueType]] of the values
+   * @return
+   *   an instance of the [[zio.elasticsearch.aggregation.TermsAggregation]] enriched with the `value_type` parameter.
+   */
+  def valueType(value: ValueType): TermsAggregation
+}
 
 private[elasticsearch] final case class Terms(
   name: String,
   field: String,
+  collectMode: Option[CollectMode],
+  exclude: Option[Json],
+  executionHint: Option[ExecutionHint],
+  include: Option[Json],
   meta: Chunk[(String, Json)],
   minDocCount: Option[Int],
+  missing: Option[Json],
   order: Chunk[AggregationOrder],
+  script: Option[Script],
+  shardMinDocCount: Option[Int],
+  shardSize: Option[Int],
+  isTermDocCountErrorShown: Boolean,
   size: Option[Int],
-  subAggregations: Chunk[SingleElasticAggregation]
+  subAggregations: Chunk[SingleElasticAggregation],
+  valueType: Option[ValueType]
 ) extends TermsAggregation { self =>
+
+  def collectMode(value: CollectMode): TermsAggregation =
+    self.copy(collectMode = Some(value))
+
+  def exclude[A: ElasticPrimitive](value: A, values: A*): TermsAggregation =
+    self.copy(exclude = Some(Arr((value +: Chunk.fromIterable(values)).map(_.toJson))))
+
+  def excludeRegex(pattern: String): TermsAggregation =
+    self.copy(exclude = Some(pattern.toJson))
+
+  def executionHint(value: ExecutionHint): TermsAggregation =
+    self.copy(executionHint = Some(value))
+
+  def include[A: ElasticPrimitive](value: A, values: A*): TermsAggregation =
+    self.copy(include = Some(Arr((value +: Chunk.fromIterable(values)).map(_.toJson))))
+
+  def includePartition(partition: Int, numPartitions: Int): TermsAggregation =
+    self.copy(include = Some(Obj("partition" -> partition.toJson, "num_partitions" -> numPartitions.toJson)))
+
+  def includeRegex(pattern: String): TermsAggregation =
+    self.copy(include = Some(pattern.toJson))
 
   def meta[B: ElasticPrimitive](key: String, value: B): TermsAggregation =
     self.copy(meta = Params.addMeta(self.meta, key, value.toJson))
@@ -1901,11 +2076,29 @@ private[elasticsearch] final case class Terms(
   def minDocCount(value: Int): TermsAggregation =
     self.copy(minDocCount = Some(value))
 
+  def missing[B: ElasticPrimitive](value: B): TermsAggregation =
+    self.copy(missing = Some(value.toJson))
+
   def orderBy(order: AggregationOrder, orders: AggregationOrder*): TermsAggregation =
     self.copy(order = self.order ++ (order +: Chunk.fromIterable(orders)))
 
+  def script(script: Script): TermsAggregation =
+    self.copy(script = Some(script))
+
+  def shardMinDocCount(value: Int): TermsAggregation =
+    self.copy(shardMinDocCount = Some(value))
+
+  def shardSize(value: Int): TermsAggregation =
+    self.copy(shardSize = Some(value))
+
+  def showTermDocCountError: TermsAggregation =
+    self.copy(isTermDocCountErrorShown = true)
+
   def size(value: Int): TermsAggregation =
     self.copy(size = Some(value))
+
+  def valueType(value: ValueType): TermsAggregation =
+    self.copy(valueType = Some(value))
 
   def withSubAgg(aggregation: MultiBucketSubAggregation): TermsAggregation =
     self.copy(subAggregations = subAggregations :+ aggregation)
@@ -1915,9 +2108,19 @@ private[elasticsearch] final case class Terms(
   private[elasticsearch] def params: Json =
     Params(
       Some("field" -> field.toJson),
+      collectMode.map("collect_mode" -> _.toString.toJson),
+      exclude.map("exclude" -> _),
+      executionHint.map("execution_hint" -> _.toString.toJson),
+      include.map("include" -> _),
       minDocCount.map("min_doc_count" -> _.toJson),
+      missing.map("missing" -> _),
       Params.order(order),
-      size.map("size" -> _.toJson)
+      script.map("script" -> _.toJson),
+      shardMinDocCount.map("shard_min_doc_count" -> _.toJson),
+      shardSize.map("shard_size" -> _.toJson),
+      if (isTermDocCountErrorShown) Some("show_term_doc_count_error" -> Json.Bool(true)) else None,
+      size.map("size" -> _.toJson),
+      valueType.map("value_type" -> _.toString.toJson)
     )
 }
 

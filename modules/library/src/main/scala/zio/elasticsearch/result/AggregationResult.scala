@@ -984,12 +984,17 @@ object TermsAggregationResult
  * @param keyAsString
  *   the formatted term (e.g. `"true"` for a `boolean` field, or the formatted date for a `date` field), if
  *   Elasticsearch returned one
+ * @param docCountErrorUpperBound
+ *   the worst case error of the document count of the bucket, if the aggregation is set to `showTermDocCountError`. It
+ *   is `-1` when Elasticsearch can't calculate the error, e.g. when buckets are ordered by ascending `_count` or by a
+ *   sub-aggregation.
  */
 final case class TermsAggregationBucketResult private[elasticsearch] (
   key: String,
   keyAsString: Option[String],
   docCount: Long,
-  subAggregations: Map[String, AggregationResult]
+  subAggregations: Map[String, AggregationResult],
+  docCountErrorUpperBound: Option[Long] = None
 ) extends AggregationBucketResult[String]
 
 object TermsAggregationBucketResult {
@@ -1000,11 +1005,13 @@ object TermsAggregationBucketResult {
         keyAsString     <- fields.optional[String]("key_as_string")
         docCount        <- fields.docCount
         subAggregations <- fields.subAggregations
+        docCountError   <- fields.optional[Long]("doc_count_error_upper_bound")
       } yield TermsAggregationBucketResult(
         key = key,
         keyAsString = keyAsString,
         docCount = docCount,
-        subAggregations = subAggregations
+        subAggregations = subAggregations,
+        docCountErrorUpperBound = docCountError
       )
     )
 }

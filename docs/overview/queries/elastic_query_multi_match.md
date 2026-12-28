@@ -55,5 +55,91 @@ val query: NestedQuery[Document] =
 
 If no `fields` are set, there is nothing to prefix, so Elasticsearch falls back to the `index.query.default_field` setting (which defaults to all eligible fields), just as it does outside a `Nested` query.
 
+If you want to change the `analyzer`, you can use the `analyzer` method:
+```scala
+val queryWithAnalyzer: MultiMatchQuery[Document] =
+  multiMatch(value = "test").fields(Document.stringField1, Document.stringField2).analyzer("standard")
+```
+
+If you want to change the `auto_generate_synonyms_phrase_query`, you can use the `autoGenerateSynonymsPhraseQuery` method:
+```scala
+val queryWithAutoGenerateSynonymsPhraseQuery: MultiMatchQuery[Document] =
+  multiMatch(value = "test").fields(Document.stringField1, Document.stringField2).autoGenerateSynonymsPhraseQuery(false)
+```
+
+If you want to change the `fuzziness`, you can use the `fuzziness` method. Elasticsearch does not allow it for the `CrossFields`, `Phrase` and `PhrasePrefix` types, and does not use it for the last term of the `BoolPrefix` type, which is matched as a prefix:
+```scala
+import zio.elasticsearch.query.Fuzziness
+
+val queryWithFuzziness: MultiMatchQuery[Document] =
+  multiMatch(value = "test").fields(Document.stringField1, Document.stringField2).fuzziness(Fuzziness.Auto)
+```
+
+If you want to change the `fuzzy_rewrite`, you can use the `fuzzyRewrite` method:
+```scala
+import zio.elasticsearch.query.RewriteMethod
+
+val queryWithFuzzyRewrite: MultiMatchQuery[Document] =
+  multiMatch(value = "test").fields(Document.stringField1, Document.stringField2).fuzzyRewrite(RewriteMethod.TopTerms(10))
+```
+
+If you want to change the `fuzzy_transpositions`, you can use the `fuzzyTranspositions` method:
+```scala
+val queryWithFuzzyTranspositions: MultiMatchQuery[Document] =
+  multiMatch(value = "test").fields(Document.stringField1, Document.stringField2).fuzzyTranspositions(false)
+```
+
+If you want to change the `lenient`, you can use the `lenient` method:
+```scala
+val queryWithLenient: MultiMatchQuery[Document] =
+  multiMatch(value = "test").fields(Document.stringField1, Document.stringField2).lenient(true)
+```
+
+If you want to change the `max_expansions`, you can use the `maxExpansions` method. It does not limit the last term of the `BoolPrefix` type, which is matched as a prefix:
+```scala
+val queryWithMaxExpansions: MultiMatchQuery[Document] =
+  multiMatch(value = "test").fields(Document.stringField1, Document.stringField2).maxExpansions(20)
+```
+
+If you want to change the `operator`, you can use the `operator` method:
+```scala
+import zio.elasticsearch.query.Operator
+
+val queryWithOperator: MultiMatchQuery[Document] =
+  multiMatch(value = "test").fields(Document.stringField1, Document.stringField2).operator(Operator.And)
+```
+
+If you want to change the `prefix_length`, you can use the `prefixLength` method:
+```scala
+val queryWithPrefixLength: MultiMatchQuery[Document] =
+  multiMatch(value = "test").fields(Document.stringField1, Document.stringField2).prefixLength(1)
+```
+
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: MultiMatchQuery[Document] =
+  multiMatch(value = "test").fields(Document.stringField1, Document.stringField2).name("name")
+```
+
+If you want to change the `slop`, you can use the `slop` method. It is used only for the `Phrase` and `PhrasePrefix` types, and Elasticsearch does not allow it for the `BoolPrefix` type:
+```scala
+val queryWithSlop: MultiMatchQuery[Document] =
+  multiMatch(value = "test").fields(Document.stringField1, Document.stringField2).slop(1)
+```
+
+If you want to change the `tie_breaker`, you can use the `tieBreaker` method. By default, it is `1` for the `BoolPrefix` and `MostFields` types, so the scores of all fields are fully added, and `0` for the other types, so only the best matching field counts:
+```scala
+val queryWithTieBreaker: MultiMatchQuery[Document] =
+  multiMatch(value = "test").fields(Document.stringField1, Document.stringField2).tieBreaker(0.3)
+```
+
+If you want to change the `zero_terms_query`, you can use the `zeroTermsQuery` method:
+```scala
+import zio.elasticsearch.query.ZeroTermsQuery
+
+val queryWithZeroTermsQuery: MultiMatchQuery[Document] =
+  multiMatch(value = "test").fields(Document.stringField1, Document.stringField2).zeroTermsQuery(ZeroTermsQuery.All)
+```
+
 You can find more information about `MultiMatch` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-multi-match-query.html#query-dsl-multi-match-query).
 
