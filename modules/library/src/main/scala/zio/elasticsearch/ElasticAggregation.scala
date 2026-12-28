@@ -1099,11 +1099,21 @@ object ElasticAggregation {
     Terms(
       name = name,
       field = field.toString,
+      collectMode = None,
+      exclude = None,
+      executionHint = None,
+      include = None,
       meta = Chunk.empty,
       minDocCount = None,
+      missing = None,
       order = Chunk.empty,
+      script = None,
+      shardMinDocCount = None,
+      shardSize = None,
+      isTermDocCountErrorShown = false,
       size = None,
-      subAggregations = Chunk.empty
+      subAggregations = Chunk.empty,
+      valueType = None
     )
 
   /**
@@ -1121,11 +1131,21 @@ object ElasticAggregation {
     Terms(
       name = name,
       field = field,
+      collectMode = None,
+      exclude = None,
+      executionHint = None,
+      include = None,
       meta = Chunk.empty,
       minDocCount = None,
+      missing = None,
       order = Chunk.empty,
+      script = None,
+      shardMinDocCount = None,
+      shardSize = None,
+      isTermDocCountErrorShown = false,
       size = None,
-      subAggregations = Chunk.empty
+      subAggregations = Chunk.empty,
+      valueType = None
     )
 
   /**

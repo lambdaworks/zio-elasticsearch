@@ -43,4 +43,16 @@ import zio.elasticsearch.query.ZeroTermsQuery
 val queryWithZeroTerms = matchPhrase(field = "stringField", value = "the").zeroTermsQuery(ZeroTermsQuery.All)
 ```
 
+If you want to change the `analyzer`, you can use the `analyzer` method:
+```scala
+val queryWithAnalyzer =
+  matchPhrase(field = Document.stringField, value = "test").analyzer("standard")
+```
+
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName =
+  matchPhrase(field = Document.stringField, value = "test").name("name")
+```
+
 You can find more information about `MatchPhrase` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-match-query-phrase.html).

@@ -55,6 +55,58 @@ If you want to return only buckets with a minimum number of documents, you can u
 val aggregationWithMinDocCount: TermsAggregation = termsAggregation(name = "termsAggregation", field = Document.stringField).minDocCount(2)
 ```
 
+If you want to put documents without the field into a bucket, you can use `missing` method. The value should match the type of the field:
+```scala
+val aggregationWithMissing: TermsAggregation = termsAggregation(name = "termsAggregation", field = Document.stringField).missing("N/A")
+```
+
+If you want to choose for which terms buckets are returned, you can use `include` and `exclude` methods with the exact terms, or `includeRegex` and `excludeRegex` methods with a regular expression, which can be used only on string fields:
+```scala
+val aggregationWithInclude: TermsAggregation = termsAggregation(name = "termsAggregation", field = Document.stringField).include("first", "second")
+val aggregationWithExclude: TermsAggregation = termsAggregation(name = "termsAggregation", field = Document.stringField).exclude("third")
+val aggregationWithRegex: TermsAggregation = termsAggregation(name = "termsAggregation", field = Document.stringField).includeRegex("a.*").excludeRegex(".*z")
+```
+
+Elasticsearch compares terms of a `float` field as doubles, so `include` and `exclude` need the terms as they are returned in bucket keys (e.g. `0.10000000149011612` instead of `0.1`).
+
+If there are too many terms for one request, you can use `includePartition` method to split them into partitions, and request one partition at a time. Elasticsearch does not allow it together with `exclude`:
+```scala
+val aggregationWithPartition: TermsAggregation = termsAggregation(name = "termsAggregation", field = Document.stringField).includePartition(partition = 0, numPartitions = 20)
+```
+
+If you want to change how many terms each shard returns, you can use `shardSize` and `shardMinDocCount` methods:
+```scala
+val aggregationWithShardSize: TermsAggregation = termsAggregation(name = "termsAggregation", field = Document.stringField).shardSize(50)
+val aggregationWithShardMinDocCount: TermsAggregation = termsAggregation(name = "termsAggregation", field = Document.stringField).shardMinDocCount(2)
+```
+
+If you want to get the worst case error of the document count of each bucket, you can use `showTermDocCountError` method. The error is returned as `docCountErrorUpperBound` of the bucket. It is `-1` when Elasticsearch can't calculate the error, e.g. when buckets are ordered by ascending `_count` or by a sub-aggregation:
+```scala
+val aggregationWithDocCountError: TermsAggregation = termsAggregation(name = "termsAggregation", field = Document.stringField).showTermDocCountError
+```
+
+If you want to change how terms are collected, or when sub-aggregations are calculated, you can use `executionHint` and `collectMode` methods:
+```scala
+import zio.elasticsearch.aggregation.{CollectMode, ExecutionHint}
+
+val aggregationWithExecutionHint: TermsAggregation = termsAggregation(name = "termsAggregation", field = Document.stringField).executionHint(ExecutionHint.Map)
+val aggregationWithCollectMode: TermsAggregation = termsAggregation(name = "termsAggregation", field = Document.stringField).collectMode(CollectMode.BreadthFirst)
+```
+
+If you want to set the type of the values of an unmapped field, you can use `valueType` method:
+```scala
+import zio.elasticsearch.aggregation.ValueType
+
+val aggregationWithValueType: TermsAggregation = termsAggregation(name = "termsAggregation", field = "unmappedField").missing(1).valueType(ValueType.Long)
+```
+
+If you want to transform the field values before they are aggregated, you can use `script` method (the field value is available as `_value`):
+```scala
+import zio.elasticsearch.script.Script
+
+val aggregationWithScript: TermsAggregation = termsAggregation(name = "termsAggregation", field = Document.stringField).script(Script("_value.toUpperCase()"))
+```
+
 If you want to add custom metadata, which Elasticsearch returns together with the aggregation result, you can use `meta` method:
 ```scala
 val aggregationWithMeta: TermsAggregation = termsAggregation(name = "termsAggregation", field = Document.stringField).meta("color", "blue")

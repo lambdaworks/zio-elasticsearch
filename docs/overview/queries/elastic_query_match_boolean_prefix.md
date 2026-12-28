@@ -30,5 +30,65 @@ val queryWithMinimumShouldMatch: MatchBooleanPrefixQuery[Document] = matchBoolea
 
 The `minimumShouldMatch` method also accepts a `MinimumShouldMatch` value, which supports percentages and conditional combinations as well (e.g. `MinimumShouldMatch.Percentage(75)` or `MinimumShouldMatch.Combination(MinimumShouldMatch.Condition(3, MinimumShouldMatch.Percentage(90)))`). You can find more information about the `minimum_should_match` parameter [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-minimum-should-match.html).
 
+If you want to change the `analyzer`, you can use the `analyzer` method:
+```scala
+val queryWithAnalyzer: MatchBooleanPrefixQuery[Document] =
+  matchBooleanPrefix(field = Document.stringField, value = "test").analyzer("standard")
+```
+
+If you want to change the `boost`, you can use the `boost` method:
+```scala
+val queryWithBoost: MatchBooleanPrefixQuery[Document] =
+  matchBooleanPrefix(field = Document.stringField, value = "test").boost(2.2)
+```
+
+If you want to change the `fuzziness`, you can use the `fuzziness` method. It is not used for the last term, which is matched as a prefix:
+```scala
+import zio.elasticsearch.query.Fuzziness
+
+val queryWithFuzziness: MatchBooleanPrefixQuery[Document] =
+  matchBooleanPrefix(field = Document.stringField, value = "test").fuzziness(Fuzziness.Auto)
+```
+
+If you want to change the `fuzzy_rewrite`, you can use the `fuzzyRewrite` method:
+```scala
+import zio.elasticsearch.query.RewriteMethod
+
+val queryWithFuzzyRewrite: MatchBooleanPrefixQuery[Document] =
+  matchBooleanPrefix(field = Document.stringField, value = "test").fuzzyRewrite(RewriteMethod.TopTerms(10))
+```
+
+If you want to change the `fuzzy_transpositions`, you can use the `fuzzyTranspositions` method:
+```scala
+val queryWithFuzzyTranspositions: MatchBooleanPrefixQuery[Document] =
+  matchBooleanPrefix(field = Document.stringField, value = "test").fuzzyTranspositions(false)
+```
+
+If you want to change the `max_expansions`, you can use the `maxExpansions` method. It limits only fuzzy matching, and not the last term, which is matched as a prefix:
+```scala
+val queryWithMaxExpansions: MatchBooleanPrefixQuery[Document] =
+  matchBooleanPrefix(field = Document.stringField, value = "test").maxExpansions(20)
+```
+
+If you want to change the `operator`, you can use the `operator` method:
+```scala
+import zio.elasticsearch.query.Operator
+
+val queryWithOperator: MatchBooleanPrefixQuery[Document] =
+  matchBooleanPrefix(field = Document.stringField, value = "test").operator(Operator.And)
+```
+
+If you want to change the `prefix_length`, you can use the `prefixLength` method:
+```scala
+val queryWithPrefixLength: MatchBooleanPrefixQuery[Document] =
+  matchBooleanPrefix(field = Document.stringField, value = "test").prefixLength(1)
+```
+
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: MatchBooleanPrefixQuery[Document] =
+  matchBooleanPrefix(field = Document.stringField, value = "test").name("name")
+```
+
 You can find more information about `MatchBooleanPrefix` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-match-bool-prefix-query.html).
 
