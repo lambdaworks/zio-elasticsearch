@@ -4950,6 +4950,51 @@ object HttpExecutorSpec extends IntegrationSpec {
             )
           ),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("return the names of the queries that each hit and inner hit matched") {
+          checkOnce(genTestDocument, genTestSubDocument) { (document, subDocument) =>
+            val first = document.copy(
+              stringField = "quick fox",
+              subDocumentList = List(subDocument.copy(stringField = "red"), subDocument.copy(stringField = "blue"))
+            )
+            val second = document.copy(stringField = "quick dog", subDocumentList = Nil)
+            val query  =
+              must(combinedFields("quick", TestDocument.stringField).name("quick")).should(
+                combinedFields("fox", TestDocument.stringField).name("fox"),
+                nested(
+                  path = TestDocument.subDocumentList,
+                  query = combinedFields("red", TestSubDocument.stringField).name("red")
+                ).innerHits
+              )
+
+            for {
+              _ <- Elasticsearch.execute(
+                     ElasticRequest
+                       .bulk(
+                         ElasticRequest.upsert[TestDocument](firstSearchIndex, DocumentId("1"), first),
+                         ElasticRequest.upsert[TestDocument](firstSearchIndex, DocumentId("2"), second)
+                       )
+                       .refreshTrue
+                   )
+              items    <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).flatMap(_.items)
+              streamed <- Elasticsearch.stream(ElasticRequest.search(firstSearchIndex, query)).runCollect
+              unnamed  <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, matchAll)).flatMap(_.items)
+              names     = items.map(item => item.id.toString -> item.matchedQueries.toSet).toMap
+              inner     = items.flatMap(_.innerHit("subDocumentList")).flatten.map(_.matchedQueries)
+            } yield assert(names.get("1"))(isSome(equalTo(Set("quick", "fox")))) &&
+              assert(names.get("2"))(isSome(equalTo(Set("quick")))) &&
+              assert(streamed.map(item => item.id.toString -> item.matchedQueries.toSet).toMap)(equalTo(names)) &&
+              assert(inner)(equalTo(Chunk(Chunk("red")))) &&
+              assert(unnamed.map(_.matchedQueries))(equalTo(Chunk(Chunk.empty[String], Chunk.empty[String])))
+          }
+        } @@ around(
+          Elasticsearch.execute(
+            ElasticRequest.createIndex(
+              firstSearchIndex,
+              """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
+            )
+          ),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         )
       ) @@ shrinks(0),
       suite("search with collapse")(
