@@ -27,9 +27,11 @@ import zio.elasticsearch.ElasticSuggester.{completionSuggester, phraseSuggester,
 import zio.elasticsearch.aggregation.{
   AggregationOrder,
   CalendarInterval,
+  CollectMode,
   CompositeSource,
   DateHistogramBounds,
   DateRangeBound,
+  ExecutionHint,
   FixedInterval,
   GapPolicy,
   HistogramBounds,
@@ -1545,6 +1547,76 @@ object HttpExecutorSpec extends IntegrationSpec {
                     .execute(ElasticRequest.aggregate(index = firstSearchIndex, aggregation = aggregation))
                     .aggregations
               } yield assert(aggsRes)(isNonEmpty)
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("terms aggregation with optional parameters") {
+          checkOnce(genTestDocument) { document =>
+            def terms(name: String) = termsAggregation(name = name, field = TestDocument.stringField.keyword)
+
+            val aggregation = multipleAggregations.aggregations(
+              terms("values")
+                .include("apple", "banana")
+                .exclude("banana")
+                .collectMode(CollectMode.BreadthFirst)
+                .executionHint(ExecutionHint.Map)
+                .shardMinDocCount(1)
+                .shardSize(50)
+                .showTermDocCountError,
+              terms("regex").includeRegex("a.*").excludeRegex(".*o").executionHint(ExecutionHint.GlobalOrdinals),
+              terms("firstPartition").includePartition(partition = 0, numPartitions = 2),
+              terms("secondPartition").includePartition(partition = 1, numPartitions = 2),
+              terms("script").script(Script("_value.toUpperCase()")),
+              termsAggregation(name = "numbers", field = TestDocument.intField).include(1, 2).exclude(2),
+              termsAggregation(name = "unmapped", field = "unmappedField").missing(7).valueType(ValueType.Long)
+            )
+
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
+                     ElasticRequest
+                       .bulk(
+                         Chunk("apple" -> 1, "avocado" -> 2, "banana" -> 3).map { case (string, int) =>
+                           ElasticRequest.create[TestDocument](
+                             firstSearchIndex,
+                             document.copy(stringField = string, intField = int)
+                           )
+                         }: _*
+                       )
+                       .refreshTrue
+                   )
+              result <- Elasticsearch.execute(ElasticRequest.aggregate(firstSearchIndex, aggregation))
+              keys    =
+                (name: String) => result.asTermsAggregation(name).map(_.fold(Chunk.empty[String])(_.buckets.map(_.key)))
+              values          <- result.asTermsAggregation("values")
+              regex           <- keys("regex")
+              firstPartition  <- keys("firstPartition")
+              secondPartition <- keys("secondPartition")
+              script          <- keys("script")
+              numbers         <- keys("numbers")
+              unmapped        <- keys("unmapped")
+            } yield assert(values.map(_.buckets))(
+              isSome(
+                equalTo(
+                  Chunk(
+                    TermsAggregationBucketResult(
+                      key = "apple",
+                      keyAsString = None,
+                      docCount = 1,
+                      subAggregations = Map.empty,
+                      docCountErrorUpperBound = Some(0)
+                    )
+                  )
+                )
+              )
+            ) &&
+              assert(regex)(equalTo(Chunk("apple"))) &&
+              assert(firstPartition ++ secondPartition)(hasSameElements(Chunk("apple", "avocado", "banana"))) &&
+              assert(script)(equalTo(Chunk("APPLE", "AVOCADO", "BANANA"))) &&
+              assert(numbers)(equalTo(Chunk("1"))) &&
+              assert(unmapped)(equalTo(Chunk("7")))
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
