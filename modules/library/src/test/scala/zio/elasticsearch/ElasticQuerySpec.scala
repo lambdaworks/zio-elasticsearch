@@ -33,9 +33,9 @@ import zio.elasticsearch.script.{Painless, Script}
 import zio.elasticsearch.utils._
 import zio.test.Assertion.{equalTo, isLeft, isRight}
 import zio.test.{Spec, TestEnvironment, TestResultZIOOps, ZIOSpecDefault, assert, assertZIO, typeCheck}
-import zio.{Chunk, NonEmptyChunk}
+import zio.{Chunk, NonEmptyChunk, durationInt}
 
-import java.time.{LocalDate, ZoneId}
+import java.time.{Instant, LocalDate, LocalDateTime, ZoneId, ZoneOffset}
 
 object ElasticQuerySpec extends ZIOSpecDefault {
   def spec: Spec[TestEnvironment, Any] =
@@ -610,6 +610,102 @@ object ElasticQuerySpec extends ZIOSpecDefault {
                 tieBreaker = Some(0.5)
               )
             )
+          )
+        },
+        test("distanceFeature") {
+          val date            = LocalDate.parse("2020-10-10")
+          val queryDate       = distanceFeature("dateField", date, 7.days)
+          val queryDateTs     = distanceFeature(TestDocument.dateField, date, 7.days)
+          val queryDateMath   = distanceFeature("dateField", "now-1d", 90.minutes)
+          val queryDateMathTs = distanceFeature(TestDocument.dateField, "now-1d", 90.minutes)
+          val queryGeoPoint   = distanceFeature("geoPointField", GeoPoint(20.0, 21.1), Distance(200, Kilometers))
+          val queryGeoPointTs =
+            distanceFeature(TestDocument.geoPointField, GeoPoint(20.0, 21.1), Distance(200, Kilometers))
+          val queryGeoHash   = distanceFeature("geoPointField", GeoHash("drm3btev3e86"), Distance(200, Kilometers))
+          val queryGeoHashTs =
+            distanceFeature(TestDocument.geoPointField, GeoHash("drm3btev3e86"), Distance(200, Kilometers))
+          val queryOptionalField =
+            distanceFeature(Field[TestDocument, Option[LocalDate]](None, "optionalDate"), date, 7.days)
+          val queryWithAllParams = distanceFeature(TestDocument.dateField, date, 7.days).boost(2.2).name("recency")
+
+          assert(queryDate)(
+            equalTo(DistanceFeature[Any]("dateField", "2020-10-10", "7d", boost = None, queryName = None))
+          ) &&
+          assert(queryDateTs)(
+            equalTo(DistanceFeature[TestDocument]("dateField", "2020-10-10", "7d", boost = None, queryName = None))
+          ) &&
+          assert(queryDateMath)(
+            equalTo(DistanceFeature[Any]("dateField", "now-1d", "90m", boost = None, queryName = None))
+          ) &&
+          assert(queryDateMathTs)(
+            equalTo(DistanceFeature[TestDocument]("dateField", "now-1d", "90m", boost = None, queryName = None))
+          ) &&
+          assert(queryGeoPoint)(
+            equalTo(
+              DistanceFeature[Any]("geoPointField", "20.0,21.1", "200.0km", boost = None, queryName = None)
+            )
+          ) &&
+          assert(queryGeoPointTs)(
+            equalTo(
+              DistanceFeature[TestDocument](
+                "geoPointField",
+                "20.0,21.1",
+                "200.0km",
+                boost = None,
+                queryName = None
+              )
+            )
+          ) &&
+          assert(queryGeoHash)(
+            equalTo(
+              DistanceFeature[Any]("geoPointField", "drm3btev3e86", "200.0km", boost = None, queryName = None)
+            )
+          ) &&
+          assert(queryGeoHashTs)(
+            equalTo(
+              DistanceFeature[TestDocument](
+                "geoPointField",
+                "drm3btev3e86",
+                "200.0km",
+                boost = None,
+                queryName = None
+              )
+            )
+          ) &&
+          assert(queryOptionalField)(
+            equalTo(
+              DistanceFeature[TestDocument]("optionalDate", "2020-10-10", "7d", boost = None, queryName = None)
+            )
+          ) &&
+          assert(queryWithAllParams)(
+            equalTo(
+              DistanceFeature[TestDocument](
+                "dateField",
+                "2020-10-10",
+                "7d",
+                boost = Some(2.2),
+                queryName = Some("recency")
+              )
+            )
+          )
+        },
+        test("distanceFeature writes the whole fraction of a second of an origin with a time") {
+          val dateTime = LocalDateTime.parse("2020-10-10T10:15:30.1")
+          val offset   = ZoneOffset.ofHours(2)
+
+          def origin(query: DistanceFeatureQuery[Any]): Option[String] =
+            query match {
+              case DistanceFeature(_, origin, _, _, _) => Some(origin)
+            }
+
+          assert(origin(distanceFeature("dateField", dateTime, 1.day)))(
+            equalTo(Some("2020-10-10T10:15:30.100000000"))
+          ) &&
+          assert(origin(distanceFeature("dateField", dateTime.atOffset(offset), 1.day)))(
+            equalTo(Some("2020-10-10T10:15:30.100000000+02:00"))
+          ) &&
+          assert(origin(distanceFeature("dateField", dateTime.atZone(ZoneId.of("Europe/Belgrade")), 1.day)))(
+            equalTo(Some("2020-10-10T10:15:30.100000000+02:00"))
           )
         },
         test("exists") {
@@ -3889,6 +3985,112 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryTs.toJson(fieldPath = None))(equalTo(expectedTs.toJson)) &&
           assert(queryWithTieBreaker.toJson(fieldPath = None))(equalTo(expectedWithTieBreaker.toJson))
         },
+        test("distanceFeature") {
+          val date          = LocalDate.parse("2020-10-10")
+          val query         = distanceFeature("dateField", date, 7.days)
+          val queryTs       = distanceFeature(TestDocument.dateField, date, 7.days)
+          val queryInstant  = distanceFeature("dateField", Instant.parse("2020-10-10T10:15:30Z"), 12.hours)
+          val queryDateMath = distanceFeature(TestDocument.dateField, "now-1d", 90.minutes)
+          val queryGeoPoint =
+            distanceFeature(TestDocument.geoPointField, GeoPoint(20.0, 21.1), Distance(200, Kilometers))
+          val queryGeoHash =
+            distanceFeature(TestDocument.geoPointField, GeoHash("drm3btev3e86"), Distance(500, Meters))
+          val queryWithAllParams = distanceFeature(TestDocument.dateField, date, 7.days).boost(2.2).name("recency")
+          val queryInNested      = nested(TestDocument.subDocumentList, distanceFeature("dateField", date, 7.days))
+
+          val expected =
+            """
+              |{
+              |  "distance_feature": {
+              |    "field": "dateField",
+              |    "origin": "2020-10-10",
+              |    "pivot": "7d"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedInstant =
+            """
+              |{
+              |  "distance_feature": {
+              |    "field": "dateField",
+              |    "origin": "2020-10-10T10:15:30.000000000Z",
+              |    "pivot": "12h"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedDateMath =
+            """
+              |{
+              |  "distance_feature": {
+              |    "field": "dateField",
+              |    "origin": "now-1d",
+              |    "pivot": "90m"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedGeoPoint =
+            """
+              |{
+              |  "distance_feature": {
+              |    "field": "geoPointField",
+              |    "origin": "20.0,21.1",
+              |    "pivot": "200.0km"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedGeoHash =
+            """
+              |{
+              |  "distance_feature": {
+              |    "field": "geoPointField",
+              |    "origin": "drm3btev3e86",
+              |    "pivot": "500.0m"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithAllParams =
+            """
+              |{
+              |  "distance_feature": {
+              |    "field": "dateField",
+              |    "origin": "2020-10-10",
+              |    "pivot": "7d",
+              |    "boost": 2.2,
+              |    "_name": "recency"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedInNested =
+            """
+              |{
+              |  "nested": {
+              |    "path": "subDocumentList",
+              |    "query": {
+              |      "distance_feature": {
+              |        "field": "subDocumentList.dateField",
+              |        "origin": "2020-10-10",
+              |        "pivot": "7d"
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(query.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
+          assert(queryTs.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
+          assert(queryInstant.toJson(fieldPath = None))(equalTo(expectedInstant.toJson)) &&
+          assert(queryDateMath.toJson(fieldPath = None))(equalTo(expectedDateMath.toJson)) &&
+          assert(queryGeoPoint.toJson(fieldPath = None))(equalTo(expectedGeoPoint.toJson)) &&
+          assert(queryGeoHash.toJson(fieldPath = None))(equalTo(expectedGeoHash.toJson)) &&
+          assert(queryWithAllParams.toJson(fieldPath = None))(equalTo(expectedWithAllParams.toJson)) &&
+          assert(queryInNested.toJson(fieldPath = None))(equalTo(expectedInNested.toJson))
+        },
         test("exists") {
           val query            = exists("testField")
           val queryTs          = exists(TestDocument.dateField)
@@ -7134,6 +7336,11 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assertZIO(
             typeCheck("""combinedFields("test", TestDocument.stringField, TestSubDocument.stringField)""")
           )(isLeft)
+        },
+        test("distanceFeature accepts only a pivot that matches the origin") {
+          assertZIO(typeCheck("""distanceFeature("dateField", "now", 7.days)"""))(isRight) &&
+          assertZIO(typeCheck("""distanceFeature("dateField", "now", Distance(200, Kilometers))"""))(isLeft) &&
+          assertZIO(typeCheck("""distanceFeature("geoPointField", GeoPoint(20.0, 21.1), 7.days)"""))(isLeft)
         }
       )
     )

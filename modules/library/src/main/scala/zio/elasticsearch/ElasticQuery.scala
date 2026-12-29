@@ -16,12 +16,14 @@
 
 package zio.elasticsearch
 
-import zio.Chunk
 import zio.elasticsearch.ElasticPrimitive.ElasticPrimitive
 import zio.elasticsearch.data.{GeoPoint, GeoShape, IndexedShape}
 import zio.elasticsearch.query._
 import zio.elasticsearch.script.Script
 import zio.schema.Schema
+import zio.{Chunk, Duration}
+
+import java.time.temporal.Temporal
 
 object ElasticQuery {
 
@@ -222,6 +224,260 @@ object ElasticQuery {
    */
   final def disjunctionMax(query: ElasticQuery[Any], queries: ElasticQuery[Any]*): DisjunctionMaxQuery[Any] =
     DisjunctionMax[Any](queries = query +: Chunk.fromIterable(queries), tieBreaker = None)
+
+  /**
+   * Constructs a type-safe instance of [[zio.elasticsearch.query.DistanceFeatureQuery]] using the specified parameters.
+   * [[zio.elasticsearch.query.DistanceFeatureQuery]] boosts the relevance score of documents whose date is closer to
+   * the `origin`. Documents without a value of the field are not matched.
+   *
+   * @param field
+   *   the type-safe field for which the query is specified. It has to be mapped as `date` or `date_nanos`, and it can
+   *   be optional or multi-valued in the document
+   * @param origin
+   *   the date from which the distance should be measured. Elasticsearch rounds a date without a time up to the end of
+   *   that day, while a date with a time is an exact moment
+   * @param pivot
+   *   the distance from the `origin` at which documents receive half of the `boost` as their score. It has to be
+   *   positive, and at least one millisecond for a `date` field
+   * @tparam S
+   *   document for which field query is executed
+   * @tparam A
+   *   the type of the date used as the `origin`
+   * @return
+   *   an instance of [[zio.elasticsearch.query.DistanceFeatureQuery]] that represents the `distance_feature` query to
+   *   be performed.
+   */
+  final def distanceFeature[S, A <: Temporal: ElasticPrimitive](
+    field: Field[S, _],
+    origin: A,
+    pivot: Duration
+  ): DistanceFeatureQuery[S] =
+    DistanceFeature(
+      field = field.toString,
+      origin = DistanceFeature.encodeOrigin(origin),
+      pivot = TimeValue(pivot),
+      boost = None,
+      queryName = None
+    )
+
+  /**
+   * Constructs an instance of [[zio.elasticsearch.query.DistanceFeatureQuery]] using the specified parameters.
+   * [[zio.elasticsearch.query.DistanceFeatureQuery]] boosts the relevance score of documents whose date is closer to
+   * the `origin`. Documents without a value of the field are not matched.
+   *
+   * @param field
+   *   the field for which the query is specified. It has to be mapped as `date` or `date_nanos`
+   * @param origin
+   *   the date from which the distance should be measured. Elasticsearch rounds a date without a time up to the end of
+   *   that day, while a date with a time is an exact moment
+   * @param pivot
+   *   the distance from the `origin` at which documents receive half of the `boost` as their score. It has to be
+   *   positive, and at least one millisecond for a `date` field
+   * @tparam A
+   *   the type of the date used as the `origin`
+   * @return
+   *   an instance of [[zio.elasticsearch.query.DistanceFeatureQuery]] that represents the `distance_feature` query to
+   *   be performed.
+   */
+  final def distanceFeature[A <: Temporal: ElasticPrimitive](
+    field: String,
+    origin: A,
+    pivot: Duration
+  ): DistanceFeatureQuery[Any] =
+    DistanceFeature(
+      field = field,
+      origin = DistanceFeature.encodeOrigin(origin),
+      pivot = TimeValue(pivot),
+      boost = None,
+      queryName = None
+    )
+
+  /**
+   * Constructs a type-safe instance of [[zio.elasticsearch.query.DistanceFeatureQuery]] using the specified parameters.
+   * [[zio.elasticsearch.query.DistanceFeatureQuery]] boosts the relevance score of documents whose date is closer to
+   * the `origin`. Documents without a value of the field are not matched.
+   *
+   * @param field
+   *   the type-safe field for which the query is specified. It has to be mapped as `date` or `date_nanos`, and it can
+   *   be optional or multi-valued in the document
+   * @param origin
+   *   the date from which the distance should be measured, either formatted as the `format` of the field defines, or as
+   *   a date math expression (e.g. `now-1d`). Elasticsearch rounds missing parts of the date up, e.g. to the end of the
+   *   day for a date without a time, or by 999 milliseconds for a time without a fraction of a second
+   * @param pivot
+   *   the distance from the `origin` at which documents receive half of the `boost` as their score. It has to be
+   *   positive, and at least one millisecond for a `date` field
+   * @tparam S
+   *   document for which field query is executed
+   * @return
+   *   an instance of [[zio.elasticsearch.query.DistanceFeatureQuery]] that represents the `distance_feature` query to
+   *   be performed.
+   */
+  final def distanceFeature[S](
+    field: Field[S, _],
+    origin: String,
+    pivot: Duration
+  ): DistanceFeatureQuery[S] =
+    DistanceFeature(
+      field = field.toString,
+      origin = origin,
+      pivot = TimeValue(pivot),
+      boost = None,
+      queryName = None
+    )
+
+  /**
+   * Constructs an instance of [[zio.elasticsearch.query.DistanceFeatureQuery]] using the specified parameters.
+   * [[zio.elasticsearch.query.DistanceFeatureQuery]] boosts the relevance score of documents whose date is closer to
+   * the `origin`. Documents without a value of the field are not matched.
+   *
+   * @param field
+   *   the field for which the query is specified. It has to be mapped as `date` or `date_nanos`
+   * @param origin
+   *   the date from which the distance should be measured, either formatted as the `format` of the field defines, or as
+   *   a date math expression (e.g. `now-1d`). Elasticsearch rounds missing parts of the date up, e.g. to the end of the
+   *   day for a date without a time, or by 999 milliseconds for a time without a fraction of a second
+   * @param pivot
+   *   the distance from the `origin` at which documents receive half of the `boost` as their score. It has to be
+   *   positive, and at least one millisecond for a `date` field
+   * @return
+   *   an instance of [[zio.elasticsearch.query.DistanceFeatureQuery]] that represents the `distance_feature` query to
+   *   be performed.
+   */
+  final def distanceFeature(
+    field: String,
+    origin: String,
+    pivot: Duration
+  ): DistanceFeatureQuery[Any] =
+    DistanceFeature(
+      field = field,
+      origin = origin,
+      pivot = TimeValue(pivot),
+      boost = None,
+      queryName = None
+    )
+
+  /**
+   * Constructs a type-safe instance of [[zio.elasticsearch.query.DistanceFeatureQuery]] using the specified parameters.
+   * [[zio.elasticsearch.query.DistanceFeatureQuery]] boosts the relevance score of documents whose location is closer
+   * to the `origin`. Documents without a value of the field are not matched.
+   *
+   * @param field
+   *   the type-safe field for which the query is specified. It has to be mapped as `geo_point`, and it can be optional
+   *   or multi-valued in the document
+   * @param origin
+   *   the geo-point from which the distance should be measured
+   * @param pivot
+   *   the distance from the `origin` at which documents receive half of the `boost` as their score. It has to be
+   *   positive
+   * @tparam S
+   *   document for which field query is executed
+   * @return
+   *   an instance of [[zio.elasticsearch.query.DistanceFeatureQuery]] that represents the `distance_feature` query to
+   *   be performed.
+   */
+  final def distanceFeature[S](
+    field: Field[S, _],
+    origin: GeoPoint,
+    pivot: Distance
+  ): DistanceFeatureQuery[S] =
+    DistanceFeature(
+      field = field.toString,
+      origin = s"${origin.lat},${origin.lon}",
+      pivot = pivot.toString,
+      boost = None,
+      queryName = None
+    )
+
+  /**
+   * Constructs an instance of [[zio.elasticsearch.query.DistanceFeatureQuery]] using the specified parameters.
+   * [[zio.elasticsearch.query.DistanceFeatureQuery]] boosts the relevance score of documents whose location is closer
+   * to the `origin`. Documents without a value of the field are not matched.
+   *
+   * @param field
+   *   the field for which the query is specified. It has to be mapped as `geo_point`
+   * @param origin
+   *   the geo-point from which the distance should be measured
+   * @param pivot
+   *   the distance from the `origin` at which documents receive half of the `boost` as their score. It has to be
+   *   positive
+   * @return
+   *   an instance of [[zio.elasticsearch.query.DistanceFeatureQuery]] that represents the `distance_feature` query to
+   *   be performed.
+   */
+  final def distanceFeature(
+    field: String,
+    origin: GeoPoint,
+    pivot: Distance
+  ): DistanceFeatureQuery[Any] =
+    DistanceFeature(
+      field = field,
+      origin = s"${origin.lat},${origin.lon}",
+      pivot = pivot.toString,
+      boost = None,
+      queryName = None
+    )
+
+  /**
+   * Constructs a type-safe instance of [[zio.elasticsearch.query.DistanceFeatureQuery]] using the specified parameters.
+   * [[zio.elasticsearch.query.DistanceFeatureQuery]] boosts the relevance score of documents whose location is closer
+   * to the `origin`. Documents without a value of the field are not matched.
+   *
+   * @param field
+   *   the type-safe field for which the query is specified. It has to be mapped as `geo_point`, and it can be optional
+   *   or multi-valued in the document
+   * @param origin
+   *   the geo-point from which the distance should be measured, defined as geo-hash
+   * @param pivot
+   *   the distance from the `origin` at which documents receive half of the `boost` as their score. It has to be
+   *   positive
+   * @tparam S
+   *   document for which field query is executed
+   * @return
+   *   an instance of [[zio.elasticsearch.query.DistanceFeatureQuery]] that represents the `distance_feature` query to
+   *   be performed.
+   */
+  final def distanceFeature[S](
+    field: Field[S, _],
+    origin: GeoHash,
+    pivot: Distance
+  ): DistanceFeatureQuery[S] =
+    DistanceFeature(
+      field = field.toString,
+      origin = GeoHash.unwrap(origin),
+      pivot = pivot.toString,
+      boost = None,
+      queryName = None
+    )
+
+  /**
+   * Constructs an instance of [[zio.elasticsearch.query.DistanceFeatureQuery]] using the specified parameters.
+   * [[zio.elasticsearch.query.DistanceFeatureQuery]] boosts the relevance score of documents whose location is closer
+   * to the `origin`. Documents without a value of the field are not matched.
+   *
+   * @param field
+   *   the field for which the query is specified. It has to be mapped as `geo_point`
+   * @param origin
+   *   the geo-point from which the distance should be measured, defined as geo-hash
+   * @param pivot
+   *   the distance from the `origin` at which documents receive half of the `boost` as their score. It has to be
+   *   positive
+   * @return
+   *   an instance of [[zio.elasticsearch.query.DistanceFeatureQuery]] that represents the `distance_feature` query to
+   *   be performed.
+   */
+  final def distanceFeature(
+    field: String,
+    origin: GeoHash,
+    pivot: Distance
+  ): DistanceFeatureQuery[Any] =
+    DistanceFeature(
+      field = field,
+      origin = GeoHash.unwrap(origin),
+      pivot = pivot.toString,
+      boost = None,
+      queryName = None
+    )
 
   /**
    * Constructs a type-safe instance of [[zio.elasticsearch.query.ExistsQuery]], that checks existence of the field,
