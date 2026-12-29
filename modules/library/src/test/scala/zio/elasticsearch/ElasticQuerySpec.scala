@@ -2450,6 +2450,87 @@ object ElasticQuerySpec extends ZIOSpecDefault {
             )
           )
         },
+        test("rankFeature") {
+          val query                 = rankFeature("intField")
+          val queryTs               = rankFeature(TestDocument.intField)
+          val queryOptionalField    = rankFeature(Field[TestDocument, Option[Double]](None, "pageRank"))
+          val queryWithLinear       = rankFeature(TestDocument.intField).linear
+          val queryWithLog          = rankFeature(TestDocument.intField).log(4)
+          val queryWithSaturation   = rankFeature(TestDocument.intField).saturation(8)
+          val queryWithSigmoid      = rankFeature(TestDocument.intField).sigmoid(pivot = 7, exponent = 0.6)
+          val queryWithLastFunction = rankFeature(TestDocument.intField).log(4).linear
+          val queryWithAllParams    = rankFeature(TestDocument.intField).saturation(8).boost(2.2).name("popularity")
+
+          assert(query)(
+            equalTo(RankFeature[Any](field = "intField", boost = None, function = None, queryName = None))
+          ) &&
+          assert(queryTs)(
+            equalTo(RankFeature[TestDocument](field = "intField", boost = None, function = None, queryName = None))
+          ) &&
+          assert(queryOptionalField)(
+            equalTo(RankFeature[TestDocument](field = "pageRank", boost = None, function = None, queryName = None))
+          ) &&
+          assert(queryWithLinear)(
+            equalTo(
+              RankFeature[TestDocument](
+                field = "intField",
+                boost = None,
+                function = Some(RankFeatureFunction.Linear),
+                queryName = None
+              )
+            )
+          ) &&
+          assert(queryWithLog)(
+            equalTo(
+              RankFeature[TestDocument](
+                field = "intField",
+                boost = None,
+                function = Some(RankFeatureFunction.Log(4)),
+                queryName = None
+              )
+            )
+          ) &&
+          assert(queryWithSaturation)(
+            equalTo(
+              RankFeature[TestDocument](
+                field = "intField",
+                boost = None,
+                function = Some(RankFeatureFunction.Saturation(8)),
+                queryName = None
+              )
+            )
+          ) &&
+          assert(queryWithSigmoid)(
+            equalTo(
+              RankFeature[TestDocument](
+                field = "intField",
+                boost = None,
+                function = Some(RankFeatureFunction.Sigmoid(pivot = 7, exponent = 0.6)),
+                queryName = None
+              )
+            )
+          ) &&
+          assert(queryWithLastFunction)(
+            equalTo(
+              RankFeature[TestDocument](
+                field = "intField",
+                boost = None,
+                function = Some(RankFeatureFunction.Linear),
+                queryName = None
+              )
+            )
+          ) &&
+          assert(queryWithAllParams)(
+            equalTo(
+              RankFeature[TestDocument](
+                field = "intField",
+                boost = Some(2.2),
+                function = Some(RankFeatureFunction.Saturation(8)),
+                queryName = Some("popularity")
+              )
+            )
+          )
+        },
         test("regexp") {
           val query                    = regexp("stringField", "t.*st")
           val queryTs                  = regexp(TestDocument.stringField, "t.*st")
@@ -6221,6 +6302,104 @@ object ElasticQuerySpec extends ZIOSpecDefault {
               |""".stripMargin
 
           assert(query.toJson(fieldPath = None))(equalTo(expected.toJson))
+        },
+        test("rankFeature") {
+          val query              = rankFeature("topics.sports")
+          val queryTs            = rankFeature(TestDocument.intField)
+          val queryWithLinear    = rankFeature(TestDocument.intField).linear
+          val queryWithLog       = rankFeature(TestDocument.intField).log(4)
+          val queryWithSigmoid   = rankFeature(TestDocument.intField).sigmoid(pivot = 7, exponent = 0.6)
+          val queryWithAllParams = rankFeature(TestDocument.intField).saturation(8).boost(2.2).name("popularity")
+          val queryInNested      = nested(TestDocument.subDocumentList, rankFeature(TestSubDocument.intField))
+
+          val expected =
+            """
+              |{
+              |  "rank_feature": {
+              |    "field": "topics.sports"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedTs =
+            """
+              |{
+              |  "rank_feature": {
+              |    "field": "intField"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithLinear =
+            """
+              |{
+              |  "rank_feature": {
+              |    "field": "intField",
+              |    "linear": {}
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithLog =
+            """
+              |{
+              |  "rank_feature": {
+              |    "field": "intField",
+              |    "log": {
+              |      "scaling_factor": 4.0
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithSigmoid =
+            """
+              |{
+              |  "rank_feature": {
+              |    "field": "intField",
+              |    "sigmoid": {
+              |      "pivot": 7.0,
+              |      "exponent": 0.6
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithAllParams =
+            """
+              |{
+              |  "rank_feature": {
+              |    "field": "intField",
+              |    "saturation": {
+              |      "pivot": 8.0
+              |    },
+              |    "boost": 2.2,
+              |    "_name": "popularity"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedInNested =
+            """
+              |{
+              |  "nested": {
+              |    "path": "subDocumentList",
+              |    "query": {
+              |      "rank_feature": {
+              |        "field": "subDocumentList.intField"
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(query.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
+          assert(queryTs.toJson(fieldPath = None))(equalTo(expectedTs.toJson)) &&
+          assert(queryWithLinear.toJson(fieldPath = None))(equalTo(expectedWithLinear.toJson)) &&
+          assert(queryWithLog.toJson(fieldPath = None))(equalTo(expectedWithLog.toJson)) &&
+          assert(queryWithSigmoid.toJson(fieldPath = None))(equalTo(expectedWithSigmoid.toJson)) &&
+          assert(queryWithAllParams.toJson(fieldPath = None))(equalTo(expectedWithAllParams.toJson)) &&
+          assert(queryInNested.toJson(fieldPath = None))(equalTo(expectedInNested.toJson))
         },
         test("regexp") {
           val query                    = regexp("stringField", "t.*st")

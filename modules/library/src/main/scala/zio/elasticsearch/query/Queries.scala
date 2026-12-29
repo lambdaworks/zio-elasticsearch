@@ -2286,6 +2286,120 @@ private[elasticsearch] object Range {
     )
 }
 
+/**
+ * The functions that compute the score of a [[zio.elasticsearch.query.RankFeatureQuery]] are mutually exclusive:
+ * setting one of them replaces the one set before.
+ */
+sealed trait RankFeatureQuery[S]
+    extends ElasticQuery[S]
+    with HasBoost[RankFeatureQuery[S]]
+    with HasQueryName[RankFeatureQuery[S]] {
+
+  /**
+   * Computes the score with the `linear` function, which uses the indexed value of the feature as the score. Requires
+   * Elasticsearch 7.12 or newer.
+   *
+   * @return
+   *   an instance of [[zio.elasticsearch.query.RankFeatureQuery]] enriched with the `linear` function.
+   */
+  def linear: RankFeatureQuery[S]
+
+  /**
+   * Computes the score with the `log` function, as `log(scalingFactor + value)`. It can not be used with features that
+   * have a negative score impact.
+   *
+   * @param scalingFactor
+   *   a number, not lower than `1`, that is added to the value of the feature
+   * @return
+   *   an instance of [[zio.elasticsearch.query.RankFeatureQuery]] enriched with the `log` function.
+   */
+  def log(scalingFactor: Double): RankFeatureQuery[S]
+
+  /**
+   * Computes the score with the `saturation` function, as `value / (value + pivot)`. The score is always between 0 and 1.
+   * This is the default function, so it has to be set only to choose the `pivot`.
+   *
+   * @param pivot
+   *   a positive number, the value of the feature for which the score is 0.5
+   * @return
+   *   an instance of [[zio.elasticsearch.query.RankFeatureQuery]] enriched with the `saturation` function.
+   */
+  def saturation(pivot: Double): RankFeatureQuery[S]
+
+  /**
+   * Computes the score with the `sigmoid` function, as `value^exponent / (value^exponent + pivot^exponent)`. The score
+   * is always between 0 and 1.
+   *
+   * @param pivot
+   *   a positive number, the value of the feature for which the score is 0.5
+   * @param exponent
+   *   a positive number, usually between 0.5 and 1
+   * @return
+   *   an instance of [[zio.elasticsearch.query.RankFeatureQuery]] enriched with the `sigmoid` function.
+   */
+  def sigmoid(pivot: Double, exponent: Double): RankFeatureQuery[S]
+}
+
+private[elasticsearch] final case class RankFeature[S](
+  field: String,
+  boost: Option[Double],
+  function: Option[RankFeatureFunction],
+  queryName: Option[String]
+) extends RankFeatureQuery[S] { self =>
+
+  def boost(value: Double): RankFeatureQuery[S] =
+    self.copy(boost = Some(value))
+
+  def linear: RankFeatureQuery[S] =
+    self.copy(function = Some(RankFeatureFunction.Linear))
+
+  def log(scalingFactor: Double): RankFeatureQuery[S] =
+    self.copy(function = Some(RankFeatureFunction.Log(scalingFactor)))
+
+  def name(value: String): RankFeatureQuery[S] =
+    self.copy(queryName = Some(value))
+
+  def saturation(pivot: Double): RankFeatureQuery[S] =
+    self.copy(function = Some(RankFeatureFunction.Saturation(pivot)))
+
+  def sigmoid(pivot: Double, exponent: Double): RankFeatureQuery[S] =
+    self.copy(function = Some(RankFeatureFunction.Sigmoid(pivot = pivot, exponent = exponent)))
+
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
+    Obj(
+      "rank_feature" -> Obj(
+        Chunk(
+          Some("field" -> withPath(fieldPath, field).toJson),
+          function.map(_.toJsonField),
+          boost.map("boost" -> _.toJson),
+          queryName.map("_name" -> _.toJson)
+        ).flatten
+      )
+    )
+}
+
+private[elasticsearch] sealed trait RankFeatureFunction {
+  def toJsonField: (String, Json)
+}
+
+private[elasticsearch] object RankFeatureFunction {
+  case object Linear extends RankFeatureFunction {
+    def toJsonField: (String, Json) = "linear" -> Obj()
+  }
+
+  final case class Log(scalingFactor: Double) extends RankFeatureFunction {
+    def toJsonField: (String, Json) = "log" -> Obj("scaling_factor" -> scalingFactor.toJson)
+  }
+
+  final case class Saturation(pivot: Double) extends RankFeatureFunction {
+    def toJsonField: (String, Json) = "saturation" -> Obj("pivot" -> pivot.toJson)
+  }
+
+  final case class Sigmoid(pivot: Double, exponent: Double) extends RankFeatureFunction {
+    def toJsonField: (String, Json) = "sigmoid" -> Obj("pivot" -> pivot.toJson, "exponent" -> exponent.toJson)
+  }
+}
+
 sealed trait RegexpQuery[S]
     extends ElasticQuery[S]
     with HasBoost[RegexpQuery[S]]

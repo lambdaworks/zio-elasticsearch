@@ -4790,6 +4790,51 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
+        test("rank feature query") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
+              val popularDocument   = firstDocument.copy(intField = 24)
+              val unpopularDocument = secondDocument.copy(intField = 8)
+              val query             = rankFeature(TestDocument.intField)
+
+              def search[S](query: ElasticQueryType[S]) =
+                for {
+                  res       <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query))
+                  items     <- res.items
+                  documents <- res.documentAs[TestDocument]
+                } yield (documents, items.flatMap(_.score))
+
+              for {
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .bulk(
+                           ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, popularDocument),
+                           ElasticRequest.upsert[TestDocument](firstSearchIndex, secondDocumentId, unpopularDocument)
+                         )
+                         .refreshTrue
+                     )
+                defaultRes    <- search(query)
+                linearRes     <- search(query.linear)
+                logRes        <- search(query.log(4))
+                saturationRes <- search(query.saturation(8).boost(2.0).name("popularity"))
+                sigmoidRes    <- search(query.sigmoid(pivot = 8, exponent = 1))
+                expected       = Chunk(popularDocument, unpopularDocument)
+              } yield assert(defaultRes._1)(equalTo(expected)) &&
+                assert(linearRes)(equalTo((expected, Chunk(24.0, 8.0)))) &&
+                assert(logRes._1)(equalTo(expected)) &&
+                assert(saturationRes)(equalTo((expected, Chunk(1.5, 1.0)))) &&
+                assert(sigmoidRes)(equalTo((expected, Chunk(0.75, 0.5))))
+          }
+        } @@ around(
+          Elasticsearch.execute(
+            ElasticRequest.createIndex(
+              firstSearchIndex,
+              """{ "mappings": { "properties": { "intField": { "type": "rank_feature" } } } }"""
+            )
+          ),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
         test("regexp query without case insensitive") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
             (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
