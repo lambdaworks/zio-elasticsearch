@@ -89,7 +89,7 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
             ) &&
             assert(requests.last.body)(isSome(equalTo(Obj("scroll_id" -> Str("scroll-3")))))
         },
-        test("sends the search execution parameters with the first request, except terminate_after and timeout") {
+        test("sends the search execution parameters with the first request, except the ones of a single search") {
           val request =
             ElasticRequest
               .search(index, matchAll)
@@ -99,6 +99,7 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
               .searchType(SearchType.DfsQueryThenFetch)
               .terminateAfter(1)
               .timeout(1.second)
+              .trackTotalHits(true)
 
           for {
             backend  <- RecordingBackend.make(pages = 1)

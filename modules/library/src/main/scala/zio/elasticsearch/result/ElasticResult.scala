@@ -306,10 +306,23 @@ final class SearchResult private[elasticsearch] (
    */
   lazy val timedOut: UIO[Boolean] = ZIO.succeed(fullResponse.timedOut)
 
+  /**
+   * The number of documents that match the search. By default, Elasticsearch counts them accurately only up to 10,000,
+   * so a value of `10000` can be a lower bound. Use `totalHits` to find out whether it is one, and `trackTotalHits` of
+   * the request to change the limit. It fails with an [[ElasticException]] if the total hits are not tracked.
+   */
   lazy val total: IO[ElasticException, Long] =
     ZIO
       .fromOption(fullResponse.hits.total)
       .mapBoth(_ => new ElasticException("Total hits are not being tracked."), _.value)
+
+  /**
+   * The number of documents that match the search, together with whether it is a lower bound because the limit of the
+   * accurate count was reached, or `None` if the total hits are not tracked. The limit is 10,000 by default, use
+   * `trackTotalHits` of the request to change it. The relation does not tell whether the search was incomplete, so
+   * check `terminatedEarly` and `timedOut` too if the request limits the search.
+   */
+  lazy val totalHits: UIO[Option[TotalHits]] = ZIO.succeed(fullResponse.hits.total)
 }
 
 final class SearchAndAggregateResult private[elasticsearch] (
@@ -352,8 +365,21 @@ final class SearchAndAggregateResult private[elasticsearch] (
    */
   lazy val timedOut: UIO[Boolean] = ZIO.succeed(fullResponse.timedOut)
 
+  /**
+   * The number of documents that match the search. By default, Elasticsearch counts them accurately only up to 10,000,
+   * so a value of `10000` can be a lower bound. Use `totalHits` to find out whether it is one, and `trackTotalHits` of
+   * the request to change the limit. It fails with an [[ElasticException]] if the total hits are not tracked.
+   */
   lazy val total: IO[ElasticException, Long] =
     ZIO
       .fromOption(fullResponse.hits.total)
       .mapBoth(_ => new ElasticException("Total hits are not being tracked."), _.value)
+
+  /**
+   * The number of documents that match the search, together with whether it is a lower bound because the limit of the
+   * accurate count was reached, or `None` if the total hits are not tracked. The limit is 10,000 by default, use
+   * `trackTotalHits` of the request to change it. The relation does not tell whether the search was incomplete, so
+   * check `terminatedEarly` and `timedOut` too if the request limits the search.
+   */
+  lazy val totalHits: UIO[Option[TotalHits]] = ZIO.succeed(fullResponse.hits.total)
 }

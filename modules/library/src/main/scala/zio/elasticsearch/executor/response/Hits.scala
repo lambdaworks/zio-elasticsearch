@@ -17,10 +17,11 @@
 package zio.elasticsearch.executor.response
 
 import zio.Chunk
+import zio.elasticsearch.result.TotalHits
 import zio.json.{DeriveJsonDecoder, JsonDecoder, jsonField}
 
 private[elasticsearch] final case class Hits(
-  total: Option[Total],
+  total: Option[TotalHits],
   @jsonField("max_score")
   maxScore: Option[Double] = None,
   hits: Chunk[Hit]

@@ -110,7 +110,8 @@ trait Elasticsearch {
    *   the [[zio.elasticsearch.ElasticRequest.SearchRequest]] to aggregate the documents of. Only its query, `minScore`,
    *   `routing`, `preference`, `searchType` and `allowPartialSearchResults` are used. The options that affect the
    *   returned documents (e.g. `from`, `size` and `sort`) are ignored, since no documents are returned, and so are
-   *   `terminateAfter` and `timeout`, which would apply to each page separately and could silently skip buckets.
+   *   `terminateAfter` and `timeout`, which would apply to each page separately and could silently skip buckets, and
+   *   `trackTotalHits`, since the total hits are not returned.
    * @param aggregation
    *   the [[zio.elasticsearch.aggregation.CompositeAggregation]] to execute. Its `size` is the number of buckets
    *   fetched with each page (`10` by default in Elasticsearch), and its `after` key, if set, is the starting point of

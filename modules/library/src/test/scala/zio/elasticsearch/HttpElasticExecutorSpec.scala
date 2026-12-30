@@ -46,10 +46,13 @@ import zio.elasticsearch.result.{
   MultiSearchResult,
   ReindexResult,
   SearchAndAggregateResult,
+  SearchResult,
   Suggestion,
   TermSuggestOption,
   TermsAggregationBucketResult,
   TermsAggregationResult,
+  TotalHits,
+  TotalHitsRelation,
   UpdateByQueryResult,
   VersionConflictException
 }
@@ -821,6 +824,39 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
         assertZIO(result.flatMap(_.items).map(_.map(_.explanation)))(
           equalTo(Chunk(Some(Obj("value" -> Num(1), "description" -> Str("*:*"), "details" -> Arr()))))
         )
+      },
+      test("search and search + aggregate return the total hits with their relation") {
+        val request         = ElasticRequest.search(index = index, query = matchAll)
+        val searchResult    = Elasticsearch.execute(request)
+        val aggregateResult =
+          Elasticsearch.execute(request.aggregate(termsAggregation(name = "aggregation1", field = "name")))
+
+        assertZIO(searchResult.flatMap(_.totalHits))(isSome(equalTo(TotalHits(2, TotalHitsRelation.EqualTo)))) &&
+        assertZIO(searchResult.flatMap(_.total))(equalTo(2L)) &&
+        assertZIO(aggregateResult.flatMap(_.totalHits))(
+          isSome(equalTo(TotalHits(2, TotalHitsRelation.GreaterThanOrEqualTo)))
+        ) &&
+        assertZIO(aggregateResult.flatMap(_.total))(equalTo(2L))
+      },
+      test("total hits are not available when they are not tracked") {
+        val response = SearchWithAggregationsResponse(
+          pitId = None,
+          scrollId = None,
+          took = 1,
+          timedOut = false,
+          terminatedEarly = None,
+          shards = Shards(total = 1, successful = 1, failed = 0),
+          hits = Hits(total = None, hits = Chunk.empty),
+          aggregations = None,
+          suggest = None
+        )
+        val searchResult    = new SearchResult(Chunk.empty, Map.empty, response)
+        val aggregateResult = new SearchAndAggregateResult(Chunk.empty, Map.empty, Map.empty, response)
+
+        assertZIO(searchResult.totalHits)(isNone) &&
+        assertZIO(searchResult.total.exit)(fails(isSubtype[ElasticException](anything))) &&
+        assertZIO(aggregateResult.totalHits)(isNone) &&
+        assertZIO(aggregateResult.total.exit)(fails(isSubtype[ElasticException](anything)))
       },
       test("search + aggregate") {
         val terms                      = termsAggregation(name = "aggregation1", field = "name")

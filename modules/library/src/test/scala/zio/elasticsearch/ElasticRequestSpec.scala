@@ -1221,6 +1221,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
               .searchType(SearchType.DfsQueryThenFetch)
               .terminateAfter(100)
               .timeout(2.seconds)
+              .trackTotalHits(true)
 
           (searchReq, searchReq.aggregate(MaxAggregation)) match {
             case (searchReq: Search, searchAndAggReq: SearchAndAggregate) =>
@@ -1240,6 +1241,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
               .searchType(SearchType.DfsQueryThenFetch)
               .terminateAfter(100)
               .timeout(2.seconds)
+              .trackTotalHits(true)
 
           assert(searchRequest)(
             equalTo(
@@ -1253,7 +1255,8 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                   preference = Some("_local"),
                   searchType = Some(SearchType.DfsQueryThenFetch),
                   terminateAfter = Some(100),
-                  timeout = Some(2.seconds)
+                  timeout = Some(2.seconds),
+                  trackTotalHits = Some(Bool(true))
                 )
               )
             )
@@ -2026,6 +2029,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
               .routing(RoutingValue)
               .searchType(SearchType.DfsQueryThenFetch)
               .terminateAfter(10)
+              .trackTotalHits(false)
           ) match {
             case r: MultiSearch => r.body
           }
@@ -2038,7 +2042,7 @@ object ElasticRequestSpec extends ZIOSpecDefault {
                |{"index":"index"}
                |{"size":0,"aggs":{"aggregation":{"max":{"field":"intField"}}}}
                |{"index":"index","allow_partial_search_results":false,"preference":"_local","routing":"routing","search_type":"dfs_query_then_fetch"}
-               |{"query":{"range":{"intField":{"gte":10}}},"terminate_after":10}
+               |{"query":{"range":{"intField":{"gte":10}}},"terminate_after":10,"track_total_hits":false}
                |""".stripMargin
 
           assert(requestBody)(equalTo(expected))
@@ -2351,6 +2355,18 @@ object ElasticRequestSpec extends ZIOSpecDefault {
           assert(request.toJson)(equalTo(expected)) &&
           assert(request.aggregate(MaxAggregation).toJson)(
             equalTo(expected.merge(Obj("aggs" -> MaxAggregation.toJson)))
+          )
+        },
+        test("search and search + aggregate with track_total_hits as a boolean and as a limit") {
+          def expected(trackTotalHits: zio.json.ast.Json) =
+            Obj("query" -> Query.toJson(fieldPath = None), "track_total_hits" -> trackTotalHits)
+
+          assert(search(Index, Query).trackTotalHits(true).toJson)(equalTo(expected(Bool(true)))) &&
+          assert(search(Index, Query).trackTotalHits(false).toJson)(equalTo(expected(Bool(false)))) &&
+          assert(search(Index, Query).trackTotalHits(50000).toJson)(equalTo(expected(Num(50000)))) &&
+          assert(search(Index, Query).trackTotalHits(true).trackTotalHits(5).toJson)(equalTo(expected(Num(5)))) &&
+          assert(search(Index, Query, MaxAggregation).trackTotalHits(50000).toJson)(
+            equalTo(expected(Num(50000)).merge(Obj("aggs" -> MaxAggregation.toJson)))
           )
         },
         test("search timeout as an Elasticsearch time value") {

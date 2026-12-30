@@ -100,4 +100,29 @@ private[elasticsearch] trait HasSearchExecution[R <: HasSearchExecution[R]] {
    *   an instance of the [[zio.elasticsearch.ElasticRequest]] enriched with the `timeout` parameter.
    */
   def timeout(value: Duration): R
+
+  /**
+   * Sets whether the documents that match the search are counted accurately, no matter how many there are. By default,
+   * Elasticsearch counts them accurately only up to 10,000. Counting all of them can make the search slower. It is
+   * ignored when the request is streamed, because a stream does not return the total hits.
+   *
+   * @param value
+   *   should be `true` if all matching documents should be counted, `false` if they should not be counted at all, in
+   *   which case `totalHits` of the result is `None` and `total` fails
+   * @return
+   *   an instance of the [[zio.elasticsearch.ElasticRequest]] enriched with the `track_total_hits` parameter.
+   */
+  def trackTotalHits(value: Boolean): R
+
+  /**
+   * Sets the number up to which the documents that match the search are counted accurately, instead of the default of
+   * 10,000. If more documents match, `totalHits` of the result contains the limit as a lower bound. It is ignored when
+   * the request is streamed, because a stream does not return the total hits.
+   *
+   * @param limit
+   *   the number up to which the matching documents are counted accurately
+   * @return
+   *   an instance of the [[zio.elasticsearch.ElasticRequest]] enriched with the `track_total_hits` parameter.
+   */
+  def trackTotalHits(limit: Int): R
 }

@@ -109,6 +109,7 @@ object HttpExecutorCompositeStreamSpec extends ZIOSpecDefault {
             .suggest(termSuggester("suggester", "stringField", "text"))
             .terminateAfter(1)
             .timeout(1.second)
+            .trackTotalHits(true)
 
         run(request, aggregation, page(afterKey = None)).map { case (exit, requests) =>
           assert(exit)(succeeds(isEmpty)) &&
