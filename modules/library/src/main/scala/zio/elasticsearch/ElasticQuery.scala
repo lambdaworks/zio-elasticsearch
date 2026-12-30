@@ -17,7 +17,7 @@
 package zio.elasticsearch
 
 import zio.elasticsearch.ElasticPrimitive.ElasticPrimitive
-import zio.elasticsearch.data.{GeoPoint, GeoShape, IndexedShape}
+import zio.elasticsearch.data.{GeoPoint, GeoShape, IndexedShape, PinnedDocument}
 import zio.elasticsearch.query._
 import zio.elasticsearch.script.Script
 import zio.schema.Schema
@@ -1415,6 +1415,70 @@ object ElasticQuery {
    */
   final def parentId(childType: String, id: String): ParentIdQuery =
     ParentId(childType = childType, id = id, ignoreUnmapped = None)
+
+  /**
+   * Constructs a type-safe instance of [[zio.elasticsearch.query.PinnedQuery]] using the specified parameters.
+   * [[zio.elasticsearch.query.PinnedQuery]] returns the specified documents first, in the given order, followed by the
+   * documents that match the `organic` query.
+   *
+   * @param organic
+   *   the query that finds the documents returned after the pinned ones
+   * @param ids
+   *   the IDs of the documents to pin, without duplicates (Elasticsearch allows at most 100)
+   * @tparam S
+   *   document for which field query is executed. An implicit `Schema` instance must be in scope
+   * @return
+   *   an instance of [[zio.elasticsearch.query.PinnedQuery]] that represents the pinned query to be performed.
+   */
+  final def pinned[S: Schema](organic: ElasticQuery[S], ids: DocumentId*): PinnedQuery[S] =
+    Pinned[S](organic = organic, pinned = Left(Chunk.fromIterable(ids)), queryName = None)
+
+  /**
+   * Constructs an instance of [[zio.elasticsearch.query.PinnedQuery]] using the specified parameters.
+   * [[zio.elasticsearch.query.PinnedQuery]] returns the specified documents first, in the given order, followed by the
+   * documents that match the `organic` query.
+   *
+   * @param organic
+   *   the query that finds the documents returned after the pinned ones
+   * @param ids
+   *   the IDs of the documents to pin, without duplicates (Elasticsearch allows at most 100)
+   * @return
+   *   an instance of [[zio.elasticsearch.query.PinnedQuery]] that represents the pinned query to be performed.
+   */
+  final def pinned(organic: ElasticQuery[Any], ids: DocumentId*): PinnedQuery[Any] =
+    Pinned[Any](organic = organic, pinned = Left(Chunk.fromIterable(ids)), queryName = None)
+
+  /**
+   * Constructs a type-safe instance of [[zio.elasticsearch.query.PinnedQuery]] using the specified parameters.
+   * [[zio.elasticsearch.query.PinnedQuery]] returns the specified documents of specific indices first, in the given
+   * order, followed by the documents that match the `organic` query.
+   *
+   * @param organic
+   *   the query that finds the documents returned after the pinned ones
+   * @param documents
+   *   the documents to pin, without duplicates (Elasticsearch allows at most 100)
+   * @tparam S
+   *   document for which field query is executed. An implicit `Schema` instance must be in scope
+   * @return
+   *   an instance of [[zio.elasticsearch.query.PinnedQuery]] that represents the pinned query to be performed.
+   */
+  final def pinnedDocuments[S: Schema](organic: ElasticQuery[S], documents: PinnedDocument*): PinnedQuery[S] =
+    Pinned[S](organic = organic, pinned = Right(Chunk.fromIterable(documents)), queryName = None)
+
+  /**
+   * Constructs an instance of [[zio.elasticsearch.query.PinnedQuery]] using the specified parameters.
+   * [[zio.elasticsearch.query.PinnedQuery]] returns the specified documents of specific indices first, in the given
+   * order, followed by the documents that match the `organic` query.
+   *
+   * @param organic
+   *   the query that finds the documents returned after the pinned ones
+   * @param documents
+   *   the documents to pin, without duplicates (Elasticsearch allows at most 100)
+   * @return
+   *   an instance of [[zio.elasticsearch.query.PinnedQuery]] that represents the pinned query to be performed.
+   */
+  final def pinnedDocuments(organic: ElasticQuery[Any], documents: PinnedDocument*): PinnedQuery[Any] =
+    Pinned[Any](organic = organic, pinned = Right(Chunk.fromIterable(documents)), queryName = None)
 
   /**
    * Constructs a type-safe instance of [[zio.elasticsearch.query.PrefixQuery]] using the specified parameters.

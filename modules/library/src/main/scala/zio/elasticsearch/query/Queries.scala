@@ -18,11 +18,11 @@ package zio.elasticsearch.query
 
 import zio.Chunk
 import zio.elasticsearch.ElasticPrimitive._
-import zio.elasticsearch.Field
-import zio.elasticsearch.data.{GeoPoint, GeoShape, IndexedShape}
+import zio.elasticsearch.data.{GeoPoint, GeoShape, IndexedShape, PinnedDocument}
 import zio.elasticsearch.query.options._
 import zio.elasticsearch.query.sort.options.HasFormat
 import zio.elasticsearch.script.{Script => ScriptDefinition}
+import zio.elasticsearch.{DocumentId, Field}
 import zio.json.ast.Json
 import zio.json.ast.Json.{Arr, Obj}
 import zio.schema.Schema
@@ -2014,6 +2014,34 @@ private[elasticsearch] case object Unbounded extends LowerBound with UpperBound 
 
   private[elasticsearch] def toJson: Option[(String, Json)] =
     None
+}
+
+sealed trait PinnedQuery[S] extends ElasticQuery[S] with HasQueryName[PinnedQuery[S]]
+
+private[elasticsearch] final case class Pinned[S](
+  organic: ElasticQuery[S],
+  pinned: Either[Chunk[DocumentId], Chunk[PinnedDocument]],
+  queryName: Option[String]
+) extends PinnedQuery[S] { self =>
+
+  def name(value: String): PinnedQuery[S] =
+    self.copy(queryName = Some(value))
+
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
+    Obj(
+      "pinned" -> Obj(
+        Chunk(
+          Some(
+            pinned.fold(
+              ids => "ids"        -> Arr(ids.map(id => DocumentId.unwrap(id).toJson)),
+              documents => "docs" -> Arr(documents.map(_.toJson))
+            )
+          ),
+          Some("organic" -> organic.toJson(fieldPath)),
+          queryName.map("_name" -> _.toJson)
+        ).flatten
+      )
+    )
 }
 
 sealed trait PrefixQuery[S]
