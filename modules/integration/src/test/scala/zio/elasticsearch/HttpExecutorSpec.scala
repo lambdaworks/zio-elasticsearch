@@ -71,6 +71,7 @@ import zio.elasticsearch.query.{
   HasChildQuery,
   InnerHits,
   IntervalRule,
+  MatchQuery,
   MinimumShouldMatch,
   MultiMatchType,
   Operator,
@@ -4293,6 +4294,62 @@ object HttpExecutorSpec extends IntegrationSpec {
                         )
                 res <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(document)) && assert(res)(!Assertion.contains(secondDocument))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("match query with optional parameters") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
+              val brownDocument = firstDocument.copy(stringField = "quick brown")
+              val redDocument   = secondDocument.copy(stringField = "quick red")
+              val withAllParams = matches(TestDocument.stringField, "quick borwn")
+                .analyzer("standard")
+                .autoGenerateSynonymsPhraseQuery(false)
+                .boost(2.0)
+                .fuzziness(Fuzziness.Auto)
+                .fuzzyRewrite(RewriteMethod.TopTerms(10))
+                .fuzzyTranspositions(true)
+                .lenient(true)
+                .maxExpansions(10)
+                .minimumShouldMatch(2)
+                .name("match")
+                .operator(Operator.Or)
+                .prefixLength(1)
+                .zeroTermsQuery(ZeroTermsQuery.None)
+              val transposed    = matches(TestDocument.stringField, "borwn").fuzziness(Fuzziness.EditDistance.One)
+              val onlyStopWords = matches(TestDocument.stringField, "the").analyzer("stop")
+
+              def search[S](query: MatchQuery[S]) =
+                Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+
+              for {
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .bulk(
+                           ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, brownDocument),
+                           ElasticRequest.upsert[TestDocument](firstSearchIndex, secondDocumentId, redDocument)
+                         )
+                         .refreshTrue
+                     )
+                anyTerm               <- search(matches(TestDocument.stringField, "quick brown"))
+                allTerms              <- search(matches(TestDocument.stringField, "quick brown").operator(Operator.And))
+                allParams             <- search(withAllParams)
+                withTranspositions    <- search(transposed)
+                withoutTranspositions <- search(transposed.fuzzyTranspositions(false))
+                lenient               <- search(matches("intField", "text").lenient(true))
+                zeroTermsNone         <- search(onlyStopWords)
+                zeroTermsAll          <- search(onlyStopWords.zeroTermsQuery(ZeroTermsQuery.All))
+              } yield assert(anyTerm)(hasSameElements(List(brownDocument, redDocument))) &&
+                assert(allTerms)(equalTo(Chunk(brownDocument))) &&
+                assert(allParams)(equalTo(Chunk(brownDocument))) &&
+                assert(withTranspositions)(equalTo(Chunk(brownDocument))) &&
+                assert(withoutTranspositions)(isEmpty) &&
+                assert(lenient)(isEmpty) &&
+                assert(zeroTermsNone)(isEmpty) &&
+                assert(zeroTermsAll)(hasSameElements(List(brownDocument, redDocument)))
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),

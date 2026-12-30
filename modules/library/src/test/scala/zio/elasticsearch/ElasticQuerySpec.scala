@@ -1704,14 +1704,28 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           )
         },
         test("matches") {
-          val queryString     = matches("stringField", "test")
-          val queryBool       = matches("booleanField", true)
-          val queryInt        = matches("intField", 1)
-          val queryStringTs   = matches(TestDocument.stringField, "test")
-          val queryBoolTs     = matches(TestDocument.booleanField, true)
-          val queryIntTs      = matches(TestDocument.intField, 1)
-          val queryWithSuffix = matches(TestDocument.stringField.raw, "test")
-          val queryWithBoost  = matches(TestDocument.doubleField, 3.14)
+          val queryString        = matches("stringField", "test")
+          val queryBool          = matches("booleanField", true)
+          val queryInt           = matches("intField", 1)
+          val queryStringTs      = matches(TestDocument.stringField, "test")
+          val queryBoolTs        = matches(TestDocument.booleanField, true)
+          val queryIntTs         = matches(TestDocument.intField, 1)
+          val queryWithSuffix    = matches(TestDocument.stringField.raw, "test")
+          val queryDoubleTs      = matches(TestDocument.doubleField, 3.14)
+          val queryWithAllParams = matches(TestDocument.stringField, "this is a test")
+            .analyzer("standard")
+            .autoGenerateSynonymsPhraseQuery(false)
+            .boost(2.2)
+            .fuzziness(Fuzziness.Auto)
+            .fuzzyRewrite(RewriteMethod.TopTerms(10))
+            .fuzzyTranspositions(false)
+            .lenient(true)
+            .maxExpansions(20)
+            .minimumShouldMatch(2)
+            .name("match")
+            .operator(Operator.And)
+            .prefixLength(1)
+            .zeroTermsQuery(ZeroTermsQuery.All)
 
           assert(queryString)(equalTo(Match[Any, String](field = "stringField", value = "test"))) &&
           assert(queryBool)(equalTo(Match[Any, Boolean](field = "booleanField", value = true))) &&
@@ -1726,8 +1740,29 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryWithSuffix)(
             equalTo(Match[TestDocument, String](field = "stringField.raw", value = "test"))
           ) &&
-          assert(queryWithBoost)(
+          assert(queryDoubleTs)(
             equalTo(Match[TestDocument, Double](field = "doubleField", value = 3.14))
+          ) &&
+          assert(queryWithAllParams)(
+            equalTo(
+              Match[TestDocument, String](
+                field = "stringField",
+                value = "this is a test",
+                analyzer = Some("standard"),
+                autoGenerateSynonymsPhraseQuery = Some(false),
+                boost = Some(2.2),
+                fuzziness = Some(Fuzziness.Auto),
+                fuzzyRewrite = Some(RewriteMethod.TopTerms(10)),
+                fuzzyTranspositions = Some(false),
+                lenient = Some(true),
+                maxExpansions = Some(20),
+                minimumShouldMatch = Some(MinimumShouldMatch.Count(2)),
+                operator = Some(Operator.And),
+                prefixLength = Some(1),
+                queryName = Some("match"),
+                zeroTermsQuery = Some(ZeroTermsQuery.All)
+              )
+            )
           )
         },
         test("matchNone") {
@@ -5194,9 +5229,26 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(query.toJson(fieldPath = None))(equalTo(expected.toJson))
         },
         test("matches") {
-          val query         = matches("testField", true)
-          val queryTsInt    = matches(TestDocument.intField, 39)
-          val queryTsString = matches(TestDocument.stringField, "test")
+          val query                    = matches("testField", true)
+          val queryTsInt               = matches(TestDocument.intField, 39)
+          val queryTsString            = matches(TestDocument.stringField, "test")
+          val queryWithNumberAndOption = matches(TestDocument.intField, 39).boost(2.0)
+          val queryWithAllParams       = matches(TestDocument.stringField, "this is a test")
+            .analyzer("standard")
+            .autoGenerateSynonymsPhraseQuery(false)
+            .boost(2.2)
+            .fuzziness(Fuzziness.Auto)
+            .fuzzyRewrite(RewriteMethod.TopTerms(10))
+            .fuzzyTranspositions(false)
+            .lenient(true)
+            .maxExpansions(20)
+            .minimumShouldMatch(2)
+            .name("match")
+            .operator(Operator.And)
+            .prefixLength(1)
+            .zeroTermsQuery(ZeroTermsQuery.All)
+          val queryInNested =
+            nested(TestDocument.subDocumentList, matches(TestSubDocument.stringField, "test").operator(Operator.Or))
 
           val expected =
             """
@@ -5225,9 +5277,82 @@ object ElasticQuerySpec extends ZIOSpecDefault {
               |}
               |""".stripMargin
 
+          val expectedWithNumberAndOption =
+            """
+              |{
+              |  "match": {
+              |    "intField": {
+              |      "query": 39,
+              |      "boost": 2.0
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithAllParams =
+            """
+              |{
+              |  "match": {
+              |    "stringField": {
+              |      "query": "this is a test",
+              |      "analyzer": "standard",
+              |      "auto_generate_synonyms_phrase_query": false,
+              |      "boost": 2.2,
+              |      "fuzziness": "AUTO",
+              |      "fuzzy_rewrite": "top_terms_10",
+              |      "fuzzy_transpositions": false,
+              |      "lenient": true,
+              |      "max_expansions": 20,
+              |      "minimum_should_match": 2,
+              |      "operator": "and",
+              |      "prefix_length": 1,
+              |      "_name": "match",
+              |      "zero_terms_query": "all"
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedInNested =
+            """
+              |{
+              |  "nested": {
+              |    "path": "subDocumentList",
+              |    "query": {
+              |      "match": {
+              |        "subDocumentList.stringField": {
+              |          "query": "test",
+              |          "operator": "or"
+              |        }
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
           assert(query.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
           assert(queryTsInt.toJson(fieldPath = None))(equalTo(expectedTsInt.toJson)) &&
-          assert(queryTsString.toJson(fieldPath = None))(equalTo(expectedTsString.toJson))
+          assert(queryTsString.toJson(fieldPath = None))(equalTo(expectedTsString.toJson)) &&
+          assert(queryWithNumberAndOption.toJson(fieldPath = None))(equalTo(expectedWithNumberAndOption.toJson)) &&
+          assert(queryWithAllParams.toJson(fieldPath = None))(equalTo(expectedWithAllParams.toJson)) &&
+          assert(queryInNested.toJson(fieldPath = None))(equalTo(expectedInNested.toJson))
+        },
+        test("matches with every rewrite method") {
+          def rewriteJson(method: RewriteMethod) =
+            matches("stringField", "test").fuzzyRewrite(method).toJson(fieldPath = None)
+
+          def expected(method: String) =
+            s"""{ "match": { "stringField": { "query": "test", "fuzzy_rewrite": "$method" } } }""".toJson
+
+          assert(rewriteJson(RewriteMethod.ConstantScore))(equalTo(expected("constant_score"))) &&
+          assert(rewriteJson(RewriteMethod.ConstantScoreBlended))(equalTo(expected("constant_score_blended"))) &&
+          assert(rewriteJson(RewriteMethod.ConstantScoreBoolean))(equalTo(expected("constant_score_boolean"))) &&
+          assert(rewriteJson(RewriteMethod.ScoringBoolean))(equalTo(expected("scoring_boolean"))) &&
+          assert(rewriteJson(RewriteMethod.TopTerms(5)))(equalTo(expected("top_terms_5"))) &&
+          assert(rewriteJson(RewriteMethod.TopTermsBlendedFreqs(5)))(
+            equalTo(expected("top_terms_blended_freqs_5"))
+          ) &&
+          assert(rewriteJson(RewriteMethod.TopTermsBoost(5)))(equalTo(expected("top_terms_boost_5")))
         },
         test("matchNone") {
           val expected =
