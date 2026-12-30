@@ -67,4 +67,14 @@ import zio.elasticsearch._
 val requestWithRouting: BulkRequest = bulk(requests = create(index = index, doc = document1), upsert(index = index, id = DocumentId("111"), doc = document2)).routing(Routing("routing"))
 ```
 
+Elasticsearch executes the operations of a bulk independently, so some can fail while others succeed. The returned `BulkResponse` has `errors` set to `true` if any operation failed, and contains one item per operation, in the order of the requests:
+```scala
+import zio.elasticsearch.executor.response.BulkResponseItem
+
+val failedItems: Task[Chunk[BulkResponseItem]] =
+  Elasticsearch.execute(request).map(_.items.filter(_.error.isDefined))
+```
+
+The `error` of a failed item contains its `type`, the `reason` if Elasticsearch provided one, and the `causedBy` error, which often holds the actual reason of mapping errors. The `id` of an item is `None` when a `create` without an ID failed before Elasticsearch generated one, for example because its index is closed.
+
 You can find more information about `Bulk` request [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/docs-bulk.html).

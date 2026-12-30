@@ -18,6 +18,7 @@ package zio.elasticsearch
 
 import zio.Chunk
 import zio.elasticsearch.executor.response.{BulkOperation, BulkResponse, BulkResponseItem, Error, Shards}
+import zio.elasticsearch.result.ErrorCause
 import zio.json.DecoderOps
 import zio.test.Assertion.{equalTo, isLeft, isRight}
 import zio.test.{Spec, TestEnvironment, ZIOSpecDefault, assert}
@@ -55,7 +56,7 @@ object BulkResponseSpec extends ZIOSpecDefault {
             BulkResponseItem(
               operation = operation,
               index = "index",
-              id = id,
+              id = Some(id),
               version = Some(version),
               result = Some(result),
               shards = None,
@@ -106,7 +107,7 @@ object BulkResponseSpec extends ZIOSpecDefault {
                 BulkResponseItem(
                   operation = BulkOperation.Update,
                   index = "index",
-                  id = "1",
+                  id = Some("1"),
                   version = None,
                   result = None,
                   shards = None,
@@ -114,16 +115,96 @@ object BulkResponseSpec extends ZIOSpecDefault {
                   error = Some(
                     Error(
                       `type` = "document_missing_exception",
-                      reason = "[1]: document missing",
+                      reason = Some("[1]: document missing"),
                       indexUuid = Some("uuid"),
                       shard = Some("0"),
-                      index = Some("index")
+                      index = Some("index"),
+                      causedBy = None
                     )
                   )
                 )
               )
             )
           )
+        },
+        test("items without an id or an error reason next to a successful item") {
+          val json =
+            """
+              |{
+              |  "took": 5,
+              |  "errors": true,
+              |  "items": [
+              |    {
+              |      "create": {
+              |        "_index": "closed",
+              |        "_id": null,
+              |        "status": 400,
+              |        "error": { "type": "index_closed_exception", "reason": "closed" }
+              |      }
+              |    },
+              |    {
+              |      "index": {
+              |        "_index": "index",
+              |        "_id": "1",
+              |        "status": 500,
+              |        "error": { "type": "null_pointer_exception", "reason": null }
+              |      }
+              |    },
+              |    { "create": { "_index": "index", "_id": "2", "_version": 1, "result": "created", "status": 201 } }
+              |  ]
+              |}
+              |""".stripMargin
+
+          def error(errorType: String, reason: Option[String]) =
+            Error(`type` = errorType, reason = reason, indexUuid = None, shard = None, index = None, causedBy = None)
+
+          assert(json.fromJson[BulkResponse].map(_.items.map(item => (item.id, item.status, item.error))))(
+            isRight(
+              equalTo(
+                Chunk(
+                  (None, Some(400), Some(error("index_closed_exception", Some("closed")))),
+                  (Some("1"), Some(500), Some(error("null_pointer_exception", None))),
+                  (Some("2"), Some(201), None)
+                )
+              )
+            )
+          )
+        },
+        test("the cause of an error") {
+          val json =
+            """
+              |{
+              |  "type": "document_parsing_exception",
+              |  "reason": "failed to parse field [age] of type [integer]",
+              |  "caused_by": {
+              |    "type": "illegal_argument_exception",
+              |    "reason": null,
+              |    "caused_by": { "type": "number_format_exception", "reason": "For input string: \"abc\"" }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expected =
+            ErrorCause(
+              `type` = "illegal_argument_exception",
+              reason = None,
+              index = None,
+              causedBy = Some(
+                ErrorCause(
+                  `type` = "number_format_exception",
+                  reason = Some("For input string: \"abc\""),
+                  index = None,
+                  causedBy = None
+                )
+              )
+            )
+
+          assert(json.fromJson[Error].map(_.causedBy))(isRight(equalTo(Option(expected))))
+        },
+        test("an error with a cause that cannot be read") {
+          val json = """{ "type": "exception", "reason": "failed", "caused_by": { "reason": "unknown" } }"""
+
+          assert(json.fromJson[Error].map(_.causedBy))(isRight(equalTo(Option.empty[ErrorCause])))
         },
         test("a version larger than an Int") {
           val json = """{ "index": { "_index": "index", "_id": "1", "_version": 3000000000 } }"""

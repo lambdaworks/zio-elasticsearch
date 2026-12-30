@@ -105,7 +105,7 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
               BulkResponseItem(
                 operation = BulkOperation.Create,
                 index = "repositories",
-                id = "123",
+                id = Some("123"),
                 version = Some(1L),
                 result = Some("created"),
                 shards = Some(Shards(total = 1, successful = 1, failed = 0)),
@@ -129,7 +129,7 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
               BulkResponseItem(
                 operation = BulkOperation.Update,
                 index = "repositories",
-                id = "123",
+                id = Some("123"),
                 version = None,
                 result = None,
                 shards = None,
@@ -137,10 +137,11 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
                 error = Some(
                   Error(
                     `type` = "mapper_parsing_exception",
-                    reason = "failed to parse field [name] of type [integer]",
+                    reason = Some("failed to parse field [name] of type [integer]"),
                     indexUuid = None,
                     shard = None,
-                    index = None
+                    index = None,
+                    causedBy = None
                   )
                 )
               )
@@ -548,10 +549,11 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
             id = documentId,
             error = Error(
               `type` = "index_not_found_exception",
-              reason = "no such index [missing-index]",
+              reason = Some("no such index [missing-index]"),
               indexUuid = Some("_na_"),
               shard = None,
-              index = Some("missing-index")
+              index = Some("missing-index"),
+              causedBy = None
             )
           )
 
@@ -609,16 +611,23 @@ object HttpElasticExecutorSpec extends SttpBackendStubSpec {
               status = 404,
               error = Error(
                 `type` = "index_not_found_exception",
-                reason = "no such index [missing-index]",
+                reason = Some("no such index [missing-index]"),
                 indexUuid = Some("_na_"),
                 shard = None,
-                index = Some("missing-index")
+                index = Some("missing-index"),
+                causedBy = None
               )
             ),
             MultiSearchItem.Failed(
               status = 500,
-              error =
-                Error(`type` = "null_pointer_exception", reason = "", indexUuid = None, shard = None, index = None)
+              error = Error(
+                `type` = "null_pointer_exception",
+                reason = None,
+                indexUuid = None,
+                shard = None,
+                index = None,
+                causedBy = None
+              )
             )
           )
 

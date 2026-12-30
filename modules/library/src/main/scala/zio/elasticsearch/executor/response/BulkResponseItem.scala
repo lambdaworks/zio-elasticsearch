@@ -24,6 +24,8 @@ import zio.json.{DeriveJsonDecoder, JsonDecoder, jsonField}
  *
  * @param operation
  *   the operation the item belongs to
+ * @param id
+ *   the document id. It is empty when a create request without an id failed before Elasticsearch generated one
  * @param version
  *   the document version after the operation, if it succeeded
  * @param error
@@ -32,7 +34,7 @@ import zio.json.{DeriveJsonDecoder, JsonDecoder, jsonField}
 final case class BulkResponseItem private[elasticsearch] (
   operation: BulkOperation,
   index: String,
-  id: String,
+  id: Option[String],
   version: Option[Long],
   result: Option[String],
   shards: Option[Shards],
@@ -59,7 +61,7 @@ private[response] final case class BulkResponseItemFields(
   @jsonField("_index")
   index: String,
   @jsonField("_id")
-  id: String,
+  id: Option[String],
   @jsonField("_version")
   version: Option[Long],
   result: Option[String],

@@ -17,6 +17,8 @@
 package zio.elasticsearch.executor.response
 
 import zio.Chunk
+import zio.elasticsearch.executor.response.Error.causedByDecoder
+import zio.elasticsearch.result.ErrorCause
 import zio.json.ast.Json
 import zio.json.{DeriveJsonDecoder, JsonDecoder, jsonField}
 
@@ -38,18 +40,21 @@ private[elasticsearch] final case class MultiSearchResponseErrorCause(
   @jsonField("index_uuid")
   indexUuid: Option[String],
   shard: Option[Json],
-  index: Option[String]
+  index: Option[String],
+  @jsonField("caused_by")
+  causedBy: Option[ErrorCause]
 ) {
   lazy val toError: Error =
     Error(
       `type` = `type`,
-      reason = reason.getOrElse(""),
+      reason = reason,
       indexUuid = indexUuid,
       shard = shard.map {
         case Json.Str(value) => value
         case other           => other.toString
       },
-      index = index
+      index = index,
+      causedBy = causedBy
     )
 }
 

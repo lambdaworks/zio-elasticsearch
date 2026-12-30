@@ -6729,6 +6729,29 @@ object HttpExecutorSpec extends IntegrationSpec {
                 )
           }
         },
+        test("return the item of a closed index next to a successful item") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            for {
+              _   <- Elasticsearch.execute(ElasticRequest.createIndex(closedIndex))
+              _   <- Elasticsearch.execute(ElasticRequest.closeIndex(closedIndex))
+              res <- Elasticsearch.execute(
+                       ElasticRequest
+                         .bulk(
+                           ElasticRequest.create[TestDocument](closedIndex, document),
+                           ElasticRequest.create[TestDocument](index, documentId, document)
+                         )
+                         .refreshTrue
+                     )
+              doc <- Elasticsearch.execute(ElasticRequest.getById(index, documentId)).documentAs[TestDocument]
+            } yield assert(res.errors)(isTrue) &&
+              assert(res.items.map(_.id))(equalTo(Chunk(None, Some(DocumentId.unwrap(documentId))))) &&
+              assert(res.items.map(_.error.map(_.`type`)))(equalTo(Chunk(Some("index_closed_exception"), None))) &&
+              assert(doc)(isSome(equalTo(document)))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.deleteIndex(closedIndex)).ignore,
+          Elasticsearch.execute(ElasticRequest.deleteIndex(closedIndex)).orDie
+        ),
         test("execute bulk update or create") {
           checkOnce(genDocumentId, genDocumentId, genTestDocument, genTestDocument) {
             (firstDocumentId, secondDocumentId, firstDocument, secondDocument) =>
