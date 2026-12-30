@@ -20,7 +20,15 @@ import zio.elasticsearch.ElasticAggregation._
 import zio.elasticsearch.ElasticCollapse.collapse
 import zio.elasticsearch.ElasticHighlight.highlight
 import zio.elasticsearch.ElasticIntervalRule._
-import zio.elasticsearch.ElasticMapping.{dateProperty, keywordProperty, longProperty, nestedProperty, textProperty}
+import zio.elasticsearch.ElasticMapping.{
+  dateProperty,
+  geoPointProperty,
+  keywordProperty,
+  longProperty,
+  mapping,
+  nestedProperty,
+  textProperty
+}
 import zio.elasticsearch.ElasticQuery.{contains => _, _}
 import zio.elasticsearch.ElasticSort.sortBy
 import zio.elasticsearch.ElasticSuggester.{completionSuggester, phraseSuggester, termSuggester}
@@ -67,6 +75,7 @@ import zio.elasticsearch.query.{
   FunctionScoreBoostMode,
   FunctionScoreFunction,
   Fuzziness,
+  GeoHash,
   GeoShapeQuery,
   HasChildQuery,
   InnerHits,
@@ -4525,6 +4534,62 @@ object HttpExecutorSpec extends IntegrationSpec {
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("distance feature query") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
+              val date         = LocalDate.parse("2020-10-10")
+              val point        = GeoPoint(20.0, 20.0)
+              val nearDocument = firstDocument.copy(dateField = date, geoPointField = point)
+              val farDocument  =
+                secondDocument.copy(dateField = date.minusDays(2), geoPointField = GeoPoint(40.0, 40.0))
+
+              def search[S](query: ElasticQueryType[S]) =
+                for {
+                  res       <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query))
+                  items     <- res.items
+                  documents <- res.documentAs[TestDocument]
+                } yield (documents, items.flatMap(_.score))
+
+              for {
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .bulk(
+                           ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, nearDocument),
+                           ElasticRequest.upsert[TestDocument](firstSearchIndex, secondDocumentId, farDocument)
+                         )
+                         .refreshTrue
+                     )
+                // Elasticsearch rounds an origin without a time up to the end of the day, so the near document is a day away
+                dateRes    <- search(distanceFeature(TestDocument.dateField, date, 1.day).boost(2.0).name("recency"))
+                instantRes <- search(
+                                distanceFeature(
+                                  TestDocument.dateField,
+                                  date.atStartOfDay.toInstant(ZoneOffset.UTC),
+                                  2.days
+                                )
+                              )
+                dateMathRes <- search(distanceFeature(TestDocument.dateField, "2020-10-10T00:00:00.000||-2d", 2.days))
+                geoPointRes <- search(distanceFeature(TestDocument.geoPointField, point, Distance(200, Kilometers)))
+                geoHashRes  <-
+                  search(
+                    distanceFeature(TestDocument.geoPointField, GeoHash("s7w1z0gs3y0z"), Distance(200, Kilometers))
+                  )
+              } yield assert(dateRes)(equalTo((Chunk(nearDocument, farDocument), Chunk(1.0, 0.5)))) &&
+                assert(instantRes)(equalTo((Chunk(nearDocument, farDocument), Chunk(1.0, 0.5)))) &&
+                assert(dateMathRes)(equalTo((Chunk(farDocument, nearDocument), Chunk(1.0, 0.5)))) &&
+                assert(geoPointRes._1)(equalTo(Chunk(nearDocument, farDocument))) &&
+                assert(geoHashRes._1)(equalTo(Chunk(nearDocument, farDocument)))
+          }
+        } @@ around(
+          Elasticsearch.execute(
+            ElasticRequest.createIndex(
+              firstSearchIndex,
+              mapping(dateProperty(TestDocument.dateField), geoPointProperty(TestDocument.geoPointField))
+            )
+          ),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("multi match query") {

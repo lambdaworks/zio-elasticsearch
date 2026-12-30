@@ -27,7 +27,9 @@ import zio.json.ast.Json
 import zio.json.ast.Json.{Arr, Obj}
 import zio.schema.Schema
 
-import java.time.ZoneId
+import java.time.format.{DateTimeFormatter, DateTimeFormatterBuilder}
+import java.time.temporal.{ChronoField, Temporal}
+import java.time.{Instant, ZoneId, ZoneOffset}
 
 sealed trait ElasticQuery[-S] { self =>
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json
@@ -357,6 +359,60 @@ private[elasticsearch] final case class DisjunctionMax[S](
       ).collect { case Some(obj) => obj }
     Obj("dis_max" -> Obj(disMaxFields))
   }
+}
+
+sealed trait DistanceFeatureQuery[S]
+    extends ElasticQuery[S]
+    with HasBoost[DistanceFeatureQuery[S]]
+    with HasQueryName[DistanceFeatureQuery[S]]
+
+private[elasticsearch] final case class DistanceFeature[S](
+  field: String,
+  origin: String,
+  pivot: String,
+  boost: Option[Double],
+  queryName: Option[String]
+) extends DistanceFeatureQuery[S] { self =>
+
+  def boost(value: Double): DistanceFeatureQuery[S] =
+    self.copy(boost = Some(value))
+
+  def name(value: String): DistanceFeatureQuery[S] =
+    self.copy(queryName = Some(value))
+
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
+    Obj(
+      "distance_feature" -> Obj(
+        Chunk(
+          Some("field"  -> withPath(fieldPath, field).toJson),
+          Some("origin" -> origin.toJson),
+          Some("pivot"  -> pivot.toJson),
+          boost.map("boost" -> _.toJson),
+          queryName.map("_name" -> _.toJson)
+        ).flatten
+      )
+    )
+}
+
+private[elasticsearch] object DistanceFeature {
+
+  // Elasticsearch rounds the missing parts of the origin up, so the fraction of a second is always written in full.
+  // Otherwise, `10:15:30` would be read as `10:15:30.999`.
+  private final val DateTimeFormat: DateTimeFormatter =
+    new DateTimeFormatterBuilder()
+      .append(DateTimeFormatter.ISO_LOCAL_DATE)
+      .appendPattern("'T'HH:mm:ss")
+      .appendFraction(ChronoField.NANO_OF_SECOND, 9, 9, true)
+      .optionalStart()
+      .appendOffsetId()
+      .toFormatter
+
+  def encodeOrigin(origin: Temporal): String =
+    origin match {
+      case instant: Instant                                             => DateTimeFormat.format(instant.atOffset(ZoneOffset.UTC))
+      case dateTime if dateTime.isSupported(ChronoField.NANO_OF_SECOND) => DateTimeFormat.format(dateTime)
+      case date                                                         => date.toString
+    }
 }
 
 sealed trait ExistsQuery[S] extends ElasticQuery[S] with HasBoost[ExistsQuery[S]] with HasQueryName[ExistsQuery[S]]
