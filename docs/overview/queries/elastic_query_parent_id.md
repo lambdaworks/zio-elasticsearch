@@ -19,4 +19,10 @@ To ignore an unmapped `childType` and return no documents instead of an error, u
 val queryWithIgnoreUnmapped: ParentIdQuery = parentId(childType = "answer", id = "1").ignoreUnmapped(true)
 ```
 
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: ParentIdQuery =
+  parentId(childType = "answer", id = "1").name("name")
+```
+
 You can find more information about `ParentId` query [here](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-parent-id-query).

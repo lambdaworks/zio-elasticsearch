@@ -44,6 +44,12 @@ val queryWithCaseInsensitiveFalse: WildcardQuery[Document] = contains(field = Do
 val queryWithCaseInsensitiveTrue: WildcardQuery[Document] = contains(field = Document.name, value = "a").caseInsensitiveTrue
 ```
 
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: WildcardQuery[Document] =
+  contains(field = Document.name, value = "a").name("name")
+```
+
 If you want to change the `rewrite`, you can use the `rewrite` method:
 ```scala
 import zio.elasticsearch.query.RewriteMethod

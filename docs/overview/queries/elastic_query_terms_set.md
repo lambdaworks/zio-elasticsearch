@@ -42,4 +42,10 @@ val queryWithBoostAndMinimumShouldMatchField: TermsSetQuery[Any] = termsSet(fiel
 val queryWithBoostAndMinimumShouldMatchScript: TermsSetQuery[Any] = termsSetScript(field = "booleanField", minimumShouldMatchScript = Script("doc['intField'].value"), terms = true, false).boost(2.0)
 ```
 
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: TermsSetQuery[Document] =
+  termsSet(field = Document.name, minimumShouldMatchField = Document.intField, terms = "a", "b", "c").name("name")
+```
+
 You can find more information about `TermsSet` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-terms-set-query.html).

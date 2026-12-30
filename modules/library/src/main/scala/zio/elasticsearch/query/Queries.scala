@@ -33,7 +33,11 @@ sealed trait ElasticQuery[-S] { self =>
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json
 }
 
-sealed trait BoolQuery[S] extends ElasticQuery[S] with HasBoost[BoolQuery[S]] with HasMinimumShouldMatch[BoolQuery[S]] {
+sealed trait BoolQuery[S]
+    extends ElasticQuery[S]
+    with HasBoost[BoolQuery[S]]
+    with HasMinimumShouldMatch[BoolQuery[S]]
+    with HasQueryName[BoolQuery[S]] {
 
   /**
    * Adds specified `filter` queries to the [[zio.elasticsearch.query.BoolQuery]]. These queries must appear in matching
@@ -138,7 +142,8 @@ private[elasticsearch] final case class Bool[S](
   mustNot: Chunk[ElasticQuery[S]],
   should: Chunk[ElasticQuery[S]],
   boost: Option[Double],
-  minimumShouldMatch: Option[MinimumShouldMatch]
+  minimumShouldMatch: Option[MinimumShouldMatch],
+  queryName: Option[String] = None
 ) extends BoolQuery[S] { self =>
 
   def boost(value: Double): BoolQuery[S] =
@@ -165,6 +170,9 @@ private[elasticsearch] final case class Bool[S](
   def mustNot(queries: ElasticQuery[Any]*): BoolQuery[S] =
     self.copy(mustNot = mustNot ++ queries)
 
+  def name(value: String): BoolQuery[S] =
+    self.copy(queryName = Some(value))
+
   def should[S1 <: S: Schema](queries: ElasticQuery[S1]*): BoolQuery[S1] =
     self.copy(should = should ++ queries)
 
@@ -179,27 +187,34 @@ private[elasticsearch] final case class Bool[S](
         if (mustNot.nonEmpty) Some("must_not" -> Arr(mustNot.map(_.toJson(fieldPath)))) else None,
         if (should.nonEmpty) Some("should" -> Arr(should.map(_.toJson(fieldPath)))) else None,
         boost.map("boost" -> _.toJson),
-        minimumShouldMatch.map("minimum_should_match" -> _.toJson)
+        minimumShouldMatch.map("minimum_should_match" -> _.toJson),
+        queryName.map("_name" -> _.toJson)
       ).collect { case Some(obj) => obj }
 
     Obj("bool" -> Obj(boolFields))
   }
 }
 
-sealed trait BoostingQuery[S] extends ElasticQuery[S]
+sealed trait BoostingQuery[S] extends ElasticQuery[S] with HasQueryName[BoostingQuery[S]]
 
 private[elasticsearch] final case class Boosting[S](
   negativeBoost: Double,
   negativeQuery: ElasticQuery[S],
-  positiveQuery: ElasticQuery[S]
+  positiveQuery: ElasticQuery[S],
+  queryName: Option[String] = None
 ) extends BoostingQuery[S] { self =>
+
+  def name(value: String): BoostingQuery[S] =
+    self.copy(queryName = Some(value))
 
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json = {
     val negativeBoostJson = Obj("negative_boost" -> negativeBoost.toJson)
     val negativeQueryJson = Obj("negative" -> negativeQuery.toJson(fieldPath))
     val positiveQueryJson = Obj("positive" -> positiveQuery.toJson(fieldPath))
 
-    Obj("boosting" -> (negativeBoostJson merge negativeQueryJson merge positiveQueryJson))
+    val nameJson = Obj(Chunk.fromIterable(queryName.map("_name" -> _.toJson)))
+
+    Obj("boosting" -> (negativeBoostJson merge negativeQueryJson merge positiveQueryJson merge nameJson))
   }
 }
 
@@ -280,22 +295,33 @@ private[elasticsearch] final case class CombinedFields[S](
     )
 }
 
-sealed trait ConstantScoreQuery[S] extends ElasticQuery[S] with HasBoost[ConstantScoreQuery[S]]
+sealed trait ConstantScoreQuery[S]
+    extends ElasticQuery[S]
+    with HasBoost[ConstantScoreQuery[S]]
+    with HasQueryName[ConstantScoreQuery[S]]
 
-private[elasticsearch] final case class ConstantScore[S](query: ElasticQuery[S], boost: Option[Double])
-    extends ConstantScoreQuery[S] { self =>
+private[elasticsearch] final case class ConstantScore[S](
+  query: ElasticQuery[S],
+  boost: Option[Double],
+  queryName: Option[String] = None
+) extends ConstantScoreQuery[S] { self =>
 
   def boost(value: Double): ConstantScoreQuery[S] =
     self.copy(boost = Some(value))
 
+  def name(value: String): ConstantScoreQuery[S] =
+    self.copy(queryName = Some(value))
+
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json = {
     val boostJson = boost.fold(Obj())(b => Obj("boost" -> b.toJson))
 
-    Obj("constant_score" -> (Obj("filter" -> query.toJson(fieldPath)) merge boostJson))
+    val nameJson = Obj(Chunk.fromIterable(queryName.map("_name" -> _.toJson)))
+
+    Obj("constant_score" -> (Obj("filter" -> query.toJson(fieldPath)) merge boostJson merge nameJson))
   }
 }
 
-sealed trait DisjunctionMaxQuery[S] extends ElasticQuery[S] {
+sealed trait DisjunctionMaxQuery[S] extends ElasticQuery[S] with HasQueryName[DisjunctionMaxQuery[S]] {
 
   /**
    * Sets the `tieBreaker` parameter for the [[zio.elasticsearch.query.DisjunctionMaxQuery]]. The `tieBreaker` value is
@@ -312,8 +338,12 @@ sealed trait DisjunctionMaxQuery[S] extends ElasticQuery[S] {
 
 private[elasticsearch] final case class DisjunctionMax[S](
   queries: Chunk[ElasticQuery[S]],
-  tieBreaker: Option[Double]
+  tieBreaker: Option[Double],
+  queryName: Option[String] = None
 ) extends DisjunctionMaxQuery[S] { self =>
+
+  def name(value: String): DisjunctionMaxQuery[S] =
+    self.copy(queryName = Some(value))
 
   def tieBreaker(value: Double): DisjunctionMaxQuery[S] =
     self.copy(tieBreaker = Some(value))
@@ -322,23 +352,33 @@ private[elasticsearch] final case class DisjunctionMax[S](
     val disMaxFields =
       Chunk(
         Some("queries" -> Arr(queries.map(_.toJson(fieldPath)))),
-        tieBreaker.map("tie_breaker" -> _.toJson)
+        tieBreaker.map("tie_breaker" -> _.toJson),
+        queryName.map("_name" -> _.toJson)
       ).collect { case Some(obj) => obj }
     Obj("dis_max" -> Obj(disMaxFields))
   }
 }
 
-sealed trait ExistsQuery[S] extends ElasticQuery[S] with HasBoost[ExistsQuery[S]]
+sealed trait ExistsQuery[S] extends ElasticQuery[S] with HasBoost[ExistsQuery[S]] with HasQueryName[ExistsQuery[S]]
 
-private[elasticsearch] final case class Exists[S](field: String, boost: Option[Double]) extends ExistsQuery[S] { self =>
+private[elasticsearch] final case class Exists[S](
+  field: String,
+  boost: Option[Double],
+  queryName: Option[String] = None
+) extends ExistsQuery[S] { self =>
 
   def boost(value: Double): ExistsQuery[S] =
     self.copy(boost = Some(value))
 
+  def name(value: String): ExistsQuery[S] =
+    self.copy(queryName = Some(value))
+
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json = {
     val boostJson = boost.fold(Obj())(b => Obj("boost" -> b.toJson))
 
-    Obj("exists" -> (Obj("field" -> withPath(fieldPath, field).toJson) merge boostJson))
+    val nameJson = Obj(Chunk.fromIterable(queryName.map("_name" -> _.toJson)))
+
+    Obj("exists" -> (Obj("field" -> withPath(fieldPath, field).toJson) merge boostJson merge nameJson))
   }
 }
 
@@ -383,7 +423,10 @@ private[elasticsearch] final case class KNN[S](
   }
 }
 
-sealed trait FunctionScoreQuery[S] extends ElasticQuery[S] with HasBoost[FunctionScoreQuery[S]] {
+sealed trait FunctionScoreQuery[S]
+    extends ElasticQuery[S]
+    with HasBoost[FunctionScoreQuery[S]]
+    with HasQueryName[FunctionScoreQuery[S]] {
 
   /**
    * Sets the `boostMode` parameter for the [[zio.elasticsearch.query.FunctionScoreQuery]]. It defines how computed
@@ -477,7 +520,8 @@ private[elasticsearch] final case class FunctionScore[S](
   maxBoost: Option[Double],
   minScore: Option[Double],
   query: Option[ElasticQuery[S]],
-  scoreMode: Option[FunctionScoreScoreMode]
+  scoreMode: Option[FunctionScoreScoreMode],
+  queryName: Option[String] = None
 ) extends FunctionScoreQuery[S] { self =>
 
   def boost(value: Double): FunctionScoreQuery[S] =
@@ -491,6 +535,9 @@ private[elasticsearch] final case class FunctionScore[S](
 
   def minScore(value: Double): FunctionScoreQuery[S] =
     self.copy(minScore = Some(value))
+
+  def name(value: String): FunctionScoreQuery[S] =
+    self.copy(queryName = Some(value))
 
   def query[S1 <: S](value: ElasticQuery[S1]): FunctionScoreQuery[S1] =
     self.copy(query = Some(value))
@@ -511,7 +558,8 @@ private[elasticsearch] final case class FunctionScore[S](
           maxBoost.map("max_boost" -> _.toJson),
           minScore.map("min_score" -> _.toJson),
           query.map("query" -> _.toJson(fieldPath)),
-          scoreMode.map("score_mode" -> _.toString.toJson)
+          scoreMode.map("score_mode" -> _.toString.toJson),
+          queryName.map("_name" -> _.toJson)
         ).flatten
       )
     )
@@ -934,7 +982,8 @@ sealed trait HasParentQuery[S]
     extends ElasticQuery[S]
     with HasBoost[HasParentQuery[S]]
     with HasIgnoreUnmapped[HasParentQuery[S]]
-    with HasInnerHits[HasParentQuery[S]] {
+    with HasInnerHits[HasParentQuery[S]]
+    with HasQueryName[HasParentQuery[S]] {
 
   /**
    * Sets the `score` parameter parameter for the [[HasParentQuery]]. Indicates whether the relevance score of a
@@ -966,7 +1015,6 @@ sealed trait HasParentQuery[S]
    *   #withScore
    */
   final def withScoreTrue: HasParentQuery[S] = withScore(true)
-
 }
 
 private[elasticsearch] final case class HasParent[S](
@@ -975,7 +1023,8 @@ private[elasticsearch] final case class HasParent[S](
   boost: Option[Double],
   ignoreUnmapped: Option[Boolean],
   innerHitsField: Option[InnerHits],
-  score: Option[Boolean]
+  score: Option[Boolean],
+  queryName: Option[String] = None
 ) extends HasParentQuery[S] { self =>
 
   def boost(value: Double): HasParentQuery[S] =
@@ -986,6 +1035,9 @@ private[elasticsearch] final case class HasParent[S](
 
   def innerHits(innerHits: InnerHits): HasParentQuery[S] =
     self.copy(innerHitsField = Some(innerHits))
+
+  def name(value: String): HasParentQuery[S] =
+    self.copy(queryName = Some(value))
 
   def withScore(value: Boolean): HasParentQuery[S] =
     self.copy(score = Some(value))
@@ -999,31 +1051,44 @@ private[elasticsearch] final case class HasParent[S](
           boost.map("boost" -> _.toJson),
           ignoreUnmapped.map("ignore_unmapped" -> _.toJson),
           score.map("score" -> _.toJson),
-          innerHitsField.map(_.toStringJsonPair(None))
+          innerHitsField.map(_.toStringJsonPair(None)),
+          queryName.map("_name" -> _.toJson)
         ).flatten
       )
     )
 }
 
-sealed trait IdsQuery[S] extends ElasticQuery[S]
+sealed trait IdsQuery[S] extends ElasticQuery[S] with HasQueryName[IdsQuery[S]]
 
-private[elasticsearch] final case class Ids[S](values: Chunk[String]) extends IdsQuery[S] { self =>
+private[elasticsearch] final case class Ids[S](
+  values: Chunk[String],
+  queryName: Option[String] = None
+) extends IdsQuery[S] { self =>
+
+  def name(value: String): IdsQuery[S] =
+    self.copy(queryName = Some(value))
 
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
-    Obj("ids" -> Obj("values" -> Arr(values.map(_.toJson))))
+    Obj("ids" -> Obj(("values" -> Arr(values.map(_.toJson))) +: Chunk.fromIterable(queryName.map("_name" -> _.toJson))))
 }
 
-sealed trait IntervalsQuery[S] extends ElasticQuery[S]
+sealed trait IntervalsQuery[S] extends ElasticQuery[S] with HasQueryName[IntervalsQuery[S]]
 
 private[elasticsearch] final case class Intervals[S](
   field: String,
-  rule: IntervalRule[S]
+  rule: IntervalRule[S],
+  queryName: Option[String] = None
 ) extends IntervalsQuery[S] { self =>
+
+  def name(value: String): IntervalsQuery[S] =
+    self.copy(queryName = Some(value))
 
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
     Obj(
       "intervals" -> Obj(
-        withPath(fieldPath, field) -> rule.toJson(fieldPath)
+        withPath(fieldPath, field) -> (rule.toJson(fieldPath) merge Obj(
+          Chunk.fromIterable(queryName.map("_name" -> _.toJson))
+        ))
       )
     )
 }
@@ -1213,23 +1278,34 @@ private[elasticsearch] final case class Match[S, A: ElasticPrimitive](
   }
 }
 
-sealed trait MatchAllQuery extends ElasticQuery[Any] with HasBoost[MatchAllQuery]
+sealed trait MatchAllQuery extends ElasticQuery[Any] with HasBoost[MatchAllQuery] with HasQueryName[MatchAllQuery]
 
-private[elasticsearch] final case class MatchAll(boost: Option[Double]) extends MatchAllQuery { self =>
+private[elasticsearch] final case class MatchAll(
+  boost: Option[Double],
+  queryName: Option[String] = None
+) extends MatchAllQuery { self =>
 
   def boost(value: Double): MatchAllQuery =
     self.copy(boost = Some(value))
 
+  def name(value: String): MatchAllQuery =
+    self.copy(queryName = Some(value))
+
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
-    Obj("match_all" -> Obj(Chunk.fromIterable(boost.map("boost" -> _.toJson))))
+    Obj("match_all" -> Obj(Chunk(boost.map("boost" -> _.toJson), queryName.map("_name" -> _.toJson)).flatten))
 }
 
-sealed trait MatchNoneQuery extends ElasticQuery[Any]
+sealed trait MatchNoneQuery extends ElasticQuery[Any] with HasQueryName[MatchNoneQuery]
 
-private[elasticsearch] case object MatchNone extends MatchNoneQuery {
+private[elasticsearch] final case class MatchNone(
+  queryName: Option[String] = None
+) extends MatchNoneQuery { self =>
+
+  def name(value: String): MatchNoneQuery =
+    self.copy(queryName = Some(value))
 
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
-    Obj("match_none" -> Obj())
+    Obj("match_none" -> Obj(Chunk.fromIterable(queryName.map("_name" -> _.toJson))))
 }
 
 sealed trait MatchBooleanPrefixQuery[S]
@@ -1774,6 +1850,7 @@ sealed trait NestedQuery[S]
     extends ElasticQuery[S]
     with HasIgnoreUnmapped[NestedQuery[S]]
     with HasInnerHits[NestedQuery[S]]
+    with HasQueryName[NestedQuery[S]]
     with HasScoreMode[NestedQuery[S]]
 
 private[elasticsearch] final case class Nested[S](
@@ -1781,7 +1858,8 @@ private[elasticsearch] final case class Nested[S](
   query: ElasticQuery[_],
   ignoreUnmapped: Option[Boolean],
   innerHitsField: Option[InnerHits],
-  scoreMode: Option[ScoreMode]
+  scoreMode: Option[ScoreMode],
+  queryName: Option[String] = None
 ) extends NestedQuery[S] { self =>
 
   def ignoreUnmapped(value: Boolean): NestedQuery[S] =
@@ -1789,6 +1867,9 @@ private[elasticsearch] final case class Nested[S](
 
   def innerHits(innerHits: InnerHits): NestedQuery[S] =
     self.copy(innerHitsField = Some(innerHits))
+
+  def name(value: String): NestedQuery[S] =
+    self.copy(queryName = Some(value))
 
   def scoreMode(scoreMode: ScoreMode): NestedQuery[S] =
     self.copy(scoreMode = Some(scoreMode))
@@ -1801,19 +1882,30 @@ private[elasticsearch] final case class Nested[S](
           Some("query" -> query.toJson(fieldPath.map(_ + "." + path).orElse(Some(path)))),
           scoreMode.map("score_mode" -> _.toString.toJson),
           ignoreUnmapped.map("ignore_unmapped" -> _.toJson),
-          innerHitsField.map(_.toStringJsonPair(fieldPath.map(_ + "." + path).orElse(Some(path))))
+          innerHitsField.map(_.toStringJsonPair(fieldPath.map(_ + "." + path).orElse(Some(path)))),
+          queryName.map("_name" -> _.toJson)
         ).flatten
       )
     )
 }
 
-sealed trait ParentIdQuery extends ElasticQuery[Any] with HasIgnoreUnmapped[ParentIdQuery]
+sealed trait ParentIdQuery
+    extends ElasticQuery[Any]
+    with HasIgnoreUnmapped[ParentIdQuery]
+    with HasQueryName[ParentIdQuery]
 
-private[elasticsearch] final case class ParentId(childType: String, id: String, ignoreUnmapped: Option[Boolean])
-    extends ParentIdQuery { self =>
+private[elasticsearch] final case class ParentId(
+  childType: String,
+  id: String,
+  ignoreUnmapped: Option[Boolean],
+  queryName: Option[String] = None
+) extends ParentIdQuery { self =>
 
   def ignoreUnmapped(value: Boolean): ParentIdQuery =
     self.copy(ignoreUnmapped = Some(value))
+
+  def name(value: String): ParentIdQuery =
+    self.copy(queryName = Some(value))
 
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
     Obj(
@@ -1821,7 +1913,8 @@ private[elasticsearch] final case class ParentId(childType: String, id: String, 
         Chunk(
           Some("type" -> childType.toJson),
           Some("id"   -> id.toJson),
-          ignoreUnmapped.map("ignore_unmapped" -> _.toJson)
+          ignoreUnmapped.map("ignore_unmapped" -> _.toJson),
+          queryName.map("_name" -> _.toJson)
         ).flatten
       )
     )
@@ -2553,19 +2646,36 @@ private[elasticsearch] final case class Regexp[S](
     )
 }
 
-sealed trait ScriptQuery extends ElasticQuery[Any] with HasBoost[ScriptQuery]
+sealed trait ScriptQuery extends ElasticQuery[Any] with HasBoost[ScriptQuery] with HasQueryName[ScriptQuery]
 
-private[elasticsearch] final case class Script(script: ScriptDefinition, boost: Option[Double]) extends ScriptQuery {
-  self =>
+private[elasticsearch] final case class Script(
+  script: ScriptDefinition,
+  boost: Option[Double],
+  queryName: Option[String] = None
+) extends ScriptQuery { self =>
 
   def boost(value: Double): ScriptQuery =
     self.copy(boost = Some(value))
 
+  def name(value: String): ScriptQuery =
+    self.copy(queryName = Some(value))
+
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
-    Obj("script" -> Obj(("script" -> script.toJson) +: Chunk.fromIterable(boost.map("boost" -> _.toJson))))
+    Obj(
+      "script" -> Obj(
+        Chunk(
+          Some("script" -> script.toJson),
+          boost.map("boost" -> _.toJson),
+          queryName.map("_name" -> _.toJson)
+        ).flatten
+      )
+    )
 }
 
-sealed trait ScriptScoreQuery[S] extends ElasticQuery[S] with HasBoost[ScriptScoreQuery[S]] {
+sealed trait ScriptScoreQuery[S]
+    extends ElasticQuery[S]
+    with HasBoost[ScriptScoreQuery[S]]
+    with HasQueryName[ScriptScoreQuery[S]] {
 
   /**
    * Sets the `minScore` parameter for the [[zio.elasticsearch.query.ScriptScoreQuery]]. To exclude documents that do
@@ -2583,7 +2693,8 @@ private[elasticsearch] final case class ScriptScore[S](
   query: ElasticQuery[S],
   script: ScriptDefinition,
   boost: Option[Double],
-  minScore: Option[Double]
+  minScore: Option[Double],
+  queryName: Option[String] = None
 ) extends ScriptScoreQuery[S] { self =>
 
   def boost(value: Double): ScriptScoreQuery[S] =
@@ -2592,6 +2703,9 @@ private[elasticsearch] final case class ScriptScore[S](
   def minScore(value: Double): ScriptScoreQuery[S] =
     self.copy(minScore = Some(value))
 
+  def name(value: String): ScriptScoreQuery[S] =
+    self.copy(queryName = Some(value))
+
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
     Obj(
       "script_score" -> Obj(
@@ -2599,7 +2713,8 @@ private[elasticsearch] final case class ScriptScore[S](
           Some("query"  -> query.toJson(fieldPath)),
           Some("script" -> script.toJson),
           boost.map("boost" -> _.toJson),
-          minScore.map("min_score" -> _.toJson)
+          minScore.map("min_score" -> _.toJson),
+          queryName.map("_name" -> _.toJson)
         ).flatten
       )
     )
@@ -2820,13 +2935,18 @@ private[elasticsearch] final case class SimpleQueryString[S](
   }
 }
 
-sealed trait TermQuery[S] extends ElasticQuery[S] with HasBoost[TermQuery[S]] with HasCaseInsensitive[TermQuery[S]]
+sealed trait TermQuery[S]
+    extends ElasticQuery[S]
+    with HasBoost[TermQuery[S]]
+    with HasCaseInsensitive[TermQuery[S]]
+    with HasQueryName[TermQuery[S]]
 
 private[elasticsearch] final case class Term[S, A: ElasticPrimitive](
   field: String,
   value: A,
   boost: Option[Double],
-  caseInsensitive: Option[Boolean]
+  caseInsensitive: Option[Boolean],
+  queryName: Option[String] = None
 ) extends TermQuery[S] { self =>
 
   def boost(value: Double): TermQuery[S] =
@@ -2835,46 +2955,64 @@ private[elasticsearch] final case class Term[S, A: ElasticPrimitive](
   def caseInsensitive(value: Boolean): TermQuery[S] =
     self.copy(caseInsensitive = Some(value))
 
+  def name(value: String): TermQuery[S] =
+    self.copy(queryName = Some(value))
+
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json = {
     val termFields = Some("value" -> value.toJson) ++ boost.map("boost" -> _.toJson) ++ caseInsensitive.map(
       "case_insensitive" -> _.toJson
     )
 
-    Obj("term" -> Obj(withPath(fieldPath, field) -> Obj(Chunk.fromIterable(termFields))))
+    Obj(
+      "term" -> Obj(
+        withPath(fieldPath, field) -> Obj(Chunk.fromIterable(termFields ++ queryName.map("_name" -> _.toJson)))
+      )
+    )
   }
 }
 
-sealed trait TermsQuery[S] extends ElasticQuery[S] with HasBoost[TermsQuery[S]]
+sealed trait TermsQuery[S] extends ElasticQuery[S] with HasBoost[TermsQuery[S]] with HasQueryName[TermsQuery[S]]
 
 private[elasticsearch] final case class Terms[S, A: ElasticPrimitive](
   field: String,
   values: Chunk[A],
-  boost: Option[Double]
+  boost: Option[Double],
+  queryName: Option[String] = None
 ) extends TermsQuery[S] { self =>
 
   def boost(value: Double): TermsQuery[S] =
     self.copy(boost = Some(value))
 
+  def name(value: String): TermsQuery[S] =
+    self.copy(queryName = Some(value))
+
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json = {
     val termsFields =
       Some(withPath(fieldPath, field) -> Arr(values.map(_.toJson))) ++ boost.map("boost" -> _.toJson)
 
-    Obj("terms" -> Obj(Chunk.fromIterable(termsFields)))
+    Obj("terms" -> Obj(Chunk.fromIterable(termsFields ++ queryName.map("_name" -> _.toJson))))
   }
 }
 
-sealed trait TermsSetQuery[S] extends ElasticQuery[S] with HasBoost[TermsSetQuery[S]]
+sealed trait TermsSetQuery[S]
+    extends ElasticQuery[S]
+    with HasBoost[TermsSetQuery[S]]
+    with HasQueryName[TermsSetQuery[S]]
 
 private[elasticsearch] final case class TermsSet[S, A: ElasticPrimitive](
   field: String,
   terms: Chunk[A],
   boost: Option[Double],
   minimumShouldMatchField: Option[String],
-  minimumShouldMatchScript: Option[ScriptDefinition]
+  minimumShouldMatchScript: Option[ScriptDefinition],
+  queryName: Option[String] = None
 ) extends TermsSetQuery[S] { self =>
 
   def boost(value: Double): TermsSetQuery[S] =
     self.copy(boost = Some(value))
+
+  def name(value: String): TermsSetQuery[S] =
+    self.copy(queryName = Some(value))
 
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json = {
     val termsSetFields =
@@ -2882,14 +3020,19 @@ private[elasticsearch] final case class TermsSet[S, A: ElasticPrimitive](
         "minimum_should_match_field" -> withPath(fieldPath, field).toJson
       ) ++ minimumShouldMatchScript.map("minimum_should_match_script" -> _.toJson) ++ boost.map("boost" -> _.toJson)
 
-    Obj("terms_set" -> Obj(withPath(fieldPath, field) -> Obj(Chunk.fromIterable(termsSetFields))))
+    Obj(
+      "terms_set" -> Obj(
+        withPath(fieldPath, field) -> Obj(Chunk.fromIterable(termsSetFields ++ queryName.map("_name" -> _.toJson)))
+      )
+    )
   }
 }
 
 sealed trait WildcardQuery[S]
     extends ElasticQuery[S]
     with HasBoost[WildcardQuery[S]]
-    with HasCaseInsensitive[WildcardQuery[S]] {
+    with HasCaseInsensitive[WildcardQuery[S]]
+    with HasQueryName[WildcardQuery[S]] {
 
   /**
    * Sets the `rewrite` parameter for the [[zio.elasticsearch.query.WildcardQuery]]. It defines how the terms to which
@@ -2908,6 +3051,7 @@ private[elasticsearch] final case class Wildcard[S](
   value: String,
   boost: Option[Double],
   caseInsensitive: Option[Boolean],
+  queryName: Option[String] = None,
   rewrite: Option[RewriteMethod] = None
 ) extends WildcardQuery[S] { self =>
 
@@ -2917,6 +3061,9 @@ private[elasticsearch] final case class Wildcard[S](
   def caseInsensitive(value: Boolean): WildcardQuery[S] =
     self.copy(caseInsensitive = Some(value))
 
+  def name(value: String): WildcardQuery[S] =
+    self.copy(queryName = Some(value))
+
   def rewrite(value: RewriteMethod): WildcardQuery[S] =
     self.copy(rewrite = Some(value))
 
@@ -2925,6 +3072,7 @@ private[elasticsearch] final case class Wildcard[S](
       Some("value" -> value.toJson),
       boost.map("boost" -> _.toJson),
       caseInsensitive.map("case_insensitive" -> _.toJson),
+      queryName.map("_name" -> _.toJson),
       rewrite.map("rewrite" -> _.toString.toJson)
     ).flatten
 

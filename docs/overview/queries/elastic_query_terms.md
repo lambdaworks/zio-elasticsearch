@@ -28,4 +28,10 @@ If you want to change the `boost`, you can use `boost` method:
 val queryWithBoost: TermsQuery[Any] = terms(field = "name", "a", "b", "c").boost(2.0)
 ```
 
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: TermsQuery[Document] =
+  terms(field = Document.name, "a", "b", "c").name("name")
+```
+
 You can find more information about `Terms` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-terms-query.html).

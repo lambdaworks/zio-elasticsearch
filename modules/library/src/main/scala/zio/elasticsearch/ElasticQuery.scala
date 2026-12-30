@@ -944,7 +944,7 @@ object ElasticQuery {
    *   an instance of [[zio.elasticsearch.query.MatchNoneQuery]] that represents the match none query to be performed.
    */
   final def matchNone: MatchNoneQuery =
-    MatchNone
+    MatchNone()
 
   /**
    * Constructs a type-safe instance of [[zio.elasticsearch.query.MatchPhraseQuery]] using the specified parameters.

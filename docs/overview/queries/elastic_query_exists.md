@@ -27,4 +27,10 @@ If you want to change the `boost`, you can use `boost` method:
 val queryWithBoost: ExistsQuery[Any] = exists(field = "name").boost(2.0)
 ```
 
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: ExistsQuery[Document] =
+  exists(field = Document.name).name("name")
+```
+
 You can find more information about `Exists` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-exists-query.html#query-dsl-exists-query).
