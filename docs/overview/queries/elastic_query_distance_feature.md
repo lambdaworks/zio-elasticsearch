@@ -30,7 +30,9 @@ val query: DistanceFeatureQuery[Document] =
 
 Elasticsearch rounds an `origin` without a time, such as a `LocalDate`, up to the end of that day. Use a date with a time (e.g. `Instant` or `LocalDateTime`) to measure the distance from an exact moment.
 
-The `origin` can also be a `String`, which allows [date math](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/common-options.html#date-math) expressions. Elasticsearch rounds the missing parts of such an `origin` up as well, so write the milliseconds (e.g. `2024-10-10T10:15:30.000`) if you need an exact moment:
+Such an `origin` is sent in the ISO 8601 format, with nine fraction digits if it has a time (e.g. `2024-10-10T10:15:30.000000000Z`), and it has to fit the `format` of the field. If the field is mapped with a different `format` (e.g. `yyyy-MM-dd HH:mm:ss`), use a `String` origin instead.
+
+The `origin` can also be a `String`, formatted as the `format` of the field defines, which also allows [date math](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/common-options.html#date-math) expressions. Elasticsearch rounds the missing parts of such an `origin` up as well, so write the milliseconds (e.g. `2024-10-10T10:15:30.000`) if you need an exact moment:
 ```scala
 val query: DistanceFeatureQuery[Document] =
   distanceFeature(field = Document.publishedAt, origin = "now", pivot = 7.days)

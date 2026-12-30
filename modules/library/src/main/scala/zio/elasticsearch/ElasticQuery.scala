@@ -234,8 +234,10 @@ object ElasticQuery {
    *   the type-safe field for which the query is specified. It has to be mapped as `date` or `date_nanos`, and it can
    *   be optional or multi-valued in the document
    * @param origin
-   *   the date from which the distance should be measured. Elasticsearch rounds a date without a time up to the end of
-   *   that day, while a date with a time is an exact moment
+   *   the date from which the distance should be measured. It is sent in the ISO 8601 format, with nine fraction digits
+   *   if it has a time (e.g. `2024-10-10T10:15:30.000000000Z`), which has to fit the `format` of the field. For a field
+   *   with a different `format`, use the overload with a `String` origin. Elasticsearch rounds a date without a time up
+   *   to the end of that day, while a date with a time is an exact moment
    * @param pivot
    *   the distance from the `origin` at which documents receive half of the `boost` as their score. It has to be
    *   positive, and at least one millisecond for a `date` field
@@ -268,8 +270,10 @@ object ElasticQuery {
    * @param field
    *   the field for which the query is specified. It has to be mapped as `date` or `date_nanos`
    * @param origin
-   *   the date from which the distance should be measured. Elasticsearch rounds a date without a time up to the end of
-   *   that day, while a date with a time is an exact moment
+   *   the date from which the distance should be measured. It is sent in the ISO 8601 format, with nine fraction digits
+   *   if it has a time (e.g. `2024-10-10T10:15:30.000000000Z`), which has to fit the `format` of the field. For a field
+   *   with a different `format`, use the overload with a `String` origin. Elasticsearch rounds a date without a time up
+   *   to the end of that day, while a date with a time is an exact moment
    * @param pivot
    *   the distance from the `origin` at which documents receive half of the `boost` as their score. It has to be
    *   positive, and at least one millisecond for a `date` field
