@@ -23,6 +23,21 @@ You can create a [type-safe](https://lambdaworks.github.io/zio-elasticsearch/ove
 val query: TermsQuery[Document] = terms(field = Document.name, "a", "b", "c")
 ```
 
+Instead of listing the terms, you can use the terms stored in a field of another document with `TermsLookup`:
+```scala
+import zio.elasticsearch.{DocumentId, IndexName, Routing}
+import zio.elasticsearch.data.TermsLookup
+
+val queryWithLookup: TermsQuery[Document] =
+  terms(
+    field = Document.name,
+    lookup = TermsLookup(index = IndexName("users"), id = DocumentId("1"), path = "following")
+      .routing(Routing("routing"))
+  )
+```
+
+The `path` can also be a type-safe field, such as `User.following`. If the document with the terms does not exist, the query matches no documents. Elasticsearch reads the terms from the `_source` of that document, so it must be enabled.
+
 If you want to change the `boost`, you can use `boost` method:
 ```scala
 val queryWithBoost: TermsQuery[Any] = terms(field = "name", "a", "b", "c").boost(2.0)
