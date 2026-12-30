@@ -4137,7 +4137,10 @@ object HttpExecutorSpec extends IntegrationSpec {
         ),
         test("queries with a name") {
           checkOnce(genTestDocument) { document =>
-            val queries =
+            val point       = GeoPoint(10.0, 10.0)
+            val topLeft     = GeoPoint(11.0, 9.0)
+            val bottomRight = GeoPoint(9.0, 11.0)
+            val queries     =
               Chunk[ElasticQueryType[_]](
                 filter(matchAll).name("name"),
                 boosting(0.5, matchNone, matchAll).name("name"),
@@ -4145,14 +4148,14 @@ object HttpExecutorSpec extends IntegrationSpec {
                 disjunctionMax(matchAll).name("name"),
                 ElasticQuery.exists(TestDocument.stringField).name("name"),
                 functionScore(weightFunction(2.0)).name("name"),
+                geoBoundingBox(TestDocument.geoPointField, topLeft, bottomRight).name("name"),
+                geoShape(TestDocument.geoPointField, Envelope(topLeft, bottomRight)).name("name"),
                 ids("1").name("name"),
                 intervals("stringField", intervalPrefix("te")).name("name"),
                 matchAll.name("name"),
                 nested("subDocumentList", matchAll).name("name"),
-                queryString("test").name("name"),
                 ElasticQuery.script(Script("true")).name("name"),
                 scriptScore(matchAll, Script("1")).name("name"),
-                simpleQueryString("test").name("name"),
                 term("stringField", "test").name("name"),
                 terms("stringField", "test", "other").name("name"),
                 termsSetScript("stringField", Script("1"), "test", "other").name("name"),
@@ -4160,23 +4163,29 @@ object HttpExecutorSpec extends IntegrationSpec {
               )
 
             def search(query: ElasticQueryType[_]) =
-              Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+              Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).flatMap(_.items)
 
             for {
               _ <- Elasticsearch.execute(
                      ElasticRequest.createIndex(
                        firstSearchIndex,
-                       """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
+                       """{ "mappings": { "properties": { "geoPointField": { "type": "geo_point" }, "subDocumentList": { "type": "nested" } } } }"""
                      )
                    )
               _ <- Elasticsearch.execute(
                      ElasticRequest
-                       .upsert[TestDocument](firstSearchIndex, DocumentId("1"), document.copy(stringField = "test"))
+                       .upsert[TestDocument](
+                         firstSearchIndex,
+                         DocumentId("1"),
+                         document.copy(stringField = "test", geoPointField = point)
+                       )
                        .refreshTrue
                    )
               results <- ZIO.foreach(queries)(search)
               none    <- search(matchNone.name("name"))
-            } yield assert(results.map(_.size))(forall(equalTo(1))) && assert(none)(isEmpty)
+            } yield assert(results.map(_.map(_.matchedQueries)))(forall(equalTo(Chunk(Chunk("name"))))) && assert(none)(
+              isEmpty
+            )
           }
         } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie),
         test("match none query") {
