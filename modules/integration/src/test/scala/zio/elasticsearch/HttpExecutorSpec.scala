@@ -4139,7 +4139,7 @@ object HttpExecutorSpec extends IntegrationSpec {
             val queries =
               Chunk[ElasticQueryType[_]](
                 filter(matchAll).name("name"),
-                boosting(0.5f, matchNone, matchAll).name("name"),
+                boosting(0.5, matchNone, matchAll).name("name"),
                 constantScore(matchAll).name("name"),
                 disjunctionMax(matchAll).name("name"),
                 ElasticQuery.exists(TestDocument.stringField).name("name"),

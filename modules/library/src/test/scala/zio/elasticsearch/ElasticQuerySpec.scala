@@ -5247,7 +5247,7 @@ object ElasticQuerySpec extends ZIOSpecDefault {
             Chunk[(ElasticQueryType[_], String)](
               filter(matchAll).name("name") ->
                 """{ "bool": { "filter": [ { "match_all": {} } ], "_name": "name" } }""",
-              boosting(0.5f, matchAll, matchNone).name("name") ->
+              boosting(0.5, matchAll, matchNone).name("name") ->
                 """{ "boosting": { "negative_boost": 0.5, "negative": { "match_all": {} }, "positive": { "match_none": {} }, "_name": "name" } }""",
               constantScore(matchAll).name("name") ->
                 """{ "constant_score": { "filter": { "match_all": {} }, "_name": "name" } }""",
