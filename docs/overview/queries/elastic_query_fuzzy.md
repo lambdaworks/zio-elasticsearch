@@ -41,5 +41,31 @@ If you want to change the `prefixLength`, you can use `prefixLength` method:
 val queryWithPrefixLength: FuzzyQuery[Document] = fuzzy(field = Document.name, value = "test").prefixLength(3)
 ```
 
+If you want to change the `boost`, you can use the `boost` method:
+```scala
+val queryWithBoost: FuzzyQuery[Document] =
+  fuzzy(field = Document.name, value = "test").boost(2.2)
+```
+
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: FuzzyQuery[Document] =
+  fuzzy(field = Document.name, value = "test").name("name")
+```
+
+If you want to change the `rewrite`, you can use the `rewrite` method:
+```scala
+import zio.elasticsearch.query.RewriteMethod
+
+val queryWithRewrite: FuzzyQuery[Document] =
+  fuzzy(field = Document.name, value = "test").rewrite(RewriteMethod.ConstantScore)
+```
+
+If you want to change the `transpositions`, you can use the `transpositions` method:
+```scala
+val queryWithTranspositions: FuzzyQuery[Document] =
+  fuzzy(field = Document.name, value = "test").transpositions(false)
+```
+
 You can find more information about `Fuzzy` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-fuzzy-query.html).
 

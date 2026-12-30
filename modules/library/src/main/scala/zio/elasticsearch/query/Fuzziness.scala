@@ -18,7 +18,7 @@ package zio.elasticsearch.query
 
 /**
  * The `fuzziness` value refers to the maximum edit distance allowed when matching terms in a `fuzzy` query, `match`
- * query or `fuzzy` interval rule.
+ * query, `query_string` query or `fuzzy` interval rule.
  */
 sealed trait Fuzziness
 
