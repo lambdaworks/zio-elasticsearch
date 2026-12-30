@@ -16,6 +16,7 @@
 
 package zio.elasticsearch.executor.response
 
+import zio.Chunk
 import zio.json.ast.Json
 import zio.json.ast.Json.Obj
 import zio.json.{DeriveJsonDecoder, JsonDecoder, jsonField}
@@ -42,7 +43,9 @@ private[elasticsearch] final case class Hit(
   @jsonField("_routing")
   routing: Option[String] = None,
   @jsonField("_explanation")
-  explanation: Option[Json] = None
+  explanation: Option[Json] = None,
+  @jsonField("matched_queries")
+  matchedQueries: Option[Chunk[String]] = None
 )
 
 private[elasticsearch] object Hit {

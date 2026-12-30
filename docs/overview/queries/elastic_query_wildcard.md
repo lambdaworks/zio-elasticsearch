@@ -50,4 +50,12 @@ val queryWithName: WildcardQuery[Document] =
   contains(field = Document.name, value = "a").name("name")
 ```
 
+If you want to change the `rewrite`, you can use the `rewrite` method:
+```scala
+import zio.elasticsearch.query.RewriteMethod
+
+val queryWithRewrite: WildcardQuery[Document] =
+  wildcard(field = Document.name, value = "a*a*").rewrite(RewriteMethod.ConstantScore)
+```
+
 You can find more information about `Wildcard` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-wildcard-query.html#query-dsl-wildcard-query).

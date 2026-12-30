@@ -19,12 +19,13 @@ package zio.elasticsearch.query.options
 private[elasticsearch] trait HasAnalyzer[+Q <: HasAnalyzer[Q]] {
 
   /**
-   * Sets the `analyzer` parameter for this [[zio.elasticsearch.query.IntervalRule]].
+   * Sets the `analyzer` parameter, which defines how the text of this [[zio.elasticsearch.query.ElasticQuery]] or
+   * [[zio.elasticsearch.query.IntervalRule]] is converted to terms. By default, the analyzer of the field is used.
    *
    * @param value
    *   the name of the analyzer to use
    * @return
-   *   a new instance of the query with the `analyzer` value set.
+   *   a new instance of the query or the rule with the `analyzer` value set.
    */
   def analyzer(value: String): Q
 }

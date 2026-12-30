@@ -19,8 +19,9 @@ package zio.elasticsearch
 import zio.Chunk
 import zio.elasticsearch.executor.response.Hit
 import zio.elasticsearch.result.Item
+import zio.json.DecoderOps
 import zio.json.ast.Json.{Num, Obj, Str}
-import zio.test.Assertion.{equalTo, isSome}
+import zio.test.Assertion.{equalTo, isRight, isSome}
 import zio.test.{Spec, TestEnvironment, ZIOSpecDefault, assert}
 
 object ItemSpec extends ZIOSpecDefault {
@@ -39,7 +40,18 @@ object ItemSpec extends ZIOSpecDefault {
         assert(item.primaryTerm)(isSome(equalTo(1L))) &&
         assert(item.routing)(isSome(equalTo(Routing("routing")))) &&
         assert(item.sort)(isSome(equalTo(Num(5)))) &&
-        assert(item.explanation)(isSome(equalTo(Obj("value" -> Num(1.5)))))
+        assert(item.explanation)(isSome(equalTo(Obj("value" -> Num(1.5))))) &&
+        assert(item.matchedQueries)(equalTo(Chunk("first", "second")))
+      },
+      test("decode the matched queries of a hit") {
+        val withMatchedQueries    = """{ "_index": "index", "_id": "id", "matched_queries": ["first", "second"] }"""
+        val withoutMatchedQueries = """{ "_index": "index", "_id": "id" }"""
+
+        def matchedQueries(json: String): Either[String, Chunk[String]] =
+          json.fromJson[Hit].map(Item.fromHit(_, innerHits = Map.empty).matchedQueries)
+
+        assert(matchedQueries(withMatchedQueries))(isRight(equalTo(Chunk("first", "second")))) &&
+        assert(matchedQueries(withoutMatchedQueries))(isRight(equalTo(Chunk.empty[String])))
       },
       test("take the metadata of inner hits") {
         val innerHit =
@@ -54,7 +66,8 @@ object ItemSpec extends ZIOSpecDefault {
             version = Some(4L),
             seqNo = Some(9L),
             primaryTerm = Some(2L),
-            routing = Some("child-routing")
+            routing = Some("child-routing"),
+            matchedQueries = Some(Chunk("child"))
           )
         val item = Item.fromHit(hit, innerHits = Map("children" -> Chunk(innerHit)))
 
@@ -71,7 +84,8 @@ object ItemSpec extends ZIOSpecDefault {
                   version = Some(4L),
                   seqNo = Some(9L),
                   primaryTerm = Some(2L),
-                  routing = Some(Routing("child-routing"))
+                  routing = Some(Routing("child-routing")),
+                  matchedQueries = Chunk("child")
                 )
               )
             )
@@ -93,6 +107,7 @@ object ItemSpec extends ZIOSpecDefault {
       seqNo = Some(7L),
       primaryTerm = Some(1L),
       routing = Some("routing"),
-      explanation = Some(Obj("value" -> Num(1.5)))
+      explanation = Some(Obj("value" -> Num(1.5))),
+      matchedQueries = Some(Chunk("first", "second"))
     )
 }
