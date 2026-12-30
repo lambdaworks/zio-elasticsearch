@@ -2,6 +2,7 @@ module.exports = {
     docs: {
         About: [
             'about/about_index',
+            'about/about_upgrading_to_0_7',
             'about/about_contributing',
             'about/about_code_of_conduct'
         ],
