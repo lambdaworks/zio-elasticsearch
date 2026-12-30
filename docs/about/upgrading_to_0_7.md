@@ -50,6 +50,8 @@ contains(field = "name", value = "jo*n")
 wildcard(field = "name", value = "*jo*n*")
 ```
 
+If you escaped these characters by hand (e.g. `"50\\*"`), remove the escaping, since `\` is now matched literally too.
+
 ### `functionScore` and `termsSet` use the nested path
 
 Inside a `nested` query, the path is now added to the fields of `functionScore`, and to the `minimumShouldMatchField` of `termsSet`, as in the other queries. If you added the path by hand, remove it, otherwise it is added twice and nothing matches:
@@ -62,18 +64,35 @@ nested(path = "address", query = functionScore(weightFunction(2.0)).query(matche
 nested(path = "address", query = functionScore(weightFunction(2.0)).query(matches(field = "city", value = "Novi Sad")))
 ```
 
+This applies only to the field names that you pass to the methods. Scripts are sent as they are, so fields inside them (e.g. `doc['address.city']`) still need the full path.
+
 ### Script parameters keep their type
 
 Booleans, collections, and `Byte`, `Short`, `Float` and `BigInt` values are sent as JSON booleans, arrays and numbers. Before, they were sent as strings. Remove conversions such as `Boolean.parseBoolean(params['flag'])` from your scripts.
 
-### Failed requests are no longer reported as successful
+An `Option` is sent as its value, or as `null` if it is empty. Before, it was sent as a string such as `"Some(1)"` or `"None"`, so replace comparisons with `'None'` by `null` checks.
+
+### Outcomes are reported accurately
 
 - `createIndex` returns `CreationOutcome.AlreadyExists` only if the index exists. Invalid mappings or settings fail with an `ElasticHttpException`. Before, they were reported as `AlreadyExists` too.
+- `getById` finds a document that is stored without its `_source`, and `documentAs` fails with a `DecodingException`. Before, the result was `None`, as if the document did not exist.
 - An update that changes nothing returns the new `UpdateOutcome.Noop` instead of `UpdateOutcome.Updated`. Add this case where you match on the result.
 
-### Streams use all options of the request
+### Scroll streams are not sorted by score
 
-Source filtering and highlights now apply to streams, `withPageSize` also works with the Scroll API, and `searchAfter` sets the starting point of a stream that uses `StreamConfig.SearchAfter`, which requires a sort.
+A stream that uses the Scroll API, which is the default, now returns the documents in index order if the request has no sort. Before, the documents with the highest score came first. If you rely on that order (e.g. with `take`), sort by the score:
+
+```scala
+// 0.6.x
+Elasticsearch.stream(ElasticRequest.search(index, matches("name", "John"))).take(10)
+
+// 0.7.0
+Elasticsearch.stream(ElasticRequest.search(index, matches("name", "John")).sort(sortBy("_score").order(Desc))).take(10)
+```
+
+### Streams use more options of the request
+
+Source filtering and highlights now apply to streams, `withPageSize` also works with the Scroll API, and `searchAfter` sets the starting point of a stream that uses `StreamConfig.SearchAfter`, which requires a sort. The page size is still set only with `StreamConfig`, and `from`, `size`, `terminateAfter`, `timeout` and suggesters are not used by streams.
 
 ### Use `Double` values for `boosting` and `tieBreaker`
 
@@ -166,8 +185,10 @@ def withHost(config: ElasticConfig): ElasticConfig =
 
 // 0.7.0
 def withHost(config: ElasticConfig): ElasticConfig =
-  config.copy(nodes = NonEmptyChunk(ElasticNode("elasticsearch", 9200)))
+  config.copy(nodes = NonEmptyChunk(config.nodes.head.copy(host = "elasticsearch", port = 9200)))
 ```
+
+Copy the existing node, as in the example. A new `ElasticNode` has `useSSL` set to `false`, so the credentials would be sent over plain HTTP.
 
 `ElasticCredentials` can also be an API key or a bearer token. `ElasticCredentials(username, password)` works as before, but the username and the password are available only on `ElasticCredentials.Basic`:
 
@@ -198,7 +219,9 @@ Item(raw = Json.Obj())
 Item(raw = Json.Obj(), index = "users", id = DocumentId("1"))
 ```
 
-Two items with the same content but different metadata are no longer equal. `documentAs` of an `Item` returns a `DecodingException` instead of a `DecodeError`:
+Two items with the same content but different metadata are no longer equal. On Scala 2, `Item.tupled`, `Item.curried` and passing `Item` as a function no longer compile.
+
+`documentAs` of an `Item` returns a `DecodingException` instead of a `DecodeError`:
 
 ```scala
 // 0.6.x
@@ -222,6 +245,8 @@ def highest(result: MaxAggregationResult): Option[Double] =
 // 0.7.0
 def highest(result: MaxAggregationResult): Option[Double] = result.value
 ```
+
+The buckets of `terms`, `range` and `ip_range` aggregations (e.g. `TermsAggregationBucketResult`) and `StdDeviationBoundsResult` no longer extend `AggregationResult`.
 
 `aggregationAs` and `subAggregationAs` check the type of the result, so generic code needs a `ClassTag`:
 
@@ -247,7 +272,19 @@ def request(aggregation: ElasticAggregation): ElasticRequest.AggregateRequest =
   ElasticRequest.aggregate(index, aggregation)
 ```
 
-The bounds of a `RangeBound` are `BigDecimal` values. The `from` and `to` methods accept any number, so only code that passes an `Option[Double]` changes:
+The type accepted by `withSubAgg` changed as well. Use `MultiBucketSubAggregation` for the sub-aggregations of `terms`, `range` and `ip_range`, and `ElasticAggregation` for those of `filter` and `sampler`:
+
+```scala
+// 0.6.x
+def withSub(aggregation: SingleElasticAggregation): TermsAggregation =
+  termsAggregation("names", "name").withSubAgg(aggregation)
+
+// 0.7.0
+def withSub(aggregation: MultiBucketSubAggregation): TermsAggregation =
+  termsAggregation("names", "name").withSubAgg(aggregation)
+```
+
+The bounds of a `RangeBound` are `BigDecimal` values. The `from` and `to` methods accept any number, so this affects only code that passes an `Option[Double]`, or that reads `from` and `to` or matches on them:
 
 ```scala
 // 0.6.x
