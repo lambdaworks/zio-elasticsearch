@@ -28,7 +28,7 @@ import zio.elasticsearch.query.GeoShapeRelation.{Disjoint, Within}
 import zio.elasticsearch.query.MultiMatchType._
 import zio.elasticsearch.query.MultiValueMode.Max
 import zio.elasticsearch.query.ValidationMethod.IgnoreMalformed
-import zio.elasticsearch.query._
+import zio.elasticsearch.query.{ElasticQuery => ElasticQueryType, _}
 import zio.elasticsearch.script.{Painless, Script}
 import zio.elasticsearch.utils._
 import zio.test.Assertion.{equalTo, isLeft, isRight}
@@ -1800,14 +1800,28 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           )
         },
         test("matches") {
-          val queryString     = matches("stringField", "test")
-          val queryBool       = matches("booleanField", true)
-          val queryInt        = matches("intField", 1)
-          val queryStringTs   = matches(TestDocument.stringField, "test")
-          val queryBoolTs     = matches(TestDocument.booleanField, true)
-          val queryIntTs      = matches(TestDocument.intField, 1)
-          val queryWithSuffix = matches(TestDocument.stringField.raw, "test")
-          val queryWithBoost  = matches(TestDocument.doubleField, 3.14)
+          val queryString        = matches("stringField", "test")
+          val queryBool          = matches("booleanField", true)
+          val queryInt           = matches("intField", 1)
+          val queryStringTs      = matches(TestDocument.stringField, "test")
+          val queryBoolTs        = matches(TestDocument.booleanField, true)
+          val queryIntTs         = matches(TestDocument.intField, 1)
+          val queryWithSuffix    = matches(TestDocument.stringField.raw, "test")
+          val queryDoubleTs      = matches(TestDocument.doubleField, 3.14)
+          val queryWithAllParams = matches(TestDocument.stringField, "this is a test")
+            .analyzer("standard")
+            .autoGenerateSynonymsPhraseQuery(false)
+            .boost(2.2)
+            .fuzziness(Fuzziness.Auto)
+            .fuzzyRewrite(RewriteMethod.TopTerms(10))
+            .fuzzyTranspositions(false)
+            .lenient(true)
+            .maxExpansions(20)
+            .minimumShouldMatch(2)
+            .name("match")
+            .operator(Operator.And)
+            .prefixLength(1)
+            .zeroTermsQuery(ZeroTermsQuery.All)
 
           assert(queryString)(equalTo(Match[Any, String](field = "stringField", value = "test"))) &&
           assert(queryBool)(equalTo(Match[Any, Boolean](field = "booleanField", value = true))) &&
@@ -1822,12 +1836,35 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryWithSuffix)(
             equalTo(Match[TestDocument, String](field = "stringField.raw", value = "test"))
           ) &&
-          assert(queryWithBoost)(
+          assert(queryDoubleTs)(
             equalTo(Match[TestDocument, Double](field = "doubleField", value = 3.14))
+          ) &&
+          assert(queryWithAllParams)(
+            equalTo(
+              Match[TestDocument, String](
+                field = "stringField",
+                value = "this is a test",
+                analyzer = Some("standard"),
+                autoGenerateSynonymsPhraseQuery = Some(false),
+                boost = Some(2.2),
+                fuzziness = Some(Fuzziness.Auto),
+                fuzzyRewrite = Some(RewriteMethod.TopTerms(10)),
+                fuzzyTranspositions = Some(false),
+                lenient = Some(true),
+                maxExpansions = Some(20),
+                minimumShouldMatch = Some(MinimumShouldMatch.Count(2)),
+                operator = Some(Operator.And),
+                prefixLength = Some(1),
+                queryName = Some("match"),
+                zeroTermsQuery = Some(ZeroTermsQuery.All)
+              )
+            )
           )
         },
         test("matchNone") {
-          assert(matchNone)(equalTo(MatchNone))
+          assert(matchNone)(equalTo(MatchNone())) && assert(matchNone.name("name"))(
+            equalTo(MatchNone(queryName = Some("name")))
+          )
         },
         test("matchPhrase") {
           val query           = matchPhrase("stringField", "this is a test")
@@ -2542,6 +2579,87 @@ object ElasticQuerySpec extends ZIOSpecDefault {
                 queryName = Some("name"),
                 relation = Some(RangeRelation.Within),
                 timeZone = Some(ZoneId.of("+01:00"))
+              )
+            )
+          )
+        },
+        test("rankFeature") {
+          val query                 = rankFeature("intField")
+          val queryTs               = rankFeature(TestDocument.intField)
+          val queryOptionalField    = rankFeature(Field[TestDocument, Option[Double]](None, "pageRank"))
+          val queryWithLinear       = rankFeature(TestDocument.intField).linear
+          val queryWithLog          = rankFeature(TestDocument.intField).log(4)
+          val queryWithSaturation   = rankFeature(TestDocument.intField).saturation(8)
+          val queryWithSigmoid      = rankFeature(TestDocument.intField).sigmoid(pivot = 7, exponent = 0.6)
+          val queryWithLastFunction = rankFeature(TestDocument.intField).log(4).linear
+          val queryWithAllParams    = rankFeature(TestDocument.intField).saturation(8).boost(2.2).name("popularity")
+
+          assert(query)(
+            equalTo(RankFeature[Any](field = "intField", boost = None, function = None, queryName = None))
+          ) &&
+          assert(queryTs)(
+            equalTo(RankFeature[TestDocument](field = "intField", boost = None, function = None, queryName = None))
+          ) &&
+          assert(queryOptionalField)(
+            equalTo(RankFeature[TestDocument](field = "pageRank", boost = None, function = None, queryName = None))
+          ) &&
+          assert(queryWithLinear)(
+            equalTo(
+              RankFeature[TestDocument](
+                field = "intField",
+                boost = None,
+                function = Some(RankFeatureFunction.Linear),
+                queryName = None
+              )
+            )
+          ) &&
+          assert(queryWithLog)(
+            equalTo(
+              RankFeature[TestDocument](
+                field = "intField",
+                boost = None,
+                function = Some(RankFeatureFunction.Log(4)),
+                queryName = None
+              )
+            )
+          ) &&
+          assert(queryWithSaturation)(
+            equalTo(
+              RankFeature[TestDocument](
+                field = "intField",
+                boost = None,
+                function = Some(RankFeatureFunction.Saturation(8)),
+                queryName = None
+              )
+            )
+          ) &&
+          assert(queryWithSigmoid)(
+            equalTo(
+              RankFeature[TestDocument](
+                field = "intField",
+                boost = None,
+                function = Some(RankFeatureFunction.Sigmoid(pivot = 7, exponent = 0.6)),
+                queryName = None
+              )
+            )
+          ) &&
+          assert(queryWithLastFunction)(
+            equalTo(
+              RankFeature[TestDocument](
+                field = "intField",
+                boost = None,
+                function = Some(RankFeatureFunction.Linear),
+                queryName = None
+              )
+            )
+          ) &&
+          assert(queryWithAllParams)(
+            equalTo(
+              RankFeature[TestDocument](
+                field = "intField",
+                boost = Some(2.2),
+                function = Some(RankFeatureFunction.Saturation(8)),
+                queryName = Some("popularity")
               )
             )
           )
@@ -5396,9 +5514,26 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(query.toJson(fieldPath = None))(equalTo(expected.toJson))
         },
         test("matches") {
-          val query         = matches("testField", true)
-          val queryTsInt    = matches(TestDocument.intField, 39)
-          val queryTsString = matches(TestDocument.stringField, "test")
+          val query                    = matches("testField", true)
+          val queryTsInt               = matches(TestDocument.intField, 39)
+          val queryTsString            = matches(TestDocument.stringField, "test")
+          val queryWithNumberAndOption = matches(TestDocument.intField, 39).boost(2.0)
+          val queryWithAllParams       = matches(TestDocument.stringField, "this is a test")
+            .analyzer("standard")
+            .autoGenerateSynonymsPhraseQuery(false)
+            .boost(2.2)
+            .fuzziness(Fuzziness.Auto)
+            .fuzzyRewrite(RewriteMethod.TopTerms(10))
+            .fuzzyTranspositions(false)
+            .lenient(true)
+            .maxExpansions(20)
+            .minimumShouldMatch(2)
+            .name("match")
+            .operator(Operator.And)
+            .prefixLength(1)
+            .zeroTermsQuery(ZeroTermsQuery.All)
+          val queryInNested =
+            nested(TestDocument.subDocumentList, matches(TestSubDocument.stringField, "test").operator(Operator.Or))
 
           val expected =
             """
@@ -5427,9 +5562,82 @@ object ElasticQuerySpec extends ZIOSpecDefault {
               |}
               |""".stripMargin
 
+          val expectedWithNumberAndOption =
+            """
+              |{
+              |  "match": {
+              |    "intField": {
+              |      "query": 39,
+              |      "boost": 2.0
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithAllParams =
+            """
+              |{
+              |  "match": {
+              |    "stringField": {
+              |      "query": "this is a test",
+              |      "analyzer": "standard",
+              |      "auto_generate_synonyms_phrase_query": false,
+              |      "boost": 2.2,
+              |      "fuzziness": "AUTO",
+              |      "fuzzy_rewrite": "top_terms_10",
+              |      "fuzzy_transpositions": false,
+              |      "lenient": true,
+              |      "max_expansions": 20,
+              |      "minimum_should_match": 2,
+              |      "operator": "and",
+              |      "prefix_length": 1,
+              |      "_name": "match",
+              |      "zero_terms_query": "all"
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedInNested =
+            """
+              |{
+              |  "nested": {
+              |    "path": "subDocumentList",
+              |    "query": {
+              |      "match": {
+              |        "subDocumentList.stringField": {
+              |          "query": "test",
+              |          "operator": "or"
+              |        }
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
           assert(query.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
           assert(queryTsInt.toJson(fieldPath = None))(equalTo(expectedTsInt.toJson)) &&
-          assert(queryTsString.toJson(fieldPath = None))(equalTo(expectedTsString.toJson))
+          assert(queryTsString.toJson(fieldPath = None))(equalTo(expectedTsString.toJson)) &&
+          assert(queryWithNumberAndOption.toJson(fieldPath = None))(equalTo(expectedWithNumberAndOption.toJson)) &&
+          assert(queryWithAllParams.toJson(fieldPath = None))(equalTo(expectedWithAllParams.toJson)) &&
+          assert(queryInNested.toJson(fieldPath = None))(equalTo(expectedInNested.toJson))
+        },
+        test("matches with every rewrite method") {
+          def rewriteJson(method: RewriteMethod) =
+            matches("stringField", "test").fuzzyRewrite(method).toJson(fieldPath = None)
+
+          def expected(method: String) =
+            s"""{ "match": { "stringField": { "query": "test", "fuzzy_rewrite": "$method" } } }""".toJson
+
+          assert(rewriteJson(RewriteMethod.ConstantScore))(equalTo(expected("constant_score"))) &&
+          assert(rewriteJson(RewriteMethod.ConstantScoreBlended))(equalTo(expected("constant_score_blended"))) &&
+          assert(rewriteJson(RewriteMethod.ConstantScoreBoolean))(equalTo(expected("constant_score_boolean"))) &&
+          assert(rewriteJson(RewriteMethod.ScoringBoolean))(equalTo(expected("scoring_boolean"))) &&
+          assert(rewriteJson(RewriteMethod.TopTerms(5)))(equalTo(expected("top_terms_5"))) &&
+          assert(rewriteJson(RewriteMethod.TopTermsBlendedFreqs(5)))(
+            equalTo(expected("top_terms_blended_freqs_5"))
+          ) &&
+          assert(rewriteJson(RewriteMethod.TopTermsBoost(5)))(equalTo(expected("top_terms_boost_5")))
         },
         test("matchNone") {
           val expected =
@@ -5441,6 +5649,51 @@ object ElasticQuerySpec extends ZIOSpecDefault {
 
           assert(matchNone.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
           assert(matchNone.toJson(fieldPath = Some("nested")))(equalTo(expected.toJson))
+        },
+        test("queries with a name") {
+          val queries =
+            Chunk[(ElasticQueryType[_], String)](
+              filter(matchAll).name("name") ->
+                """{ "bool": { "filter": [ { "match_all": {} } ], "_name": "name" } }""",
+              boosting(0.5, matchAll, matchNone).name("name") ->
+                """{ "boosting": { "negative_boost": 0.5, "negative": { "match_all": {} }, "positive": { "match_none": {} }, "_name": "name" } }""",
+              constantScore(matchAll).name("name") ->
+                """{ "constant_score": { "filter": { "match_all": {} }, "_name": "name" } }""",
+              disjunctionMax(matchAll).name("name") ->
+                """{ "dis_max": { "queries": [ { "match_all": {} } ], "_name": "name" } }""",
+              exists("stringField").name("name") ->
+                """{ "exists": { "field": "stringField", "_name": "name" } }""",
+              functionScore(weightFunction(2.0)).name("name") ->
+                """{ "function_score": { "functions": [ { "weight": 2.0 } ], "_name": "name" } }""",
+              hasParent("parent", matchAll).name("name") ->
+                """{ "has_parent": { "parent_type": "parent", "query": { "match_all": {} }, "_name": "name" } }""",
+              ids("1").name("name") ->
+                """{ "ids": { "values": [ "1" ], "_name": "name" } }""",
+              intervals("stringField", ElasticIntervalRule.intervalPrefix("te")).name("name") ->
+                """{ "intervals": { "stringField": { "prefix": { "prefix": "te" }, "_name": "name" } } }""",
+              matchAll.name("name") ->
+                """{ "match_all": { "_name": "name" } }""",
+              matchNone.name("name") ->
+                """{ "match_none": { "_name": "name" } }""",
+              nested("subDocumentList", matchAll).name("name") ->
+                """{ "nested": { "path": "subDocumentList", "query": { "match_all": {} }, "_name": "name" } }""",
+              parentId("child", "1").name("name") ->
+                """{ "parent_id": { "type": "child", "id": "1", "_name": "name" } }""",
+              ElasticQuery.script(Script("true")).name("name") ->
+                """{ "script": { "script": { "source": "true" }, "_name": "name" } }""",
+              scriptScore(matchAll, Script("1")).name("name") ->
+                """{ "script_score": { "query": { "match_all": {} }, "script": { "source": "1" }, "_name": "name" } }""",
+              term("stringField", "test").name("name") ->
+                """{ "term": { "stringField": { "value": "test", "_name": "name" } } }""",
+              terms("stringField", "a", "b").name("name") ->
+                """{ "terms": { "stringField": [ "a", "b" ], "_name": "name" } }""",
+              termsSet("stringField", "intField", "a", "b").name("name") ->
+                """{ "terms_set": { "stringField": { "terms": [ "a", "b" ], "minimum_should_match_field": "intField", "_name": "name" } } }""",
+              wildcard("stringField", "a*").name("name") ->
+                """{ "wildcard": { "stringField": { "value": "a*", "_name": "name" } } }"""
+            )
+
+          assert(queries.map(_._1.toJson(fieldPath = None)))(equalTo(queries.map(_._2.toJson)))
         },
         test("matchPhrase") {
           val querySimple            = matchPhrase("stringField", "this is a test")
@@ -6423,6 +6676,104 @@ object ElasticQuerySpec extends ZIOSpecDefault {
               |""".stripMargin
 
           assert(query.toJson(fieldPath = None))(equalTo(expected.toJson))
+        },
+        test("rankFeature") {
+          val query              = rankFeature("topics.sports")
+          val queryTs            = rankFeature(TestDocument.intField)
+          val queryWithLinear    = rankFeature(TestDocument.intField).linear
+          val queryWithLog       = rankFeature(TestDocument.intField).log(4)
+          val queryWithSigmoid   = rankFeature(TestDocument.intField).sigmoid(pivot = 7, exponent = 0.6)
+          val queryWithAllParams = rankFeature(TestDocument.intField).saturation(8).boost(2.2).name("popularity")
+          val queryInNested      = nested(TestDocument.subDocumentList, rankFeature(TestSubDocument.intField))
+
+          val expected =
+            """
+              |{
+              |  "rank_feature": {
+              |    "field": "topics.sports"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedTs =
+            """
+              |{
+              |  "rank_feature": {
+              |    "field": "intField"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithLinear =
+            """
+              |{
+              |  "rank_feature": {
+              |    "field": "intField",
+              |    "linear": {}
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithLog =
+            """
+              |{
+              |  "rank_feature": {
+              |    "field": "intField",
+              |    "log": {
+              |      "scaling_factor": 4.0
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithSigmoid =
+            """
+              |{
+              |  "rank_feature": {
+              |    "field": "intField",
+              |    "sigmoid": {
+              |      "pivot": 7.0,
+              |      "exponent": 0.6
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithAllParams =
+            """
+              |{
+              |  "rank_feature": {
+              |    "field": "intField",
+              |    "saturation": {
+              |      "pivot": 8.0
+              |    },
+              |    "boost": 2.2,
+              |    "_name": "popularity"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedInNested =
+            """
+              |{
+              |  "nested": {
+              |    "path": "subDocumentList",
+              |    "query": {
+              |      "rank_feature": {
+              |        "field": "subDocumentList.intField"
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(query.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
+          assert(queryTs.toJson(fieldPath = None))(equalTo(expectedTs.toJson)) &&
+          assert(queryWithLinear.toJson(fieldPath = None))(equalTo(expectedWithLinear.toJson)) &&
+          assert(queryWithLog.toJson(fieldPath = None))(equalTo(expectedWithLog.toJson)) &&
+          assert(queryWithSigmoid.toJson(fieldPath = None))(equalTo(expectedWithSigmoid.toJson)) &&
+          assert(queryWithAllParams.toJson(fieldPath = None))(equalTo(expectedWithAllParams.toJson)) &&
+          assert(queryInNested.toJson(fieldPath = None))(equalTo(expectedInNested.toJson))
         },
         test("regexp") {
           val query                    = regexp("stringField", "t.*st")

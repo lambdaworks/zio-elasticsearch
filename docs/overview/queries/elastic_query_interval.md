@@ -83,5 +83,11 @@ val queryWithFilter: IntervalsQuery[Any] =
   )
 ```
 
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: IntervalsQuery[Any] =
+  intervals(field = "content", rule = intervalMatch("targetWord")).name("name")
+```
+
 You can find more information about the `Intervals` query
 [here](https://www.elastic.co/guide/en/elasticsearch/reference/7.17/query-dsl-intervals-query.html).

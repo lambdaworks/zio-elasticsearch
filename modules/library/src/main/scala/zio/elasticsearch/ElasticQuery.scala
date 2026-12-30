@@ -1200,7 +1200,7 @@ object ElasticQuery {
    *   an instance of [[zio.elasticsearch.query.MatchNoneQuery]] that represents the match none query to be performed.
    */
   final def matchNone: MatchNoneQuery =
-    MatchNone
+    MatchNone()
 
   /**
    * Constructs a type-safe instance of [[zio.elasticsearch.query.MatchPhraseQuery]] using the specified parameters.
@@ -1515,6 +1515,40 @@ object ElasticQuery {
    */
   final def range(field: String): RangeQuery[Any, Any, Unbounded.type, Unbounded.type] =
     Range.empty[Any, Any](field = field)
+
+  /**
+   * Constructs a type-safe instance of [[zio.elasticsearch.query.RankFeatureQuery]] using the specified parameters.
+   * [[zio.elasticsearch.query.RankFeatureQuery]] boosts the relevance score of documents based on the numeric value of
+   * a `rank_feature` or `rank_features` field. By default, the score is computed with the `saturation` function, whose
+   * `pivot` is approximated by Elasticsearch from the values in the index.
+   *
+   * @param field
+   *   the type-safe field for which the query is specified. It has to be mapped as `rank_feature`, and it can be
+   *   optional in the document. For a feature of a `rank_features` field, pass the field name as a `String`
+   * @tparam S
+   *   document for which field query is executed
+   * @return
+   *   an instance of [[zio.elasticsearch.query.RankFeatureQuery]] that represents the `rank_feature` query to be
+   *   performed.
+   */
+  final def rankFeature[S](field: Field[S, _]): RankFeatureQuery[S] =
+    RankFeature(field = field.toString, boost = None, function = None, queryName = None)
+
+  /**
+   * Constructs an instance of [[zio.elasticsearch.query.RankFeatureQuery]] using the specified parameters.
+   * [[zio.elasticsearch.query.RankFeatureQuery]] boosts the relevance score of documents based on the numeric value of
+   * a `rank_feature` or `rank_features` field. By default, the score is computed with the `saturation` function, whose
+   * `pivot` is approximated by Elasticsearch from the values in the index.
+   *
+   * @param field
+   *   the field for which the query is specified. It has to be mapped as `rank_feature`, or to be a feature of a
+   *   `rank_features` field (e.g. `topics.sports`)
+   * @return
+   *   an instance of [[zio.elasticsearch.query.RankFeatureQuery]] that represents the `rank_feature` query to be
+   *   performed.
+   */
+  final def rankFeature(field: String): RankFeatureQuery[Any] =
+    RankFeature(field = field, boost = None, function = None, queryName = None)
 
   /**
    * Constructs a type-safe instance of [[zio.elasticsearch.query.RegexpQuery]] using the specified parameters.

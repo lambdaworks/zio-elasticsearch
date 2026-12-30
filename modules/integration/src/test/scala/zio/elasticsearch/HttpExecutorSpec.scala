@@ -80,10 +80,10 @@ import zio.elasticsearch.query.{
   HasChildQuery,
   InnerHits,
   IntervalRule,
+  MatchQuery,
   MinimumShouldMatch,
   MultiMatchType,
   Operator,
-  ParentIdQuery,
   RangeRelation,
   RegexpFlag,
   RewriteMethod,
@@ -4144,6 +4144,48 @@ object HttpExecutorSpec extends IntegrationSpec {
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
+        test("queries with a name") {
+          checkOnce(genTestDocument) { document =>
+            val queries =
+              Chunk[ElasticQueryType[_]](
+                filter(matchAll).name("name"),
+                boosting(0.5, matchNone, matchAll).name("name"),
+                constantScore(matchAll).name("name"),
+                disjunctionMax(matchAll).name("name"),
+                ElasticQuery.exists(TestDocument.stringField).name("name"),
+                functionScore(weightFunction(2.0)).name("name"),
+                ids("1").name("name"),
+                intervals("stringField", intervalPrefix("te")).name("name"),
+                matchAll.name("name"),
+                nested("subDocumentList", matchAll).name("name"),
+                ElasticQuery.script(Script("true")).name("name"),
+                scriptScore(matchAll, Script("1")).name("name"),
+                term("stringField", "test").name("name"),
+                terms("stringField", "test", "other").name("name"),
+                termsSetScript("stringField", Script("1"), "test", "other").name("name"),
+                wildcard("stringField", "te*").name("name")
+              )
+
+            def search(query: ElasticQueryType[_]) =
+              Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+
+            for {
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.createIndex(
+                       firstSearchIndex,
+                       """{ "mappings": { "properties": { "subDocumentList": { "type": "nested" } } } }"""
+                     )
+                   )
+              _ <- Elasticsearch.execute(
+                     ElasticRequest
+                       .upsert[TestDocument](firstSearchIndex, DocumentId("1"), document.copy(stringField = "test"))
+                       .refreshTrue
+                   )
+              results <- ZIO.foreach(queries)(search)
+              none    <- search(matchNone.name("name"))
+            } yield assert(results.map(_.size))(forall(equalTo(1))) && assert(none)(isEmpty)
+          }
+        } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie),
         test("match none query") {
           checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
             for {
@@ -4302,6 +4344,62 @@ object HttpExecutorSpec extends IntegrationSpec {
                         )
                 res <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
               } yield assert(res)(Assertion.contains(document)) && assert(res)(!Assertion.contains(secondDocument))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("match query with optional parameters") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
+              val brownDocument = firstDocument.copy(stringField = "quick brown")
+              val redDocument   = secondDocument.copy(stringField = "quick red")
+              val withAllParams = matches(TestDocument.stringField, "quick borwn")
+                .analyzer("standard")
+                .autoGenerateSynonymsPhraseQuery(false)
+                .boost(2.0)
+                .fuzziness(Fuzziness.Auto)
+                .fuzzyRewrite(RewriteMethod.TopTerms(10))
+                .fuzzyTranspositions(true)
+                .lenient(true)
+                .maxExpansions(10)
+                .minimumShouldMatch(2)
+                .name("match")
+                .operator(Operator.Or)
+                .prefixLength(1)
+                .zeroTermsQuery(ZeroTermsQuery.None)
+              val transposed    = matches(TestDocument.stringField, "borwn").fuzziness(Fuzziness.EditDistance.One)
+              val onlyStopWords = matches(TestDocument.stringField, "the").analyzer("stop")
+
+              def search[S](query: MatchQuery[S]) =
+                Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query)).documentAs[TestDocument]
+
+              for {
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .bulk(
+                           ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, brownDocument),
+                           ElasticRequest.upsert[TestDocument](firstSearchIndex, secondDocumentId, redDocument)
+                         )
+                         .refreshTrue
+                     )
+                anyTerm               <- search(matches(TestDocument.stringField, "quick brown"))
+                allTerms              <- search(matches(TestDocument.stringField, "quick brown").operator(Operator.And))
+                allParams             <- search(withAllParams)
+                withTranspositions    <- search(transposed)
+                withoutTranspositions <- search(transposed.fuzzyTranspositions(false))
+                lenient               <- search(matches("intField", "text").lenient(true))
+                zeroTermsNone         <- search(onlyStopWords)
+                zeroTermsAll          <- search(onlyStopWords.zeroTermsQuery(ZeroTermsQuery.All))
+              } yield assert(anyTerm)(hasSameElements(List(brownDocument, redDocument))) &&
+                assert(allTerms)(equalTo(Chunk(brownDocument))) &&
+                assert(allParams)(equalTo(Chunk(brownDocument))) &&
+                assert(withTranspositions)(equalTo(Chunk(brownDocument))) &&
+                assert(withoutTranspositions)(isEmpty) &&
+                assert(lenient)(isEmpty) &&
+                assert(zeroTermsNone)(isEmpty) &&
+                assert(zeroTermsAll)(hasSameElements(List(brownDocument, redDocument)))
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
@@ -4853,6 +4951,51 @@ object HttpExecutorSpec extends IntegrationSpec {
           }
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("rank feature query") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
+              val popularDocument   = firstDocument.copy(intField = 24)
+              val unpopularDocument = secondDocument.copy(intField = 8)
+              val query             = rankFeature(TestDocument.intField)
+
+              def search[S](query: ElasticQueryType[S]) =
+                for {
+                  res       <- Elasticsearch.execute(ElasticRequest.search(firstSearchIndex, query))
+                  items     <- res.items
+                  documents <- res.documentAs[TestDocument]
+                } yield (documents, items.flatMap(_.score))
+
+              for {
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .bulk(
+                           ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, popularDocument),
+                           ElasticRequest.upsert[TestDocument](firstSearchIndex, secondDocumentId, unpopularDocument)
+                         )
+                         .refreshTrue
+                     )
+                defaultRes    <- search(query)
+                linearRes     <- search(query.linear)
+                logRes        <- search(query.log(4))
+                saturationRes <- search(query.saturation(8).boost(2.0).name("popularity"))
+                sigmoidRes    <- search(query.sigmoid(pivot = 8, exponent = 1))
+                expected       = Chunk(popularDocument, unpopularDocument)
+              } yield assert(defaultRes._1)(equalTo(expected)) &&
+                assert(linearRes)(equalTo((expected, Chunk(24.0, 8.0)))) &&
+                assert(logRes._1)(equalTo(expected)) &&
+                assert(saturationRes)(equalTo((expected, Chunk(1.5, 1.0)))) &&
+                assert(sigmoidRes)(equalTo((expected, Chunk(0.75, 0.5))))
+          }
+        } @@ around(
+          Elasticsearch.execute(
+            ElasticRequest.createIndex(
+              firstSearchIndex,
+              """{ "mappings": { "properties": { "intField": { "type": "rank_feature" } } } }"""
+            )
+          ),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
         ),
         test("regexp query without case insensitive") {
@@ -7242,7 +7385,7 @@ object HttpExecutorSpec extends IntegrationSpec {
         )
       ),
       suite("parent-id")(
-        test("parent id query returns only children of the given parent") {
+        test("parent id and has parent queries return only children of the matching parents") {
           val indexDefinition =
             """
               |{
@@ -7271,7 +7414,7 @@ object HttpExecutorSpec extends IntegrationSpec {
           def createAnswer(id: DocumentId, routing: Routing, answer: ChildJoinDocument) =
             Elasticsearch.execute(ElasticRequest.create[ChildJoinDocument](joinIndex, id, answer).routing(routing))
 
-          def search(query: ParentIdQuery) =
+          def search[S](query: ElasticQueryType[S]) =
             Elasticsearch.execute(ElasticRequest.search(joinIndex, query)).documentAs[ChildJoinDocument]
 
           def searchParents[S](query: HasChildQuery[S]) =
@@ -7288,10 +7431,14 @@ object HttpExecutorSpec extends IntegrationSpec {
             firstAnswers    <- search(parentId("answer", "first-question"))
             secondAnswers   <- search(parentId("answer", "second-question"))
             unmappedAnswers <- search(parentId("comment", "first-question").ignoreUnmappedTrue)
+            namedAnswers    <- search(parentId("answer", "first-question").name("name"))
+            allAnswers      <- search(hasParent("question", matchAll).name("name"))
             questions       <- searchParents(hasChild("answer", matchAll).boost(2.0).name("name"))
           } yield assert(firstAnswers)(hasSameElements(Chunk(firstAnswer, secondAnswer))) &&
             assert(secondAnswers)(equalTo(Chunk(otherAnswer))) &&
             assert(unmappedAnswers)(isEmpty) &&
+            assert(namedAnswers)(hasSameElements(Chunk(firstAnswer, secondAnswer))) &&
+            assert(allAnswers)(hasSameElements(Chunk(firstAnswer, secondAnswer, otherAnswer))) &&
             assert(questions)(hasSize(equalTo(2)))
         } @@ after(Elasticsearch.execute(ElasticRequest.deleteIndex(joinIndex)).orDie)
       ),

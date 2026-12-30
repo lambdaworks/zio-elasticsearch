@@ -27,4 +27,10 @@ If you want to change the `tieBreaker`, you can use `tieBreaker` method:
 val queryWithTieBreaker: DisjunctionMaxQuery[Any] = disjunctionMax(exists(field = "existsField"), ids("1", "2", "3"), term(field = "termField", value = "test")).tieBreaker(0.5)
 ```
 
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: DisjunctionMaxQuery[Any] =
+  disjunctionMax(exists(field = "existsField"), ids("1", "2", "3")).name("name")
+```
+
 You can find more information about `Disjunction max` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-dis-max-query.html).

@@ -14,4 +14,10 @@ import zio.elasticsearch.ElasticQuery._
 val query: MatchNoneQuery = matchNone
 ```
 
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: MatchNoneQuery =
+  matchNone.name("name")
+```
+
 You can find more information about `MatchNone` query [here](https://www.elastic.co/docs/reference/query-languages/query-dsl/query-dsl-match-all-query#query-dsl-match-none-query).

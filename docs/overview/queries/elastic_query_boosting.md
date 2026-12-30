@@ -22,4 +22,10 @@ You can create a [type-safe](https://lambdaworks.github.io/zio-elasticsearch/ove
 val query: BoostingQuery[Document] = boosting(negativeBoost = 0.5, negativeQuery = contains(field = Document.stringField, value = "a"), positiveQuery = startsWith(field = Document.id, value = "b"))
 ```
 
+If you want to specify a query name, you can use the `name` method:
+```scala
+val queryWithName: BoostingQuery[Document] =
+  boosting(negativeBoost = 0.5, negativeQuery = contains(field = Document.stringField, value = "a"), positiveQuery = startsWith(field = Document.id, value = "b")).name("name")
+```
+
 You can find more information about `Boosting` query [here](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-boosting-query.html#boosting-query-ex-request).
