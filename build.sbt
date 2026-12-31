@@ -55,8 +55,8 @@ lazy val library =
         "dev.zio"                       %% "zio-prelude"     % "1.0.0-RC49",
         "dev.zio"                       %% "zio-schema"      % "1.9.2",
         "dev.zio"                       %% "zio-schema-json" % "1.9.2",
-        "dev.zio"                       %% "zio-test"        % "2.1.28" % Test,
-        "dev.zio"                       %% "zio-test-sbt"    % "2.1.28" % Test
+        "dev.zio"                       %% "zio-test"        % "2.2.0" % Test,
+        "dev.zio"                       %% "zio-test-sbt"    % "2.2.0" % Test
       ),
       testFrameworks        := List(new TestFramework("zio.test.sbt.ZTestFramework")),
       mimaPreviousArtifacts := previousStableVersion.value
@@ -101,7 +101,7 @@ lazy val example =
       crossScalaVersions := List(Scala213),
       publish / skip     := true,
       libraryDependencies ++= List(
-        "dev.zio" %% "zio"                 % "2.1.28",
+        "dev.zio" %% "zio"                 % "2.2.0",
         "dev.zio" %% "zio-config"          % "4.1.3",
         "dev.zio" %% "zio-config-magnolia" % "4.1.3",
         "dev.zio" %% "zio-config-typesafe" % "4.1.3",
@@ -109,8 +109,8 @@ lazy val example =
         "dev.zio" %% "zio-json"            % "1.1.3",
         "dev.zio" %% "zio-schema"          % "1.9.2",
         "dev.zio" %% "zio-schema-json"     % "1.9.2",
-        "dev.zio" %% "zio-test"            % "2.1.28" % Test,
-        "dev.zio" %% "zio-test-sbt"        % "2.1.28" % Test
+        "dev.zio" %% "zio-test"            % "2.2.0" % Test,
+        "dev.zio" %% "zio-test-sbt"        % "2.2.0" % Test
       ),
       testFrameworks := List(new TestFramework("zio.test.sbt.ZTestFramework"))
     )
