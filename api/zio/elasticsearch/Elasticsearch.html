@@ -39,7 +39,8 @@ stream instead, set <code>allowPartialSearchResults(false)</code> on the request
   the <a href="ElasticRequest$$SearchRequest.html" name="zio.elasticsearch.ElasticRequest.SearchRequest" id="zio.elasticsearch.ElasticRequest.SearchRequest" class="extype">zio.elasticsearch.ElasticRequest.SearchRequest</a> to aggregate the documents of. Only its query, <code>minScore</code>,
   <code>routing</code>, <code>preference</code>, <code>searchType</code> and <code>allowPartialSearchResults</code> are used. The options that affect the
   returned documents (e.g. <code>from</code>, <code>size</code> and <code>sort</code>) are ignored, since no documents are returned, and so are
-  <code>terminateAfter</code> and <code>timeout</code>, which would apply to each page separately and could silently skip buckets.</p></dd><dt class="param">aggregation</dt><dd class="cmt"><p>
+  <code>terminateAfter</code> and <code>timeout</code>, which would apply to each page separately and could silently skip buckets, and
+  <code>trackTotalHits</code>, since the total hits are not returned.</p></dd><dt class="param">aggregation</dt><dd class="cmt"><p>
   the <a href="aggregation/CompositeAggregation.html" name="zio.elasticsearch.aggregation.CompositeAggregation" id="zio.elasticsearch.aggregation.CompositeAggregation" class="extype">zio.elasticsearch.aggregation.CompositeAggregation</a> to execute. Its <code>size</code> is the number of buckets
   fetched with each page (<code>10</code> by default in Elasticsearch), and its <code>after</code> key, if set, is the starting point of
   the stream.</p></dd><dt>returns</dt><dd class="cmt"><p>
