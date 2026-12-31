@@ -4701,9 +4701,7 @@ object HttpExecutorSpec extends IntegrationSpec {
                 found          <- search(lookup)
                 missing        <- search(lookup.copy(id = DocumentId("missing")))
                 withoutRouting <- search(lookup.copy(routing = None)).exit
-              } yield assert(withoutVectors(found))(
-                hasSameElements(withoutVectors(Chunk(firstDocument, thirdDocument)))
-              ) &&
+              } yield assert(found)(hasSameElements(Chunk(firstDocument, thirdDocument))) &&
                 assert(missing)(isEmpty) &&
                 assert(withoutRouting)(fails(isSubtype[ElasticHttpException](anything)))
           }

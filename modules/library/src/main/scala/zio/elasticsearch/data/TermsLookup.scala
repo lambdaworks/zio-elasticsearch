@@ -30,9 +30,10 @@ import zio.json.ast.Json.Obj
  * @param id
  *   the ID of the document with the terms
  * @param path
- *   the field of the document that holds the terms
+ *   the field of the document that holds the terms, as it appears in the `_source`. Multi-fields (e.g. `name.keyword`)
+ *   are not part of the `_source`, so no terms are found and the query matches no documents
  * @param routing
- *   the routing of the document with the terms
+ *   the routing of the document with the terms, needed if the document was indexed with a custom routing
  */
 final case class TermsLookup(
   index: IndexName,
@@ -61,7 +62,8 @@ final case class TermsLookup(
 object TermsLookup {
 
   /**
-   * Creates a [[TermsLookup]] with a type-safe field that holds the terms.
+   * Creates a [[TermsLookup]] with a type-safe field that holds the terms. Use the field as it appears in the
+   * `_source`, without a multi-field suffix such as `.keyword`.
    */
   def apply(index: IndexName, id: DocumentId, path: Field[_, _]): TermsLookup =
     TermsLookup(index = index, id = id, path = path.toString, routing = None)

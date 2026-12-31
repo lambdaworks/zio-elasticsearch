@@ -38,6 +38,10 @@ val queryWithLookup: TermsQuery[Document] =
 
 The `path` can also be a type-safe field, such as `User.following`. If the document with the terms does not exist, the query matches no documents. Elasticsearch reads the terms from the `_source` of that document, so it must be enabled.
 
+Use the `path` as it appears in the `_source`, without `.keyword`, `.raw` or `.suffix(...)`. Multi-fields are not part of the `_source`, so Elasticsearch finds no terms and the query matches no documents, without an error.
+
+Set the `routing` if the document with the terms was indexed with a custom routing. Without it, Elasticsearch may not find the document, and then the query matches no documents either.
+
 If you want to change the `boost`, you can use `boost` method:
 ```scala
 val queryWithBoost: TermsQuery[Any] = terms(field = "name", "a", "b", "c").boost(2.0)
