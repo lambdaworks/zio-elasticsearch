@@ -139,6 +139,8 @@ import zio.elasticsearch.result.{
   TermSuggestOption,
   TermsAggregationBucketResult,
   TermsAggregationResult,
+  TotalHits,
+  TotalHitsRelation,
   UpdateByQueryResult,
   VersionConflictException
 }
@@ -5589,6 +5591,35 @@ object HttpExecutorSpec extends IntegrationSpec {
             } yield assert(below.map(_.id))(equalTo(Chunk(documentId))) && assert(above)(isEmpty)
           }
         },
+        test("count the total hits accurately, up to a limit or not at all depending on trackTotalHits") {
+          checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {
+            (firstDocumentId, firstDocument, secondDocumentId, secondDocument) =>
+              val request     = ElasticRequest.search(firstSearchIndex, matchAll)
+              val aggregation = maxAggregation("max", TestDocument.intField)
+
+              for {
+                _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+                _ <- Elasticsearch.execute(
+                       ElasticRequest.upsert[TestDocument](firstSearchIndex, firstDocumentId, firstDocument)
+                     )
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .upsert[TestDocument](firstSearchIndex, secondDocumentId, secondDocument)
+                         .refreshTrue
+                     )
+                default    <- Elasticsearch.execute(request).flatMap(_.totalHits)
+                accurate   <- Elasticsearch.execute(request.trackTotalHits(true)).flatMap(_.totalHits)
+                limited    <- Elasticsearch.execute(request.trackTotalHits(1)).flatMap(_.totalHits)
+                untracked  <- Elasticsearch.execute(request.trackTotalHits(false)).flatMap(_.totalHits)
+                aggregated <-
+                  Elasticsearch.execute(request.aggregate(aggregation).trackTotalHits(1)).flatMap(_.totalHits)
+              } yield assert(default)(isSome(equalTo(TotalHits(2, TotalHitsRelation.EqualTo)))) &&
+                assert(accurate)(isSome(equalTo(TotalHits(2, TotalHitsRelation.EqualTo)))) &&
+                assert(limited)(isSome(equalTo(TotalHits(1, TotalHitsRelation.GreaterThanOrEqualTo)))) &&
+                assert(untracked)(isNone) &&
+                assert(aggregated)(isSome(equalTo(TotalHits(1, TotalHitsRelation.GreaterThanOrEqualTo))))
+          }
+        },
         test("accept preference, search type, partial results and timeout parameters") {
           checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
             val request =
@@ -5614,6 +5645,20 @@ object HttpExecutorSpec extends IntegrationSpec {
               assert(aggregated)(equalTo(Chunk(document))) &&
               assert(results)(hasSize(equalTo(2))) &&
               assert(explained.map(item => (item.id, item.explanation.isDefined)))(equalTo(Chunk((documentId, true))))
+          }
+        },
+        test("stream a request with trackTotalHits, which is not allowed in a scroll") {
+          checkOnce(genDocumentId, genTestDocument) { (documentId, document) =>
+            val request = ElasticRequest.search(firstSearchIndex, matchAll).trackTotalHits(false)
+
+            for {
+              _ <- Elasticsearch.execute(ElasticRequest.deleteByQuery(firstSearchIndex, matchAll))
+              _ <- Elasticsearch.execute(
+                     ElasticRequest.upsert[TestDocument](firstSearchIndex, documentId, document).refreshTrue
+                   )
+              scroll      <- Elasticsearch.stream(request, StreamConfig.Scroll).map(_.id).runCollect
+              searchAfter <- Elasticsearch.stream(request, StreamConfig.SearchAfter).map(_.id).runCollect
+            } yield assert(scroll)(equalTo(Chunk(documentId))) && assert(searchAfter)(equalTo(Chunk(documentId)))
           }
         },
         test("stream with preference, search type, partial results and timeout parameters") {

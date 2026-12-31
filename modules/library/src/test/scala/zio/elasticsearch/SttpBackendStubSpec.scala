@@ -937,7 +937,7 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
         |  "hits": {
         |    "total": {
         |      "value": 2,
-        |      "relation": "relation"
+        |      "relation": "eq"
         |    },
         |    "max_score": 1,
         |    "hits": [
@@ -1044,7 +1044,7 @@ trait SttpBackendStubSpec extends ZIOSpecDefault {
         |  "hits": {
         |    "total": {
         |      "value": 2,
-        |      "relation": "relation"
+        |      "relation": "gte"
         |    },
         |    "max_score": 1,
         |    "hits": [

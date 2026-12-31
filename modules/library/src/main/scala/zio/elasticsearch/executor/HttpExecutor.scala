@@ -889,7 +889,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
   /**
    * The body of the requests of a stream. Suggesters are left out, since a stream produces only the found documents.
    * `terminate_after` and `timeout` apply to each page separately, so they could silently end the stream early or skip
-   * documents, and are left out like `from` and `size`.
+   * documents, and are left out like `from` and `size`. `track_total_hits` is left out because a stream does not return
+   * the total hits, and Elasticsearch rejects a scroll that disables it.
    */
   private def streamRequestBody(r: Search, config: StreamConfig, slice: Option[Slice]): Json =
     r.params
@@ -899,7 +900,8 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
         size = config.pageSize,
         suggesters = Chunk.empty,
         terminateAfter = None,
-        timeout = None
+        timeout = None,
+        trackTotalHits = None
       )
       .toJson merge
       slice.fold(Obj())(s => Obj("slice" -> Obj("id" -> s.id.toJson, "max" -> s.max.toJson)))

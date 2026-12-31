@@ -1628,6 +1628,7 @@ object ElasticRequest {
     suggesters: Chunk[ElasticSuggester] = Chunk.empty,
     terminateAfter: Option[Int] = None,
     timeout: Option[Duration] = None,
+    trackTotalHits: Option[Json] = None,
     version: Option[Boolean] = None
   ) {
 
@@ -1674,6 +1675,7 @@ object ElasticRequest {
           minScore.map(value => "min_score" -> value.toJson),
           terminateAfter.map(value => "terminate_after" -> value.toJson),
           timeout.map(value => "timeout" -> SearchParams.timeValue(value).toJson),
+          trackTotalHits.map(value => "track_total_hits" -> value),
           sourceJson,
           if (suggesters.nonEmpty) Some("suggest" -> Obj(suggesters.map(s => s.name -> s.toJson))) else None
         ).flatten
@@ -1764,6 +1766,12 @@ object ElasticRequest {
 
     final def timeout(value: Duration): R =
       withParams(_.copy(timeout = Some(value)))
+
+    final def trackTotalHits(value: Boolean): R =
+      withParams(_.copy(trackTotalHits = Some(value.toJson)))
+
+    final def trackTotalHits(limit: Int): R =
+      withParams(_.copy(trackTotalHits = Some(limit.toJson)))
 
     final def version(value: Boolean): R =
       withParams(_.copy(version = Some(value)))

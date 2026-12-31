@@ -188,8 +188,26 @@ val request2WithTimeout: SearchAndAggregateRequest = search(index = IndexName("i
 val timedOut: RIO[Elasticsearch, Boolean] = Elasticsearch.execute(request1WithTimeout).flatMap(_.timedOut)
 ```
 
+If you want to change the `track_total_hits`, you can use the `trackTotalHits` method on both requests.
+By default, Elasticsearch counts the documents that match the search accurately only up to 10,000, so `total` of the result is `10000` even if more documents match.
+With `true`, all matching documents are counted, which can make the search slower. With a number, they are counted accurately up to that number, and with `false`, they are not counted at all:
+```scala
+val request1WithTrackTotalHits: SearchRequest = search(index = IndexName("index"), query = matchAll).trackTotalHits(true)
+val request2WithTrackTotalHits: SearchAndAggregateRequest = search(index = IndexName("index"), query = matchAll, aggregation = maxAggregation(name = "aggregation", field = "intField")).trackTotalHits(50000)
+```
+
+To find out whether the limit was reached, use `totalHits` of the result, which returns the `value` together with its `relation`: `GreaterThanOrEqualTo` if the value is a lower bound because of the limit, or `EqualTo` otherwise.
+The relation is also `EqualTo` when the search was incomplete, so check `terminatedEarly` and `timedOut` too if you use `terminateAfter` or `timeout`.
+If the total hits are not tracked, `totalHits` is `None` and `total` fails:
+```scala
+import zio.elasticsearch.result.{TotalHits, TotalHitsRelation}
+
+val totalHits: RIO[Elasticsearch, Option[TotalHits]] = Elasticsearch.execute(request2WithTrackTotalHits).flatMap(_.totalHits)
+val isLowerBound: RIO[Elasticsearch, Boolean] = totalHits.map(_.exists(_.relation == TotalHitsRelation.GreaterThanOrEqualTo))
+```
+
 The `allowPartialSearchResults`, `preference`, `routing` and `searchType` parameters are also sent when the request is part of a `MultiSearch` request or is streamed.
-When a request is streamed, `terminateAfter` and `timeout` are ignored, because they would apply to each page separately and could make the stream end early or skip documents.
+When a request is streamed, `terminateAfter` and `timeout` are ignored, because they would apply to each page separately and could make the stream end early or skip documents. `trackTotalHits` is also ignored, because a stream does not return the total hits.
 
 If you want to create `Search` request with `IndexPattern`, do the following:
 ```scala
