@@ -48,7 +48,7 @@ import zio.elasticsearch.aggregation.{
   ValueType
 }
 import zio.elasticsearch.data.GeoShape.{Circle, Envelope, Polygon}
-import zio.elasticsearch.data.{GeoPoint, IndexedShape}
+import zio.elasticsearch.data.{GeoPoint, IndexedShape, PinnedDocument}
 import zio.elasticsearch.domain.{
   ChildJoinDocument,
   JoinRelation,
@@ -4965,6 +4965,59 @@ object HttpExecutorSpec extends IntegrationSpec {
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("pinned query") {
+          checkOnce(genTestDocument) { document =>
+            val matching    = document.copy(intField = 1)
+            val notMatching = document.copy(intField = 2)
+            val organic     = term(TestDocument.intField, 1)
+            val firstId     = DocumentId("1")
+            val secondId    = DocumentId("2")
+            val thirdId     = DocumentId("3")
+
+            def search(query: ElasticQueryType[TestDocument]) =
+              Elasticsearch
+                .execute(ElasticRequest.search(MultiIndex.names(firstSearchIndex, secondSearchIndex), query))
+                .flatMap(_.items)
+
+            for {
+              _ <- Elasticsearch.execute(
+                     ElasticRequest
+                       .bulk(
+                         ElasticRequest.upsert[TestDocument](firstSearchIndex, firstId, matching),
+                         ElasticRequest.upsert[TestDocument](firstSearchIndex, secondId, notMatching),
+                         ElasticRequest.upsert[TestDocument](firstSearchIndex, thirdId, notMatching),
+                         ElasticRequest.upsert[TestDocument](secondSearchIndex, secondId, notMatching)
+                       )
+                       .refreshTrue
+                   )
+              byIds       <- search(pinned(organic, thirdId, firstId).name("pinned"))
+              byDocuments <- search(
+                               pinnedDocuments(
+                                 organic,
+                                 PinnedDocument(secondSearchIndex, secondId),
+                                 PinnedDocument(firstSearchIndex, thirdId)
+                               )
+                             )
+              withoutPinned <- search(pinned(organic))
+            } yield assert(byIds.map(_.id))(equalTo(Chunk(thirdId, firstId))) &&
+              assert(byIds.map(_.matchedQueries))(forall(equalTo(Chunk("pinned")))) &&
+              assert(byDocuments.map(item => (item.index, item.id)))(
+                equalTo(
+                  Chunk(
+                    (IndexName.unwrap(secondSearchIndex), secondId),
+                    (IndexName.unwrap(firstSearchIndex), thirdId),
+                    (IndexName.unwrap(firstSearchIndex), firstId)
+                  )
+                )
+              ) &&
+              assert(withoutPinned.map(_.id))(equalTo(Chunk(firstId)))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)) *>
+            Elasticsearch.execute(ElasticRequest.createIndex(secondSearchIndex)),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie *>
+            Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
         ),
         test("rank feature query") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {

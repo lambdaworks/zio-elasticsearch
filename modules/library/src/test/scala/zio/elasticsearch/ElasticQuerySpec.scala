@@ -19,7 +19,7 @@ package zio.elasticsearch
 import zio.elasticsearch.ElasticHighlight.highlight
 import zio.elasticsearch.ElasticQuery.{script => _, _}
 import zio.elasticsearch.data.GeoShape._
-import zio.elasticsearch.data.{GeoPoint, IndexedShape}
+import zio.elasticsearch.data.{GeoPoint, IndexedShape, PinnedDocument}
 import zio.elasticsearch.domain._
 import zio.elasticsearch.query.DistanceType.Plane
 import zio.elasticsearch.query.DistanceUnit.{Kilometers, Meters}
@@ -2223,6 +2223,32 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           ) &&
           assert(queryWithIgnoreUnmappedFalse)(
             equalTo(ParentId(childType = "answer", id = "1", ignoreUnmapped = Some(false)))
+          )
+        },
+        test("pinned") {
+          val ids       = Chunk(DocumentId("2"), DocumentId("1"))
+          val documents =
+            Chunk(PinnedDocument(IndexName("a"), DocumentId("2")), PinnedDocument(IndexName("b"), DocumentId("1")))
+          val query            = pinned(term("stringField", "test"), DocumentId("2"), DocumentId("1"))
+          val queryTs          = pinned(term(TestDocument.stringField, "test"), ids: _*)
+          val queryWithName    = pinned(matchAll, ids: _*).name("name")
+          val queryDocuments   = pinnedDocuments(term("stringField", "test"), documents: _*)
+          val queryDocumentsTs = pinnedDocuments(term(TestDocument.stringField, "test"), documents: _*)
+          val organic          =
+            Term[TestDocument, String](field = "stringField", value = "test", boost = None, caseInsensitive = None)
+
+          assert(query)(
+            equalTo(Pinned[Any](organic = term("stringField", "test"), pinned = Left(ids), queryName = None))
+          ) &&
+          assert(queryTs)(equalTo(Pinned[TestDocument](organic = organic, pinned = Left(ids), queryName = None))) &&
+          assert(queryWithName)(
+            equalTo(Pinned[Any](organic = matchAll, pinned = Left(ids), queryName = Some("name")))
+          ) &&
+          assert(queryDocuments)(
+            equalTo(Pinned[Any](organic = term("stringField", "test"), pinned = Right(documents), queryName = None))
+          ) &&
+          assert(queryDocumentsTs)(
+            equalTo(Pinned[TestDocument](organic = organic, pinned = Right(documents), queryName = None))
           )
         },
         test("prefix") {
@@ -6277,6 +6303,70 @@ object ElasticQuerySpec extends ZIOSpecDefault {
 
           assert(query.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
           assert(queryWithIgnoreUnmapped.toJson(fieldPath = None))(equalTo(expectedWithIgnoreUnmapped.toJson))
+        },
+        test("pinned") {
+          val ids       = Chunk(DocumentId("2"), DocumentId("1"))
+          val documents =
+            Chunk(PinnedDocument(IndexName("a"), DocumentId("2")), PinnedDocument(IndexName("b"), DocumentId("1")))
+          val query            = pinned(term("stringField", "test"), DocumentId("2"), DocumentId("1"))
+          val queryTs          = pinned(term(TestDocument.stringField, "test"), ids: _*)
+          val queryWithName    = pinned(matchAll, ids: _*).name("name")
+          val queryDocuments   = pinnedDocuments(term("stringField", "test"), documents: _*)
+          val queryDocumentsTs = pinnedDocuments(term(TestDocument.stringField, "test"), documents: _*)
+          val queryNested      = nested("subDocumentList", pinned(term("intField", 1), ids: _*))
+
+          val expected =
+            """
+              |{
+              |  "pinned": {
+              |    "ids": [ "2", "1" ],
+              |    "organic": { "term": { "stringField": { "value": "test" } } }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithName =
+            """
+              |{
+              |  "pinned": {
+              |    "ids": [ "2", "1" ],
+              |    "organic": { "match_all": {} },
+              |    "_name": "name"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedDocuments =
+            """
+              |{
+              |  "pinned": {
+              |    "docs": [ { "_index": "a", "_id": "2" }, { "_index": "b", "_id": "1" } ],
+              |    "organic": { "term": { "stringField": { "value": "test" } } }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedNested =
+            """
+              |{
+              |  "nested": {
+              |    "path": "subDocumentList",
+              |    "query": {
+              |      "pinned": {
+              |        "ids": [ "2", "1" ],
+              |        "organic": { "term": { "subDocumentList.intField": { "value": 1 } } }
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(query.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
+          assert(queryTs.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
+          assert(queryWithName.toJson(fieldPath = None))(equalTo(expectedWithName.toJson)) &&
+          assert(queryDocuments.toJson(fieldPath = None))(equalTo(expectedDocuments.toJson)) &&
+          assert(queryDocumentsTs.toJson(fieldPath = None))(equalTo(expectedDocuments.toJson)) &&
+          assert(queryNested.toJson(fieldPath = None))(equalTo(expectedNested.toJson))
         },
         test("prefix") {
           val query                    = prefix(TestDocument.stringField, "test")
