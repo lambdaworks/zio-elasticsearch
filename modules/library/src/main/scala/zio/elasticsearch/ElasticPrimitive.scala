@@ -49,11 +49,17 @@ object ElasticPrimitive {
   }
 
   implicit object ElasticDouble extends ElasticPrimitive[Double] {
-    def toJson(value: Double): Json = Num(value)
+    def toJson(value: Double): Json =
+      if (value.isNaN || value.isInfinite)
+        throw new IllegalArgumentException(s"JSON cannot represent $value, a number has to be finite")
+      else Num(value)
   }
 
   implicit object ElasticFloat extends ElasticPrimitive[Float] {
-    def toJson(value: Float): Json = Num(value)
+    def toJson(value: Float): Json =
+      if (value.isNaN || value.isInfinite)
+        throw new IllegalArgumentException(s"JSON cannot represent $value, a number has to be finite")
+      else Num(value)
   }
 
   implicit object ElasticInstant extends ElasticPrimitive[Instant] {

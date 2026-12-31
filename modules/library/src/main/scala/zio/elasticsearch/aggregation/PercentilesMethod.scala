@@ -16,6 +16,7 @@
 
 package zio.elasticsearch.aggregation
 
+import zio.elasticsearch.ElasticPrimitive._
 import zio.json.ast.Json
 import zio.json.ast.Json.{Num, Obj}
 
@@ -35,6 +36,6 @@ private[elasticsearch] object PercentilesMethod {
 
   final case class TDigest(compression: Double) extends PercentilesMethod {
     def toJsonPair: (String, Json) =
-      "tdigest" -> Obj("compression" -> Num(compression))
+      "tdigest" -> Obj("compression" -> compression.toJson)
   }
 }
