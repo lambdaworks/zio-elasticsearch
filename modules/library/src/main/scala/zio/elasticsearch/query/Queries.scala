@@ -19,7 +19,7 @@ package zio.elasticsearch.query
 import zio.Chunk
 import zio.elasticsearch.ElasticPrimitive._
 import zio.elasticsearch.Field
-import zio.elasticsearch.data.{GeoPoint, GeoShape, IndexedShape}
+import zio.elasticsearch.data.{GeoPoint, GeoShape, IndexedShape, TermsLookup}
 import zio.elasticsearch.query.options._
 import zio.elasticsearch.query.sort.options.HasFormat
 import zio.elasticsearch.script.{Script => ScriptDefinition}
@@ -3162,6 +3162,31 @@ private[elasticsearch] final case class Terms[S, A: ElasticPrimitive](
 
     Obj("terms" -> Obj(Chunk.fromIterable(termsFields ++ queryName.map("_name" -> _.toJson))))
   }
+}
+
+private[elasticsearch] final case class TermsByLookup[S](
+  field: String,
+  lookup: TermsLookup,
+  boost: Option[Double],
+  queryName: Option[String]
+) extends TermsQuery[S] { self =>
+
+  def boost(value: Double): TermsQuery[S] =
+    self.copy(boost = Some(value))
+
+  def name(value: String): TermsQuery[S] =
+    self.copy(queryName = Some(value))
+
+  private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
+    Obj(
+      "terms" -> Obj(
+        Chunk(
+          Some(withPath(fieldPath, field) -> lookup.toJson),
+          boost.map("boost" -> _.toJson),
+          queryName.map("_name" -> _.toJson)
+        ).flatten
+      )
+    )
 }
 
 sealed trait TermsSetQuery[S]

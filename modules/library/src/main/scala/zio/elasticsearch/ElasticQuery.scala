@@ -17,7 +17,7 @@
 package zio.elasticsearch
 
 import zio.elasticsearch.ElasticPrimitive.ElasticPrimitive
-import zio.elasticsearch.data.{GeoPoint, GeoShape, IndexedShape}
+import zio.elasticsearch.data.{GeoPoint, GeoShape, IndexedShape, TermsLookup}
 import zio.elasticsearch.query._
 import zio.elasticsearch.script.Script
 import zio.schema.Schema
@@ -1813,6 +1813,40 @@ object ElasticQuery {
    */
   final def terms[A: ElasticPrimitive](field: String, values: A*): TermsQuery[Any] =
     Terms(field = field, values = Chunk.fromIterable(values), boost = None)
+
+  /**
+   * Constructs a type-safe instance of [[zio.elasticsearch.query.TermsQuery]] using the specified parameters.
+   *
+   * The terms are read from a field of another document. If that document does not exist, no documents are matched.
+   *
+   * @param field
+   *   the type-safe field for which query is specified for
+   * @param lookup
+   *   the reference to the terms stored in another document
+   * @tparam A
+   *   the type of the field
+   * @tparam S
+   *   document for which field query is executed
+   * @return
+   *   an instance of [[zio.elasticsearch.query.TermsQuery]] that represents the terms query to be performed.
+   */
+  final def terms[S, A](field: Field[S, A], lookup: TermsLookup): TermsQuery[S] =
+    TermsByLookup(field = field.toString, lookup = lookup, boost = None, queryName = None)
+
+  /**
+   * Constructs an instance of [[zio.elasticsearch.query.TermsQuery]] using the specified parameters.
+   *
+   * The terms are read from a field of another document. If that document does not exist, no documents are matched.
+   *
+   * @param field
+   *   the field for which query is specified for
+   * @param lookup
+   *   the reference to the terms stored in another document
+   * @return
+   *   an instance of [[zio.elasticsearch.query.TermsQuery]] that represents the terms query to be performed.
+   */
+  final def terms(field: String, lookup: TermsLookup): TermsQuery[Any] =
+    TermsByLookup(field = field, lookup = lookup, boost = None, queryName = None)
 
   /**
    * Constructs a type-safe instance of [[zio.elasticsearch.query.TermsSetQuery]] using the specified parameters.

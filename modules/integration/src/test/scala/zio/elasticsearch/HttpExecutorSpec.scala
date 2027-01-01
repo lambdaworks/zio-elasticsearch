@@ -48,7 +48,7 @@ import zio.elasticsearch.aggregation.{
   ValueType
 }
 import zio.elasticsearch.data.GeoShape.{Circle, Envelope, Polygon}
-import zio.elasticsearch.data.{GeoPoint, IndexedShape}
+import zio.elasticsearch.data.{GeoPoint, IndexedShape, TermsLookup}
 import zio.elasticsearch.domain.{
   ChildJoinDocument,
   JoinRelation,
@@ -4661,6 +4661,59 @@ object HttpExecutorSpec extends IntegrationSpec {
         } @@ around(
           Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)),
           Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie
+        ),
+        test("terms query with terms lookup") {
+          checkOnce(genDocumentId, genTestDocument, genTestDocument, genTestDocument, genTestDocument) {
+            (lookupId, document1, document2, document3, lookupDocument) =>
+              val firstDocument  = document1.copy(intField = 1)
+              val secondDocument = document2.copy(intField = 2)
+              val thirdDocument  = document3.copy(intField = 3)
+              val routing        = Routing("routing")
+              val lookup         = TermsLookup(
+                secondSearchIndex,
+                lookupId,
+                TestDocument.vectorField
+              ).routing(routing)
+
+              def search(lookup: TermsLookup) =
+                Elasticsearch
+                  .execute(ElasticRequest.search(firstSearchIndex, terms(TestDocument.intField, lookup)))
+                  .documentAs[TestDocument]
+
+              for {
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .bulk(
+                           ElasticRequest.create[TestDocument](firstSearchIndex, firstDocument),
+                           ElasticRequest.create[TestDocument](firstSearchIndex, secondDocument),
+                           ElasticRequest.create[TestDocument](firstSearchIndex, thirdDocument)
+                         )
+                         .refreshTrue
+                     )
+                _ <- Elasticsearch.execute(
+                       ElasticRequest
+                         .upsert[TestDocument](
+                           secondSearchIndex,
+                           lookupId,
+                           lookupDocument.copy(vectorField = List(1, 3))
+                         )
+                         .routing(routing)
+                         .refreshTrue
+                     )
+                found          <- search(lookup)
+                missing        <- search(lookup.copy(id = DocumentId("missing")))
+                withoutRouting <- search(lookup.copy(routing = None)).exit
+              } yield assert(found)(hasSameElements(Chunk(firstDocument, thirdDocument))) &&
+                assert(missing)(isEmpty) &&
+                assert(withoutRouting)(fails(isSubtype[ElasticHttpException](anything)))
+          }
+        } @@ around(
+          Elasticsearch.execute(ElasticRequest.createIndex(firstSearchIndex)) *>
+            Elasticsearch.execute(
+              ElasticRequest.createIndex(secondSearchIndex, """{ "mappings": { "_routing": { "required": true } } }""")
+            ),
+          Elasticsearch.execute(ElasticRequest.deleteIndex(firstSearchIndex)).orDie *>
+            Elasticsearch.execute(ElasticRequest.deleteIndex(secondSearchIndex)).orDie
         ),
         test("terms set query with minimumShouldMatchField") {
           checkOnce(genDocumentId, genTestDocument, genDocumentId, genTestDocument) {

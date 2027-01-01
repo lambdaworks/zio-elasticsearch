@@ -19,7 +19,7 @@ package zio.elasticsearch
 import zio.elasticsearch.ElasticHighlight.highlight
 import zio.elasticsearch.ElasticQuery.{script => _, _}
 import zio.elasticsearch.data.GeoShape._
-import zio.elasticsearch.data.{GeoPoint, IndexedShape}
+import zio.elasticsearch.data.{GeoPoint, IndexedShape, TermsLookup}
 import zio.elasticsearch.domain._
 import zio.elasticsearch.query.DistanceType.Plane
 import zio.elasticsearch.query.DistanceUnit.{Kilometers, Meters}
@@ -3038,6 +3038,49 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryWithBoost)(
             equalTo(
               Terms[TestDocument, String](field = "stringField", values = Chunk("a", "b", "c"), boost = Some(10.21))
+            )
+          )
+        },
+        test("terms with lookup") {
+          val lookup        = TermsLookup(IndexName("users"), DocumentId("1"), "following")
+          val query         = terms("stringField", lookup)
+          val queryTs       = terms(TestDocument.stringField, lookup)
+          val queryWithPath =
+            terms(
+              TestDocument.intField,
+              TermsLookup(
+                IndexName("users"),
+                DocumentId("1"),
+                TestDocument.vectorField
+              )
+            )
+          val queryAllParams =
+            terms(TestDocument.stringField, lookup.routing(Routing("routing"))).boost(2.0).name("name")
+
+          assert(query)(
+            equalTo(TermsByLookup[Any](field = "stringField", lookup = lookup, boost = None, queryName = None))
+          ) &&
+          assert(queryTs)(
+            equalTo(TermsByLookup[TestDocument](field = "stringField", lookup = lookup, boost = None, queryName = None))
+          ) &&
+          assert(queryWithPath)(
+            equalTo(
+              TermsByLookup[TestDocument](
+                field = "intField",
+                lookup = TermsLookup(IndexName("users"), DocumentId("1"), "vectorField"),
+                boost = None,
+                queryName = None
+              )
+            )
+          ) &&
+          assert(queryAllParams)(
+            equalTo(
+              TermsByLookup[TestDocument](
+                field = "stringField",
+                lookup = TermsLookup(IndexName("users"), DocumentId("1"), "following", Some(Routing("routing"))),
+                boost = Some(2.0),
+                queryName = Some("name")
+              )
             )
           )
         },
@@ -7336,6 +7379,89 @@ object ElasticQuerySpec extends ZIOSpecDefault {
           assert(queryBool.toJson(fieldPath = None))(equalTo(expectedBool.toJson)) &&
           assert(queryInt.toJson(fieldPath = None))(equalTo(expectedInt.toJson)) &&
           assert(queryWithBoost.toJson(fieldPath = None))(equalTo(expectedWithBoost.toJson))
+        },
+        test("terms with lookup") {
+          val lookup        = TermsLookup(IndexName("users"), DocumentId("1"), "following")
+          val query         = terms("stringField", lookup)
+          val queryTs       = terms(TestDocument.stringField, lookup)
+          val queryWithPath =
+            terms(
+              TestDocument.intField,
+              TermsLookup(
+                IndexName("users"),
+                DocumentId("1"),
+                TestDocument.vectorField
+              )
+            )
+          val queryAllParams =
+            terms(TestDocument.stringField, lookup.routing(Routing("routing"))).boost(2.0).name("name")
+          val queryNested = nested("subDocumentList", terms("intField", lookup))
+
+          val expected =
+            """
+              |{
+              |  "terms": {
+              |    "stringField": {
+              |      "index": "users",
+              |      "id": "1",
+              |      "path": "following"
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedWithPath =
+            """
+              |{
+              |  "terms": {
+              |    "intField": {
+              |      "index": "users",
+              |      "id": "1",
+              |      "path": "vectorField"
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedAllParams =
+            """
+              |{
+              |  "terms": {
+              |    "stringField": {
+              |      "index": "users",
+              |      "id": "1",
+              |      "path": "following",
+              |      "routing": "routing"
+              |    },
+              |    "boost": 2.0,
+              |    "_name": "name"
+              |  }
+              |}
+              |""".stripMargin
+
+          val expectedNested =
+            """
+              |{
+              |  "nested": {
+              |    "path": "subDocumentList",
+              |    "query": {
+              |      "terms": {
+              |        "subDocumentList.intField": {
+              |          "index": "users",
+              |          "id": "1",
+              |          "path": "following"
+              |        }
+              |      }
+              |    }
+              |  }
+              |}
+              |""".stripMargin
+
+          assert(query.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
+          assert(queryTs.toJson(fieldPath = None))(equalTo(expected.toJson)) &&
+          assert(queryWithPath.toJson(fieldPath = None))(equalTo(expectedWithPath.toJson)) &&
+          assert(queryAllParams.toJson(fieldPath = None))(equalTo(expectedAllParams.toJson)) &&
+          assert(queryNested.toJson(fieldPath = None))(equalTo(expectedNested.toJson))
         },
         test("termsSet") {
           val queryString =
