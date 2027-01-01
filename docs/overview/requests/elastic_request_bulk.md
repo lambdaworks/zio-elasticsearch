@@ -71,7 +71,7 @@ Elasticsearch executes the operations of a bulk independently, so some can fail 
 ```scala
 import zio.elasticsearch.executor.response.BulkResponseItem
 
-val failedItems: Task[Chunk[BulkResponseItem]] =
+val failedItems: RIO[Elasticsearch, Chunk[BulkResponseItem]] =
   Elasticsearch.execute(request).map(_.items.filter(_.error.isDefined))
 ```
 
