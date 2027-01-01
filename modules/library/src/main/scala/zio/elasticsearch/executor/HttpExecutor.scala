@@ -97,39 +97,41 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
   }
 
   def execute[A](request: ElasticRequest[A, Executable]): Task[A] =
-    request match {
-      case r: Aggregate                  => executeAggregate(r)
-      case r: AliasExists                => executeAliasExists(r)
-      case r: Bulk                       => executeBulk(r)
-      case r: CloseIndex                 => executeCloseIndex(r)
-      case r: Count                      => executeCount(r)
-      case r: Create[Executable]         => executeCreate(r)
-      case r: CreateWithId[Executable]   => executeCreateWithId(r)
-      case r: CreateIndex                => executeCreateIndex(r)
-      case r: CreateOrUpdate[Executable] => executeCreateOrUpdate(r)
-      case r: DeleteAlias                => executeDeleteAlias(r)
-      case r: DeleteById[Executable]     => executeDeleteById(r)
-      case r: DeleteByQuery              => executeDeleteByQuery(r)
-      case r: DeleteIndex                => executeDeleteIndex(r)
-      case r: Exists                     => executeExists(r)
-      case r: GetAliases                 => executeGetAliases(r)
-      case r: GetById                    => executeGetById(r)
-      case r: GetMapping                 => executeGetMapping(r)
-      case r: GetSettings                => executeGetSettings(r)
-      case r: KNN                        => executeKnn(r)
-      case r: MultiGet                   => executeMultiGet(r)
-      case r: MultiSearch                => executeMultiSearch(r)
-      case r: OpenIndex                  => executeOpenIndex(r)
-      case r: PutMapping                 => executePutMapping(r)
-      case r: Refresh                    => executeRefresh(r)
-      case r: Reindex                    => executeReindex(r)
-      case r: ReindexInBackground        => executeReindexInBackground(r)
-      case r: Search                     => executeSearch(r)
-      case r: SearchAndAggregate         => executeSearchAndAggregate(r)
-      case r: Update[Executable]         => executeUpdate(r)
-      case r: UpdateAliases              => executeUpdateAliases(r)
-      case r: UpdateByQuery              => executeUpdateByQuery(r)
-      case r: UpdateSettings             => executeUpdateSettings(r)
+    ZIO.suspend[Any, A] {
+      request match {
+        case r: Aggregate                  => executeAggregate(r)
+        case r: AliasExists                => executeAliasExists(r)
+        case r: Bulk                       => executeBulk(r)
+        case r: CloseIndex                 => executeCloseIndex(r)
+        case r: Count                      => executeCount(r)
+        case r: Create[Executable]         => executeCreate(r)
+        case r: CreateWithId[Executable]   => executeCreateWithId(r)
+        case r: CreateIndex                => executeCreateIndex(r)
+        case r: CreateOrUpdate[Executable] => executeCreateOrUpdate(r)
+        case r: DeleteAlias                => executeDeleteAlias(r)
+        case r: DeleteById[Executable]     => executeDeleteById(r)
+        case r: DeleteByQuery              => executeDeleteByQuery(r)
+        case r: DeleteIndex                => executeDeleteIndex(r)
+        case r: Exists                     => executeExists(r)
+        case r: GetAliases                 => executeGetAliases(r)
+        case r: GetById                    => executeGetById(r)
+        case r: GetMapping                 => executeGetMapping(r)
+        case r: GetSettings                => executeGetSettings(r)
+        case r: KNN                        => executeKnn(r)
+        case r: MultiGet                   => executeMultiGet(r)
+        case r: MultiSearch                => executeMultiSearch(r)
+        case r: OpenIndex                  => executeOpenIndex(r)
+        case r: PutMapping                 => executePutMapping(r)
+        case r: Refresh                    => executeRefresh(r)
+        case r: Reindex                    => executeReindex(r)
+        case r: ReindexInBackground        => executeReindexInBackground(r)
+        case r: Search                     => executeSearch(r)
+        case r: SearchAndAggregate         => executeSearchAndAggregate(r)
+        case r: Update[Executable]         => executeUpdate(r)
+        case r: UpdateAliases              => executeUpdateAliases(r)
+        case r: UpdateByQuery              => executeUpdateByQuery(r)
+        case r: UpdateSettings             => executeUpdateSettings(r)
+      }
     }
 
   def stream(request: SearchRequest): Stream[Throwable, Item] =
@@ -561,51 +563,54 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     config: StreamConfig,
     searchAfter: Option[Json],
     slice: Option[Slice]
-  ): Task[SearchAfterPage] = {
-    val pointInTimeJson =
-      Obj(
-        "pit" -> Obj(
-          "id"      -> pitId.toJson,
-          KeepAlive -> config.keepAlive.toJson
+  ): Task[SearchAfterPage] =
+    ZIO.suspend[Any, SearchAfterPage] {
+      val pointInTimeJson =
+        Obj(
+          "pit" -> Obj(
+            "id"      -> pitId.toJson,
+            KeepAlive -> config.keepAlive.toJson
+          )
         )
-      )
 
-    val defaultSortJson =
-      if (r.params.sortBy.isEmpty)
-        Obj("sort" -> Arr(r.params.collapse.fold(ShardDoc)(_.field).toJson), "track_total_hits" -> false.toJson)
-      else Obj()
+      val defaultSortJson =
+        if (r.params.sortBy.isEmpty)
+          Obj("sort" -> Arr(r.params.collapse.fold(ShardDoc)(_.field).toJson), "track_total_hits" -> false.toJson)
+        else Obj()
 
-    send(
-      jsonRequest(
-        post(
-          uri"${esConfig.uri}/$Search",
-          AllowPartialSearchResultsParam -> r.params.allowPartialSearchResults,
-          SearchTypeParam                -> r.params.searchType
-        ),
-        streamRequestBody(r, config, slice) merge
-          pointInTimeJson merge
-          defaultSortJson merge
-          searchAfter.fold(Obj())(sa => Obj("search_after" -> sa))
-      )
-    ) { case (HttpOk, body) =>
-      for {
-        response <- decode[SearchWithAggregationsResponse](body)
-        items    <- itemsWithInnerHits(response)
-        page      = SearchAfterPage(items = items, pitId = response.pitId.getOrElse(pitId), searchAfter = None)
-        result   <-
-          if (items.isEmpty) {
-            ZIO.succeed(page)
-          } else {
-            response.lastSortField match {
-              case Some(lastSort) =>
-                ZIO.succeed(page.copy(searchAfter = Some(nextSearchAfter(r, lastSort))))
-              case None =>
-                ZIO.fail(new ElasticException("Unexpected response from Elasticsearch, search_after field is missing."))
+      send(
+        jsonRequest(
+          post(
+            uri"${esConfig.uri}/$Search",
+            AllowPartialSearchResultsParam -> r.params.allowPartialSearchResults,
+            SearchTypeParam                -> r.params.searchType
+          ),
+          streamRequestBody(r, config, slice) merge
+            pointInTimeJson merge
+            defaultSortJson merge
+            searchAfter.fold(Obj())(sa => Obj("search_after" -> sa))
+        )
+      ) { case (HttpOk, body) =>
+        for {
+          response <- decode[SearchWithAggregationsResponse](body)
+          items    <- itemsWithInnerHits(response)
+          page      = SearchAfterPage(items = items, pitId = response.pitId.getOrElse(pitId), searchAfter = None)
+          result   <-
+            if (items.isEmpty) {
+              ZIO.succeed(page)
+            } else {
+              response.lastSortField match {
+                case Some(lastSort) =>
+                  ZIO.succeed(page.copy(searchAfter = Some(nextSearchAfter(r, lastSort))))
+                case None =>
+                  ZIO.fail(
+                    new ElasticException("Unexpected response from Elasticsearch, search_after field is missing.")
+                  )
+              }
             }
-          }
-      } yield result
+        } yield result
+      }
     }
-  }
 
   private def executeSearchAndAggregate(r: SearchAndAggregate): Task[SearchAndAggregateResult] =
     send(
@@ -623,20 +628,21 @@ private[elasticsearch] final class HttpExecutor private (esConfig: ElasticConfig
     r: Search,
     config: StreamConfig,
     slice: Option[Slice]
-  ): Task[(Chunk[Item], Option[String])] = {
-    val defaultSortJson = if (r.params.sortBy.isEmpty) Obj("sort" -> Arr(Doc.toJson)) else Obj()
+  ): Task[(Chunk[Item], Option[String])] =
+    ZIO.suspend[Any, (Chunk[Item], Option[String])] {
+      val defaultSortJson = if (r.params.sortBy.isEmpty) Obj("sort" -> Arr(Doc.toJson)) else Obj()
 
-    send(
-      jsonRequest(
-        post(searchUri(r.selectors), (Scroll -> Some(config.keepAlive)) +: searchParams(r.params): _*),
-        streamRequestBody(r, config, slice) merge defaultSortJson
-      )
-    ) { case (HttpOk, body) =>
-      decode[SearchWithAggregationsResponse](body)
-        .flatMap(response => itemsWithInnerHits(response).map((_, response.scrollId)))
-        .tapError(_ => ZIO.foreachDiscard(scrollIdOf(body))(executeClearScroll))
+      send(
+        jsonRequest(
+          post(searchUri(r.selectors), (Scroll -> Some(config.keepAlive)) +: searchParams(r.params): _*),
+          streamRequestBody(r, config, slice) merge defaultSortJson
+        )
+      ) { case (HttpOk, body) =>
+        decode[SearchWithAggregationsResponse](body)
+          .flatMap(response => itemsWithInnerHits(response).map((_, response.scrollId)))
+          .tapError(_ => ZIO.foreachDiscard(scrollIdOf(body))(executeClearScroll))
+      }
     }
-  }
 
   private def executeUpdate(r: Update[Executable]): Task[UpdateOutcome] =
     send(

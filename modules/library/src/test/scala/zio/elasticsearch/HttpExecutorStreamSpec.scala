@@ -22,7 +22,7 @@ import sttp.client4.{GenericRequest, Response, StringBody}
 import sttp.model.{Method, StatusCode}
 import zio.elasticsearch.ElasticCollapse.collapse
 import zio.elasticsearch.ElasticHighlight.highlight
-import zio.elasticsearch.ElasticQuery.matchAll
+import zio.elasticsearch.ElasticQuery.{matchAll, term}
 import zio.elasticsearch.ElasticSort.sortBy
 import zio.elasticsearch.query.InnerHits
 import zio.elasticsearch.request.SearchType
@@ -209,6 +209,16 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
           } yield assert(result)(fails(isSubtype[ElasticException](anything))) &&
             assert(requests.map(_.method))(equalTo(Chunk(Method.POST, Method.DELETE))) &&
             assert(requests.last.body)(isSome(equalTo(Obj("scroll_id" -> Str("scroll-1")))))
+        },
+        test("fails when the request contains a non-finite number") {
+          for {
+            backend <- RecordingBackend.make(pages = 1)
+            result  <-
+              backend
+                .stream(ElasticRequest.search(index, term("field", Double.NaN)), StreamConfig.Scroll)
+                .runCollect
+                .exit
+          } yield assert(result)(fails(isSubtype[IllegalArgumentException](hasMessage(containsString("NaN")))))
         },
         test("stops waiting for the scroll context to be cleared after a timeout") {
           for {
@@ -413,6 +423,16 @@ object HttpExecutorStreamSpec extends ZIOSpecDefault {
           } yield assert(result)(fails(isSubtype[ElasticException](anything))) &&
             assert(requests.last.method)(equalTo(Method.DELETE)) &&
             assert(requests.last.body)(isSome(equalTo(Obj("id" -> Str("pit-1")))))
+        },
+        test("fails when the request contains a non-finite number") {
+          for {
+            backend <- RecordingBackend.make(pages = 1)
+            result  <-
+              backend
+                .stream(ElasticRequest.search(index, term("field", Double.NaN)), StreamConfig.SearchAfter)
+                .runCollect
+                .exit
+          } yield assert(result)(fails(isSubtype[IllegalArgumentException](hasMessage(containsString("NaN")))))
         },
         test("stops waiting for the point in time to be closed after a timeout") {
           for {

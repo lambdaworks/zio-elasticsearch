@@ -17,6 +17,7 @@
 package zio.elasticsearch.query
 
 import zio.Chunk
+import zio.elasticsearch.ElasticPrimitive._
 import zio.elasticsearch.Field
 import zio.elasticsearch.query.DecayFunctionType._
 import zio.elasticsearch.script.{Script => ScriptDefinition}
@@ -482,7 +483,7 @@ final case class DecayFunction[S](
                     Some("origin" -> Str(origin)),
                     Some("scale"  -> Str(scale)),
                     offset.map("offset" -> Str(_)),
-                    decay.map("decay" -> Num(_))
+                    decay.map("decay" -> _.toJson)
                   ).flatten
                 )
               ),
@@ -490,7 +491,7 @@ final case class DecayFunction[S](
             ).flatten
           )
         ),
-        weight.map("weight" -> Num(_)),
+        weight.map("weight" -> _.toJson),
         filter.map("filter" -> _.toJson(fieldPath))
       ).flatten
     )
@@ -576,14 +577,14 @@ final case class FieldValueFactor[S](
           "field_value_factor" -> Obj(
             Chunk(
               Some("field" -> Str(withPath(fieldPath, field))),
-              factor.map("factor" -> Num(_)),
+              factor.map("factor" -> _.toJson),
               modifier.map(m => "modifier" -> Str(m.toString)),
-              missing.map("missing" -> Num(_))
+              missing.map("missing" -> _.toJson)
             ).flatten
           )
         ),
         filter.map("filter" -> _.toJson(fieldPath)),
-        weight.map("weight" -> Num(_))
+        weight.map("weight" -> _.toJson)
       ).flatten
     )
 }
@@ -624,7 +625,7 @@ final case class RandomScoreFunction[S] private[elasticsearch] (
             Obj("seed" -> Num(sf.seed), "field" -> Str(field))
           }
         ),
-        weight.map("weight" -> Num(_)),
+        weight.map("weight" -> _.toJson),
         filter.map("filter" -> _.toJson(fieldPath))
       ).flatten
     )
@@ -676,7 +677,7 @@ final case class ScriptScoreFunction[S] private[elasticsearch] (
     Obj(
       Chunk(
         Some("script_score" -> Obj("script" -> script.toJson)),
-        weight.map("weight" -> Num(_)),
+        weight.map("weight" -> _.toJson),
         filter.map("filter" -> _.toJson(fieldPath))
       ).flatten
     )
@@ -714,7 +715,7 @@ final case class WeightFunction[S] private[elasticsearch] (
   private[elasticsearch] def toJson(fieldPath: Option[String]): Json =
     Obj(
       Chunk(
-        Some("weight" -> Num(weight)),
+        Some("weight" -> weight.toJson),
         filter.map("filter" -> _.toJson(fieldPath))
       ).flatten
     )
