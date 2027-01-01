@@ -182,7 +182,7 @@ final class MultiGetResult private[elasticsearch] (private val docs: Chunk[Multi
         ZIO.fail(
           new ElasticException(
             s"Could not retrieve all documents: ${failures
-                .map(f => s"[${f.index}/${f.id}] ${f.error.`type`}: ${f.error.reason}")
+                .map(f => s"[${f.index}/${f.id}] ${f.error.description}")
                 .mkString(", ")}"
           )
         )
@@ -256,10 +256,8 @@ final class MultiSearchResult private[elasticsearch] (private val responses: Chu
    */
   lazy val results: IO[ElasticException, Chunk[SearchAndAggregateResult]] =
     responses.zipWithIndex.collect {
-      case (MultiSearchItem.Failed(_, error), position) if error.reason.isEmpty =>
-        s"[$position] ${error.`type`}"
       case (MultiSearchItem.Failed(_, error), position) =>
-        s"[$position] ${error.`type`}: ${error.reason}"
+        s"[$position] ${error.description}"
       case (MultiSearchItem.Undecodable(_, _, message), position) =>
         s"[$position] could not parse the response: $message"
     } match {

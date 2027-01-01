@@ -413,7 +413,9 @@ final case class RepositoriesElasticsearch(elasticsearch: Elasticsearch, index: 
     }
 
   private def failOnItemErrors(response: BulkResponse): IO[RepositoryError, Unit] = {
-    val failures = response.items.flatMap(item => item.error.map(error => item.id -> error.reason))
+    val failures = response.items.flatMap(item =>
+      item.error.map(error => item.id.getOrElse("unknown") -> error.reason.getOrElse(error.`type`))
+    )
     ZIO.fail(BulkItemsFailed(failures)).when(failures.nonEmpty).unit
   }
 

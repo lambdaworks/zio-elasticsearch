@@ -103,7 +103,7 @@ object ElasticHttpException {
         ElasticHttpException(status, `type` = None, reason = None, index = None, Chunk.empty, causedBy = None, body)
     }
 
-  private def errorCause(json: Json): Option[ErrorCause] =
+  private[elasticsearch] def errorCause(json: Json): Option[ErrorCause] =
     json.asObject.flatMap { error =>
       stringField(error, "type").map(errorType =>
         ErrorCause(
